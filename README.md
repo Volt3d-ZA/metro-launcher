@@ -1,6 +1,6 @@
 # Sail
 
-A Windows-only desktop game launcher for games already installed on your computer. It has a Steam-inspired interface (dark navy chrome, library rail, hero detail view, play button) with original branding and placeholder artwork.
+A Windows-only desktop game launcher for games already installed on your computer.
 
 ## Download
 
@@ -10,24 +10,12 @@ Installed copies of Sail update themselves: Sail checks GitHub for a newer relea
 
 ## Features (v1)
 
-- Add games by browsing for their executable, or paste a path manually
-- Automatic cover art on add from public Steam Store metadata, with manual retry/refresh or your own local image
-- Launch games directly from the library
-- Centered desktop **Launching Sail** notification that tracks real startup progress and closes as soon as the launcher is ready
+- Automatic cover art.
 - Automatic updates from GitHub Releases, with in-app progress and restart prompt
-- Search, filter by favorites / recently played, sort alphabetically
-- Favorite or edit a game from the star and gear buttons on its cover art
-- Right-click any game in the sidebar for play, create desktop shortcut, favorite, and remove actions
-- Game details panel with the description, genres, and 3 “Sneak Peek” screenshots from the public Steam Store (fetched automatically and saved with the game)
 - Track last played date and total play time automatically
-- Save Backup tab for backing up saves for games in your Sail library, with folder backups, per-profile selection, and automatic per-game backups when a game exits
-- Per-game achievements imported from local Steam/emulator data, with automatic play milestones when no Steam match exists
-- Multiple local profiles with separate libraries, favorites, achievements, and play time
-- Edit or remove library entries (game files are never deleted)
-- Library persists in the OS user data folder
-- Frameless window with custom minimize / maximize / close controls
-- Only one Sail instance runs at a time; launching Sail again brings the existing window forward instead of adding another tray icon
-- Close button hides Sail to the system tray; double-click the tray icon to reopen, or right-click it and choose Exit Sail to shut down (a "Closing Sail" popup stays up until the process ends)
+- Automatic local save data backups to external drives
+- Game Achievements 
+- Multiple local profiles 
 
 ## Requirements
 
