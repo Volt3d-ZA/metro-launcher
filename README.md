@@ -1,3 +1,11 @@
+Known Issues: 
+
+Not all games fetch SAVE DATA.
+
+Some Games does not launch when pressing the play button.
+
+When wanting to back up save data, EPERM Error
+
 # Sail
 
 A Windows-only desktop game launcher for games already installed on your computer. It has a Steam-inspired interface (dark navy chrome, library rail, hero detail view, play button) with original branding and placeholder artwork.
