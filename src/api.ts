@@ -375,7 +375,7 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'Desktop shortcuts are only available in the desktop app.',
   }),
-  getVersion: async () => '0.1.20 (browser preview)',
+  getVersion: async () => '0.1.21 (browser preview)',
   getUpdateStatus: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
     currentVersion: '0.1.19 (browser preview)',
