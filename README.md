@@ -4,7 +4,7 @@ A Windows-only desktop game launcher for games already installed on your compute
 
 ## Download
 
-The main distribution channel is [GitHub Releases](https://github.com/Volt3d-ZA/sail-launcher/releases/latest). Download the latest `Sail Setup <version>.exe` and run it.
+The main distribution channel is [GitHub Releases](https://github.com/Volt3d-ZA/sail-launcher/releases/latest). Download the latest `Sail-Setup-<version>.exe` and run it.
 
 Installed copies of Sail update themselves: Sail checks GitHub for a newer release shortly after launch and every few hours, downloads it in the background, and asks you to restart when it is ready. You can also check manually from **Settings → SYSTEM → UPDATES** or the tray menu.
 
@@ -72,7 +72,7 @@ or:
 npm run dist
 ```
 
-This produces the Windows NSIS installer at `dist\Sail Setup <version>.exe`. You can also run `npm run build` for a web-only production bundle in `dist/`.
+This produces the Windows NSIS installer at `release\Sail-Setup-<version>.exe`. You can also run `npm run build` for a web-only production bundle in `dist/`.
 
 Packaging sets `signAndEditExecutable: false` so electron-builder does not need the macOS symlinks in its signing-tools archive; this matters on machines without Developer Mode / symlink privileges. It does not affect launching or installing the app.
 

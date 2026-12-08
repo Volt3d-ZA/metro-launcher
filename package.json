@@ -38,8 +38,12 @@
   "build": {
     "appId": "com.local.saillauncher",
     "productName": "Sail",
+    "artifactName": "${productName}-Setup-${version}.${ext}",
     "icon": "build/icon.ico",
     "afterPack": "build/afterPack.cjs",
+    "directories": {
+      "output": "release"
+    },
     "publish": [
       {
         "provider": "github",
