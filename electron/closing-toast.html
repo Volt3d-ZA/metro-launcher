@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>Closing Sail</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+
+      body {
+        display: flex;
+        padding: 9px;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+
+      .toast {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 12px 16px;
+        border: 1px solid rgba(102, 192, 244, 0.45);
+        border-radius: 12px;
+        background: linear-gradient(135deg, rgba(18, 28, 39, 0.98), rgba(9, 14, 20, 0.98));
+        box-shadow: 0 14px 38px rgba(0, 0, 0, 0.55);
+        opacity: 0;
+        transform: translateY(14px);
+        animation: toast-in 220ms ease-out forwards;
+      }
+
+      @keyframes toast-in {
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .spinner {
+        width: 22px;
+        height: 22px;
+        flex-shrink: 0;
+        border: 2px solid rgba(102, 192, 244, 0.22);
+        border-top-color: #66c0f4;
+        border-radius: 50%;
+        animation: spin 800ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .label {
+        color: #66c0f4;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 1.6px;
+      }
+
+      .sub {
+        margin-top: 3px;
+        color: #9fb0c0;
+        font-size: 11px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toast">
+      <span class="spinner"></span>
+      <div class="copy">
+        <div class="label">CLOSING SAIL</div>
+        <div class="sub">Shutting down…</div>
+      </div>
+    </div>
+  </body>
+</html>

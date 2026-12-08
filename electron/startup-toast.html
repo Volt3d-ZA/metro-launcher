@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Launching Sail</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+
+      body {
+        display: flex;
+        padding: 10px;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+
+      .toast {
+        position: relative;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 20px 22px;
+        border: 1px solid rgba(102, 192, 244, 0.5);
+        border-radius: 16px;
+        background: linear-gradient(135deg, rgba(18, 28, 39, 0.98), rgba(8, 13, 19, 0.98));
+        box-shadow:
+          0 22px 60px rgba(0, 0, 0, 0.62),
+          0 0 0 1px rgba(102, 192, 244, 0.08) inset;
+        overflow: hidden;
+        opacity: 0;
+        transform: scale(0.94);
+        animation: toast-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+      }
+
+      @keyframes toast-in {
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      .mark {
+        width: 54px;
+        height: 54px;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        border: 1px solid rgba(102, 192, 244, 0.42);
+        border-radius: 14px;
+        background: radial-gradient(circle at 50% 25%, rgba(102, 192, 244, 0.24), rgba(102, 192, 244, 0.06));
+        color: #8fd8ff;
+      }
+
+      .mark svg {
+        width: 30px;
+        height: 30px;
+        display: block;
+      }
+
+      .copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .label {
+        color: #66c0f4;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 2.2px;
+      }
+
+      .title {
+        margin-top: 5px;
+        color: #fff;
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: 100%;
+        overflow: hidden;
+        background: rgba(102, 192, 244, 0.14);
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #56ab2f, #8fd8ff);
+        box-shadow: 0 0 10px rgba(102, 192, 244, 0.65);
+        transition: width 240ms ease-out;
+      }
+
+      /* A sheen keeps the bar alive while the real load time is unknown. */
+      .progress::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent, rgba(143, 216, 255, 0.35), transparent);
+        transform: translateX(-100%);
+        animation: progress-sweep 1.2s ease-in-out infinite;
+      }
+
+      .progress.is-done::after {
+        display: none;
+      }
+
+      @keyframes progress-sweep {
+        to {
+          transform: translateX(100%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toast">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2 5.4 16.4H12V3.2Z" fill="currentColor" stroke="none" />
+          <path d="M13.6 6.8 18.6 16.4h-5V6.8Z" fill="currentColor" stroke="none" opacity="0.55" />
+          <path d="M4.5 19h15" />
+        </svg>
+      </div>
+      <div class="copy">
+        <div class="label">SAIL</div>
+        <div class="title">Launching Sail</div>
+      </div>
+      <div class="progress"><div class="progress-fill"></div></div>
+    </div>
+    <script>
+      ;(function () {
+        const progress = document.querySelector('.progress')
+        const fill = document.querySelector('.progress-fill')
+        window.sailSetProgress = function (value) {
+          const ratio = Math.max(0, Math.min(1, Number(value) || 0))
+          if (fill) fill.style.width = Math.round(ratio * 100) + '%'
+          if (progress && ratio >= 1) progress.classList.add('is-done')
+        }
+        window.sailSetProgress(0)
+      })()
+    </script>
+  </body>
+</html>

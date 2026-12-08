@@ -1,0 +1,270 @@
+export interface CoverArtResult {
+  coverUrl?: string
+  matchedName?: string
+  appId?: number
+  error?: string
+}
+
+export interface GameInfoResult {
+  appId?: number
+  matchedName?: string
+  description?: string
+  genres?: string[]
+  screenshots?: string[]
+  error?: string
+}
+
+export interface AchievementSyncResult {
+  ok: boolean
+  synced: number
+  unlocked: number
+  unchanged: number
+  error?: string
+}
+
+export interface AchievementStatus {
+  steamInstalled: boolean
+  steamGames: number
+  emulatorGames: number
+  appIds: number[]
+  cachePath: string
+}
+
+export interface AchievementUnlockEvent {
+  profileId: string
+  gameTitle: string
+  name: string
+  unlockedAt?: string
+}
+
+export interface Profile {
+  id: string
+  name: string
+  color: string
+  createdAt: string
+}
+
+export interface ProfileState {
+  profiles: Profile[]
+  activeId: string
+}
+
+export interface Achievement {
+  id: string
+  name: string
+  description?: string
+  unlockedAt?: string
+  auto?: boolean
+  autoKey?: string
+  source?: 'steam' | 'emulator'
+  apiName?: string
+  hidden?: boolean
+}
+
+export interface WishlistItem {
+  id: string
+  title: string
+  coverUrl?: string
+  addedAt: string
+  steamAppId?: number
+}
+
+export interface SteamSearchResult {
+  appId: number
+  name: string
+  image?: string
+}
+
+export interface Game {
+  id: string
+  title: string
+  executablePath: string
+  coverUrl?: string
+  favorite: boolean
+  addedAt: string
+  lastPlayed?: string
+  totalPlaySeconds: number
+  achievements: Achievement[]
+  description?: string
+  genres?: string[]
+  screenshots?: string[]
+  infoFetchedAt?: string
+  steamAppId?: number
+  achievementSource?: 'steam' | 'emulator' | 'schema'
+  achievementSteamId?: string
+  steamLinked?: boolean
+  lastAchievementSync?: string
+}
+
+export interface LaunchResult {
+  ok: boolean
+  error?: string
+}
+
+export interface StorageInfo {
+  path: string
+  totalBytes: number
+  breakdown: {
+    profiles: number
+    libraries: number
+    wishlists: number
+    achievements: number
+  }
+  freeBytes: number | null
+  driveTotalBytes: number | null
+}
+
+export interface SaveBackupTarget {
+  gameId: string
+  gameTitle: string
+  path: string
+  source: string
+  exists: boolean
+  sizeBytes?: number
+}
+
+export interface SaveBackupScanResult {
+  profileId: string
+  profileName: string
+  gamesScanned: number
+  targets: SaveBackupTarget[]
+}
+
+export interface SaveBackupRunResult {
+  ok: boolean
+  error?: string
+  profileId?: string
+  profileName?: string
+  gameId?: string
+  gameTitle?: string
+  destination?: string
+  backupPath?: string
+  gamesBackedUp?: number
+  backedUpGames?: { gameId: string; gameTitle: string }[]
+  locationsBackedUp?: number
+  bytesCopied?: number
+  createdAt?: string
+}
+
+export interface SaveBackupSettings {
+  destination: string
+  settingsPath: string
+  backupCount: number
+  lastBackupAt: string | null
+  profileId: string
+  lastResult?: SaveBackupRunResult | null
+}
+
+export interface SaveBackupSettingsInput {
+  destination: string
+  profileId: string
+}
+
+export interface RunningGame {
+  profileId: string
+  gameId: string
+  title: string
+  executablePath: string
+  startedAt: string
+}
+
+export type GameBackupStatusState = 'running' | 'ok' | 'error' | 'skipped'
+
+export type UpdateState =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+  | 'disabled'
+
+export interface UpdateStatus {
+  state: UpdateState
+  currentVersion: string
+  availableVersion: string | null
+  percent: number
+  message: string
+  checkedAt: string | null
+}
+
+export interface GameBackupStatus {
+  profileId: string
+  gameId: string
+  gameTitle?: string
+  status: GameBackupStatusState
+  at: string
+  backupPath?: string
+  locationsBackedUp?: number
+  gamesBackedUp?: number
+  message?: string
+}
+
+export interface LauncherAPI {
+  getProfiles: () => Promise<ProfileState>
+  createProfile: (name: string) => Promise<ProfileState>
+  renameProfile: (id: string, name: string) => Promise<ProfileState>
+  deleteProfile: (id: string) => Promise<ProfileState>
+  activateProfile: (id: string) => Promise<ProfileState>
+  getLibrary: (profileId: string) => Promise<Game[]>
+  saveLibrary: (profileId: string, games: Game[]) => Promise<Game[]>
+  getWishlist: (profileId: string) => Promise<WishlistItem[]>
+  saveWishlist: (profileId: string, items: WishlistItem[]) => Promise<WishlistItem[]>
+  pickExecutable: () => Promise<string | null>
+  pickImage: () => Promise<string | null>
+  readImageAsDataUrl: (filePath: string) => Promise<string>
+  fetchCoverArt: (title: string, appId?: number) => Promise<CoverArtResult>
+  fetchGameInfo: (title: string, appId?: number) => Promise<GameInfoResult>
+  searchSteamGames: (term: string) => Promise<SteamSearchResult[]>
+  lookupSteamGame: (title: string) => Promise<CoverArtResult>
+  syncAchievements: (profileId?: string, gameId?: string) => Promise<AchievementSyncResult>
+  getAchievementStatus: () => Promise<AchievementStatus>
+  onAchievementUnlocked: (callback: (event: AchievementUnlockEvent) => void) => () => void
+  launchGame: (profileId: string, gameId: string, executablePath: string) => Promise<LaunchResult>
+  stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
+  getRunningGames: () => Promise<RunningGame[]>
+  onGameRunningChanged: (callback: (games: RunningGame[]) => void) => () => void
+  getGameBackupStatuses: () => Promise<GameBackupStatus[]>
+  onGameBackupStatusChanged: (callback: (statuses: GameBackupStatus[]) => void) => () => void
+  onLibraryChanged: (callback: (profileId: string) => void) => () => void
+  revealGame: (targetPath: string) => Promise<boolean>
+  openGameFolder: (targetPath: string) => Promise<boolean>
+  createGameShortcut: (
+    title: string,
+    executablePath: string,
+  ) => Promise<{ ok: boolean; path?: string; error?: string }>
+  getVersion: () => Promise<string>
+  getUpdateStatus: () => Promise<UpdateStatus>
+  checkForUpdates: () => Promise<UpdateStatus>
+  installUpdate: () => Promise<{ ok: boolean; error?: string }>
+  onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
+  getUserDataPath: () => Promise<string>
+  getStorageInfo: () => Promise<StorageInfo>
+  openUserDataFolder: () => Promise<boolean>
+  clearAchievementCache: () => Promise<{ ok: boolean; error?: string }>
+  getSaveBackupSettings: () => Promise<SaveBackupSettings>
+  saveSaveBackupSettings: (
+    settings: SaveBackupSettingsInput,
+  ) => Promise<{ ok: boolean; settings?: SaveBackupSettings; error?: string }>
+  pickSaveBackupFolder: () => Promise<string | null>
+  scanSaveBackup: (
+    profileId?: string,
+  ) => Promise<{ ok: boolean; scan?: SaveBackupScanResult; error?: string }>
+  runSaveBackup: (
+    settings: SaveBackupSettingsInput,
+  ) => Promise<SaveBackupRunResult & { settings?: SaveBackupSettings }>
+  openSaveBackupFolder: () => Promise<boolean>
+  getLoginSettings: () => Promise<{ openAtLogin: boolean; launchItems?: unknown[] }>
+  setLoginSettings: (openAtLogin: boolean) => Promise<{ openAtLogin: boolean; launchItems?: unknown[] }>
+  window: {
+    minimize: () => Promise<void>
+    toggleMaximize: () => Promise<void>
+    close: () => Promise<void>
+  }
+}
+
+declare global {
+  interface Window {
+    launcher?: LauncherAPI
+  }
+}

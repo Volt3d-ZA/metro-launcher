@@ -1,0 +1,77 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('launcher', {
+  getProfiles: () => ipcRenderer.invoke('profile:list'),
+  createProfile: (name) => ipcRenderer.invoke('profile:create', name),
+  renameProfile: (id, name) => ipcRenderer.invoke('profile:rename', id, name),
+  deleteProfile: (id) => ipcRenderer.invoke('profile:delete', id),
+  activateProfile: (id) => ipcRenderer.invoke('profile:activate', id),
+  getLibrary: (profileId) => ipcRenderer.invoke('library:get', profileId),
+  saveLibrary: (profileId, games) => ipcRenderer.invoke('library:save', profileId, games),
+  getWishlist: (profileId) => ipcRenderer.invoke('wishlist:get', profileId),
+  saveWishlist: (profileId, items) => ipcRenderer.invoke('wishlist:save', profileId, items),
+  pickExecutable: () => ipcRenderer.invoke('dialog:pick-executable'),
+  pickImage: () => ipcRenderer.invoke('dialog:pick-image'),
+  readImageAsDataUrl: (filePath) => ipcRenderer.invoke('image:to-data-url', filePath),
+  fetchCoverArt: (title, appId) => ipcRenderer.invoke('cover:fetch', title, appId),
+  fetchGameInfo: (title, appId) => ipcRenderer.invoke('game:info', title, appId),
+  searchSteamGames: (term) => ipcRenderer.invoke('steam:search', term),
+  lookupSteamGame: (title) => ipcRenderer.invoke('steam:lookup', title),
+  syncAchievements: (profileId, gameId) => ipcRenderer.invoke('achievements:sync', profileId, gameId),
+  getAchievementStatus: () => ipcRenderer.invoke('achievements:status'),
+  onAchievementUnlocked: (callback) => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('achievement:unlocked', listener)
+    return () => ipcRenderer.removeListener('achievement:unlocked', listener)
+  },
+  launchGame: (profileId, gameId, executablePath) =>
+    ipcRenderer.invoke('game:launch', profileId, gameId, executablePath),
+  stopGame: (profileId, gameId) => ipcRenderer.invoke('game:stop', profileId, gameId),
+  getRunningGames: () => ipcRenderer.invoke('game:running'),
+  onGameRunningChanged: (callback) => {
+    const listener = (_event, games) => callback(games)
+    ipcRenderer.on('game:running-changed', listener)
+    return () => ipcRenderer.removeListener('game:running-changed', listener)
+  },
+  getGameBackupStatuses: () => ipcRenderer.invoke('game:backup-status'),
+  onGameBackupStatusChanged: (callback) => {
+    const listener = (_event, statuses) => callback(statuses)
+    ipcRenderer.on('game:backup-status-changed', listener)
+    return () => ipcRenderer.removeListener('game:backup-status-changed', listener)
+  },
+  onLibraryChanged: (callback) => {
+    const listener = (_event, profileId) => callback(profileId)
+    ipcRenderer.on('library:changed', listener)
+    return () => ipcRenderer.removeListener('library:changed', listener)
+  },
+  revealGame: (targetPath) => ipcRenderer.invoke('game:reveal', targetPath),
+  openGameFolder: (targetPath) => ipcRenderer.invoke('game:open-folder', targetPath),
+  createGameShortcut: (title, executablePath) =>
+    ipcRenderer.invoke('game:create-shortcut', title, executablePath),
+  getVersion: () => ipcRenderer.invoke('app:version'),
+  getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateStatus: (callback) => {
+    const listener = (_event, status) => callback(status)
+    ipcRenderer.on('update:status-changed', listener)
+    return () => ipcRenderer.removeListener('update:status-changed', listener)
+  },
+  getUserDataPath: () => ipcRenderer.invoke('app:user-data-path'),
+  getStorageInfo: () => ipcRenderer.invoke('app:storage-info'),
+  openUserDataFolder: () => ipcRenderer.invoke('app:open-user-data'),
+  clearAchievementCache: () => ipcRenderer.invoke('app:clear-achievement-cache'),
+  getSaveBackupSettings: () => ipcRenderer.invoke('savebackup:settings:get'),
+  saveSaveBackupSettings: (settings) => ipcRenderer.invoke('savebackup:settings:save', settings),
+  pickSaveBackupFolder: () => ipcRenderer.invoke('savebackup:pick-folder'),
+  scanSaveBackup: (profileId) => ipcRenderer.invoke('savebackup:scan', profileId),
+  runSaveBackup: (settings) => ipcRenderer.invoke('savebackup:run', settings),
+  openSaveBackupFolder: () => ipcRenderer.invoke('savebackup:open-folder'),
+  getLoginSettings: () => ipcRenderer.invoke('app:get-login-settings'),
+  setLoginSettings: (openAtLogin) => ipcRenderer.invoke('app:set-login-settings', openAtLogin),
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+  },
+})

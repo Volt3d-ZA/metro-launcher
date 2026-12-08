@@ -1,0 +1,2346 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, screen } = require('electron')
+const { autoUpdater } = require('electron-updater')
+const fs = require('fs/promises')
+const path = require('path')
+const { pathToFileURL } = require('url')
+const { spawn } = require('child_process')
+const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
+const { lookupSteamGame, getAchievementData, getScanStatus, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
+
+const isDev = !app.isPackaged
+const userDataPath = app.getPath('userData')
+const profilesPath = path.join(userDataPath, 'profiles.json')
+const legacyLibraryPath = path.join(userDataPath, 'library.json')
+const achievementCachePath = path.join(userDataPath, 'achievement-cache')
+const localAppData = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
+const saveBackupDir = path.join(localAppData, 'SaveState')
+const saveBackupSettingsPath = path.join(saveBackupDir, 'settings.txt')
+const gameBackupStatusPath = path.join(saveBackupDir, 'last-backups.json')
+const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '#4dd0e1']
+
+let mainWindow = null
+let profilesCache = null
+let watcherTimer = null
+let tray = null
+let launchToast = null
+let launchToastTimer = null
+let startupToast = null
+let startupRevealTimer = null
+let startupMaxTimer = null
+let startupMinTimer = null
+let startupStartedAt = 0
+let startupProgress = 0
+let launcherReady = false
+let startupFinished = false
+let startupComplete = false
+let closingToast = null
+
+const STARTUP_MIN_MS = 750
+const STARTUP_MAX_MS = 15000
+const STARTUP_PROGRESS_MS = 240
+let closingTimer = null
+const runningGames = new Map()
+let gameBackupStatuses = new Map()
+let gameBackupStatusesLoaded = false
+let isQuitting = false
+
+let updateStatus = {
+  state: 'idle',
+  currentVersion: app.getVersion(),
+  availableVersion: null,
+  percent: 0,
+  message: '',
+  checkedAt: null,
+}
+let updateCheckTimer = null
+let updateFirstCheckTimer = null
+let updateDialogOpen = false
+
+function makeId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function libraryPathFor(profileId) {
+  return path.join(userDataPath, `library-${profileId}.json`)
+}
+
+function wishlistPathFor(profileId) {
+  return path.join(userDataPath, `wishlist-${profileId}.json`)
+}
+
+async function readJsonFile(filePath, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(filePath, 'utf-8'))
+  } catch {
+    return fallback
+  }
+}
+
+async function pathSize(targetPath) {
+  let stats
+  try {
+    stats = await fs.stat(targetPath)
+  } catch {
+    return 0
+  }
+
+  if (stats.isFile()) return stats.size
+  if (!stats.isDirectory()) return 0
+
+  let total = 0
+  let entries = []
+  try {
+    entries = await fs.readdir(targetPath, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+
+  for (const entry of entries) {
+    total += await pathSize(path.join(targetPath, entry.name))
+  }
+  return total
+}
+
+async function readLibraryFile(profileId) {
+  const games = await readJsonFile(libraryPathFor(profileId), [])
+  return Array.isArray(games) ? games : []
+}
+
+async function readWishlistFile(profileId) {
+  const items = await readJsonFile(wishlistPathFor(profileId), [])
+  return Array.isArray(items) ? items : []
+}
+
+function parseSaveBackupSettings(text) {
+  const values = new Map()
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const separator = line.indexOf('=')
+    if (separator < 1) continue
+    const key = line.slice(0, separator).trim()
+    if (!key) continue
+    values.set(key, line.slice(separator + 1).trim())
+  }
+  return values
+}
+
+async function readSaveBackupSettingsMap() {
+  try {
+    return parseSaveBackupSettings(await fs.readFile(saveBackupSettingsPath, 'utf-8'))
+  } catch {
+    return new Map()
+  }
+}
+
+function isCDrivePath(targetPath) {
+  if (!targetPath) return false
+  try {
+    return path.parse(path.resolve(targetPath)).root.replace(/[\\/]+$/, '').toUpperCase() === 'C:'
+  } catch {
+    return false
+  }
+}
+
+const SAVE_LIKE_NAMES = new Set([
+  'save', 'saves', 'saved', 'savedata', 'savegame', 'savegames', 'savedgames',
+  'savefile', 'savefiles', 'saveslot', 'saveslots', 'profile', 'profiles',
+  'player', 'players', 'slot', 'slots', 'progress', 'userdata',
+])
+
+function normalizeMatchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function gameMatchTokens(game) {
+  const tokens = new Set()
+  const title = normalizeMatchText(game?.title)
+  if (title.length >= 3) tokens.add(title)
+  for (const part of title.split(' ')) {
+    if (part.length >= 4 && !['game', 'edition', 'demo', 'play'].includes(part)) tokens.add(part)
+  }
+  const exe = String(game?.executablePath ?? '')
+  const folder = normalizeMatchText(path.basename(path.dirname(exe)))
+  if (folder.length >= 3 && !['bin', 'binaries', 'win64', 'x64', 'game'].includes(folder)) tokens.add(folder)
+  return [...tokens]
+}
+
+function pathLooksRelatedToGame(targetPath, game) {
+  const normalized = normalizeMatchText(targetPath)
+  return gameMatchTokens(game).some((token) => token.length >= 4 && normalized.includes(token))
+}
+
+async function pathExists(targetPath) {
+  try {
+    await fs.access(targetPath)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function directoryHasContent(targetPath, depth = 1) {
+  try {
+    const stat = await fs.stat(targetPath)
+    if (stat.isFile()) return stat.size > 0
+    if (!stat.isDirectory()) return false
+  } catch {
+    return false
+  }
+
+  let entries = []
+  try {
+    entries = await fs.readdir(targetPath, { withFileTypes: true })
+  } catch {
+    return false
+  }
+  for (const entry of entries) {
+    if (entry.isFile()) return true
+    if (entry.isDirectory() && depth > 0) {
+      if (await directoryHasContent(path.join(targetPath, entry.name), depth - 1)) return true
+    }
+  }
+  return false
+}
+
+async function collectSteamSaveCandidates(game, steamPath, steamUsers) {
+  const results = []
+  const appId = Number(game?.steamAppId)
+  if (!Number.isInteger(appId) || appId <= 0 || !steamPath) return results
+
+  for (const user of steamUsers) {
+    const userDir = path.join(steamPath, 'userdata', String(user.id3))
+    const remote = path.join(userDir, String(appId), 'remote')
+    const appDir = path.join(userDir, String(appId))
+    if (await directoryHasContent(remote, 2)) {
+      results.push({
+        gameId: game.id,
+        gameTitle: game.title,
+        path: remote,
+        source: 'Steam userdata (remote)',
+        exists: true,
+      })
+      continue
+    }
+    if (await directoryHasContent(appDir, 2)) {
+      results.push({
+        gameId: game.id,
+        gameTitle: game.title,
+        path: appDir,
+        source: 'Steam userdata',
+        exists: true,
+      })
+    }
+  }
+  return results
+}
+
+async function collectEmulatorSaveCandidates(game) {
+  const results = []
+  const appId = Number(game?.steamAppId)
+  if (!Number.isInteger(appId) || appId <= 0) return results
+  for (const root of emulatorRoots([])) {
+    const candidate = path.join(root, String(appId))
+    if (await directoryHasContent(candidate, 2)) {
+      results.push({
+        gameId: game.id,
+        gameTitle: game.title,
+        path: candidate,
+        source: `Emulator saves (${path.basename(root)})`,
+        exists: true,
+      })
+    }
+  }
+  return results
+}
+
+async function collectInstallDirSaveCandidates(game) {
+  const results = []
+  const exe = String(game?.executablePath ?? '')
+  if (!exe) return results
+  const base = path.dirname(exe)
+  if (!(await pathExists(base))) return results
+
+  let entries = []
+  try {
+    entries = await fs.readdir(base, { withFileTypes: true })
+  } catch {
+    return results
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const name = normalizeMatchText(entry.name)
+    if (!SAVE_LIKE_NAMES.has(name)) continue
+    const full = path.join(base, entry.name)
+    if (await directoryHasContent(full, 3)) {
+      results.push({
+        gameId: game.id,
+        gameTitle: game.title,
+        path: full,
+        source: 'Game folder',
+        exists: true,
+      })
+    }
+  }
+  return results
+}
+
+async function collectNamedSaveCandidates(game) {
+  const results = []
+  const roots = [
+    { root: path.join(app.getPath('documents'), 'My Games'), source: 'Documents\\My Games' },
+    { root: path.join(app.getPath('documents'), 'Saved Games'), source: 'Saved Games' },
+    { root: path.join(process.env.USERPROFILE || app.getPath('home'), 'Saved Games'), source: 'Saved Games' },
+    { root: app.getPath('documents'), source: 'Documents' },
+    { root: app.getPath('userData').replace(/[\\/]sail-launcher$/, ''), source: 'AppData' },
+    { root: process.env.APPDATA || path.join(app.getPath('home'), 'AppData', 'Roaming'), source: 'AppData\\Roaming' },
+    { root: process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'), source: 'AppData\\Local' },
+    { root: process.env.PROGRAMDATA || 'C:\\ProgramData', source: 'ProgramData' },
+  ]
+
+  const seenRoots = new Set()
+  for (const item of roots) {
+    const root = path.resolve(item.root)
+    if (seenRoots.has(root.toLowerCase())) continue
+    seenRoots.add(root.toLowerCase())
+    let entries = []
+    try {
+      entries = await fs.readdir(root, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const full = path.join(root, entry.name)
+      if (!pathLooksRelatedToGame(full, game)) continue
+      // Prefer save-like subfolders when present.
+      let saveLike = []
+      try {
+        const children = await fs.readdir(full, { withFileTypes: true })
+        saveLike = children
+          .filter((child) => child.isDirectory() && SAVE_LIKE_NAMES.has(normalizeMatchText(child.name)))
+          .map((child) => path.join(full, child.name))
+      } catch {
+        /* ignore */
+      }
+      const candidates = saveLike.length > 0 ? saveLike : [full]
+      for (const candidate of candidates) {
+        if (await directoryHasContent(candidate, 2)) {
+          results.push({
+            gameId: game.id,
+            gameTitle: game.title,
+            path: candidate,
+            source: item.source,
+            exists: true,
+          })
+        }
+      }
+    }
+  }
+  return results
+}
+
+function dedupeTargets(targets) {
+  const seen = new Set()
+  const out = []
+  for (const target of targets) {
+    const key = `${target.gameId}|${path.resolve(target.path).toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(target)
+  }
+  return out
+}
+
+async function scanSaveBackupTargets(profileId, gameId) {
+  const state = await getProfileState()
+  const profile = state.profiles.find((entry) => entry.id === profileId) || state.profiles.find((entry) => entry.id === state.activeId) || state.profiles[0]
+  if (!profile) throw new Error('No profile is available.')
+  const library = await readLibraryFile(profile.id)
+  const games = gameId ? library.filter((game) => game && game.id === gameId) : library
+  const steamPath = await findSteamPath()
+  const steamUsers = steamPath ? await findSteamUsers(steamPath) : []
+
+  const targets = []
+  for (const game of games) {
+    if (!game || !game.id || !game.title) continue
+    const found = [
+      ...(await collectSteamSaveCandidates(game, steamPath, steamUsers)),
+      ...(await collectEmulatorSaveCandidates(game)),
+      ...(await collectInstallDirSaveCandidates(game)),
+      ...(await collectNamedSaveCandidates(game)),
+    ]
+    targets.push(...found)
+  }
+
+  const deduped = dedupeTargets(targets)
+  const enriched = []
+  for (const target of deduped) {
+    let sizeBytes = 0
+    try {
+      const stat = await fs.stat(target.path)
+      if (stat.isFile()) sizeBytes = stat.size
+      else sizeBytes = await estimateDirectorySize(target.path, 0, 2)
+    } catch {
+      /* ignore */
+    }
+    enriched.push({ ...target, sizeBytes })
+  }
+
+  return {
+    profileId: profile.id,
+    profileName: profile.name,
+    gamesScanned: games.length,
+    targets: enriched.sort((a, b) => a.gameTitle.localeCompare(b.gameTitle) || a.path.localeCompare(b.path)),
+  }
+}
+
+async function estimateDirectorySize(targetPath, depth, maxDepth) {
+  if (depth > maxDepth) return 0
+  let total = 0
+  let entries = []
+  try {
+    entries = await fs.readdir(targetPath, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  for (const entry of entries) {
+    const full = path.join(targetPath, entry.name)
+    try {
+      if (entry.isFile()) total += (await fs.stat(full)).size
+      else if (entry.isDirectory()) total += await estimateDirectorySize(full, depth + 1, maxDepth)
+    } catch {
+      /* ignore */
+    }
+    if (total > 1024 * 1024 * 1024) return total // cap estimation work
+  }
+  return total
+}
+
+function safeName(value) {
+  const clean = String(value ?? '')
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/g, '')
+  return clean || 'item'
+}
+
+async function copyTargetToBackup(target, gameRoot) {
+  const source = target.path
+  const stat = await fs.stat(source)
+  const baseName = safeName(path.basename(source))
+  const destination = path.join(gameRoot, baseName)
+  let finalDest = destination
+  let counter = 2
+  while (await pathExists(finalDest)) {
+    finalDest = path.join(gameRoot, `${baseName} (${counter})`)
+    counter += 1
+  }
+  if (stat.isDirectory()) {
+    await fs.cp(source, finalDest, { recursive: true, force: false, errorOnExist: false })
+  } else {
+    await fs.mkdir(path.dirname(finalDest), { recursive: true })
+    await fs.copyFile(source, finalDest)
+  }
+  return { source, destination: finalDest }
+}
+
+function formatStamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`
+}
+
+async function runSaveBackup(input, options = {}) {
+  const state = await getProfileState()
+  const profileId = String(input?.profileId || state.activeId)
+  const profile = state.profiles.find((entry) => entry.id === profileId)
+  if (!profile) return { ok: false, error: 'Selected profile was not found.' }
+
+  const destination = String(input?.destination ?? '').trim()
+  if (!destination) return { ok: false, error: 'Choose a backup destination first.' }
+  if (isCDrivePath(destination)) return { ok: false, error: 'Choose a backup folder on a drive other than C:.' }
+
+  const scan = await scanSaveBackupTargets(profile.id, options.gameId)
+  if (scan.targets.length === 0) {
+    return {
+      ok: false,
+      error: options.gameId
+        ? `No save locations were found for "${options.gameTitle || scan.targets[0]?.gameTitle || 'this game'}".`
+        : `No save locations were found for games in "${profile.name}".`,
+      profileId: profile.id,
+      profileName: profile.name,
+      gameId: options.gameId,
+      gameTitle: options.gameTitle,
+      gamesScanned: scan.gamesScanned,
+    }
+  }
+
+  await fs.mkdir(destination, { recursive: true })
+  const stamp = formatStamp()
+  const gameLabel = options.gameId
+    ? safeName(options.gameTitle || scan.targets[0]?.gameTitle || 'Game')
+    : ''
+  const backupName = gameLabel
+    ? `Sail Backup - ${safeName(profile.name)} - ${gameLabel} - ${stamp}`
+    : `Sail Backup - ${safeName(profile.name)} - ${stamp}`
+  const staging = path.join(destination, `${backupName}.partial`)
+  await fs.rm(staging, { recursive: true, force: true })
+  await fs.mkdir(staging, { recursive: true })
+
+  const manifest = []
+  let locationsBackedUp = 0
+  let bytesCopied = 0
+  const gamesBackedUp = new Set()
+  const backedUpGames = new Map()
+
+  for (const target of scan.targets) {
+    try {
+      const gameRoot = path.join(staging, safeName(target.gameTitle))
+      await fs.mkdir(gameRoot, { recursive: true })
+      const copied = await copyTargetToBackup(target, gameRoot)
+      locationsBackedUp += 1
+      gamesBackedUp.add(target.gameId)
+      backedUpGames.set(target.gameId, target.gameTitle)
+      try {
+        const stat = await fs.stat(target.path)
+        bytesCopied += stat.isFile() ? stat.size : (target.sizeBytes || 0)
+      } catch {
+        bytesCopied += target.sizeBytes || 0
+      }
+      manifest.push({
+        game: target.gameTitle,
+        source: target.source,
+        originalPath: copied.source,
+        backedUpPath: path.relative(staging, copied.destination),
+      })
+    } catch (error) {
+      manifest.push({
+        game: target.gameTitle,
+        source: target.source,
+        originalPath: target.path,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  const manifestText = [
+    'Sail Save Backup',
+    `Profile: ${profile.name}`,
+    ...(options.gameId ? [`Trigger: game exit`] : []),
+    `Created: ${new Date().toISOString()}`,
+    `Games scanned: ${scan.gamesScanned}`,
+    `Locations backed up: ${locationsBackedUp}`,
+    '',
+    ...manifest.map((entry) => [
+      `Game: ${entry.game}`,
+      `Source: ${entry.source}`,
+      `Original: ${entry.originalPath}`,
+      entry.backedUpPath ? `Backup: ${entry.backedUpPath}` : null,
+      entry.error ? `Error: ${entry.error}` : null,
+      '',
+    ].filter(Boolean).join('\n')),
+  ].join('\n')
+  await fs.writeFile(path.join(staging, 'manifest.txt'), manifestText, 'utf-8')
+
+  const backupPath = path.join(destination, backupName)
+  await fs.rm(backupPath, { recursive: true, force: true })
+  try {
+    await fs.rename(staging, backupPath)
+  } catch {
+    await fs.cp(staging, backupPath, { recursive: true })
+    await fs.rm(staging, { recursive: true, force: true })
+  }
+
+  const result = {
+    ok: locationsBackedUp > 0,
+    error: locationsBackedUp > 0 ? undefined : 'No save locations could be copied.',
+    profileId: profile.id,
+    profileName: profile.name,
+    gameId: options.gameId,
+    gameTitle: options.gameTitle,
+    destination,
+    backupPath,
+    gamesBackedUp: gamesBackedUp.size,
+    backedUpGames: [...backedUpGames.entries()].map(([id, title]) => ({ gameId: id, gameTitle: title })),
+    locationsBackedUp,
+    bytesCopied,
+    createdAt: new Date().toISOString(),
+  }
+
+  const values = await readSaveBackupSettingsMap()
+  values.set('Destination', destination)
+  values.set('ProfileId', profile.id)
+  values.set('LastBackupResult', JSON.stringify(result))
+  await fs.mkdir(saveBackupDir, { recursive: true })
+  const text = `${[...values.entries()].map(([key, value]) => `${key}=${value}`).join('\r\n')}\r\n`
+  await fs.writeFile(saveBackupSettingsPath, text, 'utf-8')
+
+  return result
+}
+
+function gameBackupStatusKey(profileId, gameId) {
+  return `${profileId}:${gameId}`
+}
+
+function gameBackupStatusesSnapshot() {
+  return [...gameBackupStatuses.values()].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+}
+
+function broadcastGameBackupStatuses() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  try {
+    mainWindow.webContents.send('game:backup-status-changed', gameBackupStatusesSnapshot())
+  } catch {
+    /* window is closing */
+  }
+}
+
+async function loadGameBackupStatuses() {
+  if (gameBackupStatusesLoaded) return
+  gameBackupStatusesLoaded = true
+  try {
+    const parsed = JSON.parse(await fs.readFile(gameBackupStatusPath, 'utf-8'))
+    if (!Array.isArray(parsed)) return
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue
+      const profileId = String(entry.profileId || '')
+      const gameId = String(entry.gameId || '')
+      const status = String(entry.status || '')
+      if (!profileId || !gameId) continue
+      if (!['running', 'ok', 'error', 'skipped'].includes(status)) continue
+      gameBackupStatuses.set(gameBackupStatusKey(profileId, gameId), {
+        profileId,
+        gameId,
+        gameTitle: entry.gameTitle ? String(entry.gameTitle) : undefined,
+        status,
+        at: String(entry.at || new Date().toISOString()),
+        backupPath: entry.backupPath ? String(entry.backupPath) : undefined,
+        locationsBackedUp: Number.isFinite(entry.locationsBackedUp) ? entry.locationsBackedUp : undefined,
+        gamesBackedUp: Number.isFinite(entry.gamesBackedUp) ? entry.gamesBackedUp : undefined,
+        message: entry.message ? String(entry.message) : undefined,
+      })
+    }
+  } catch {
+    /* no saved statuses yet */
+  }
+}
+
+async function persistGameBackupStatuses() {
+  try {
+    const entries = gameBackupStatusesSnapshot().slice(0, 200)
+    await fs.mkdir(saveBackupDir, { recursive: true })
+    await fs.writeFile(gameBackupStatusPath, JSON.stringify(entries, null, 2), 'utf-8')
+  } catch {
+    /* status persistence is best effort */
+  }
+}
+
+async function setGameBackupStatuses(statuses) {
+  if (!Array.isArray(statuses) || statuses.length === 0) return
+  await loadGameBackupStatuses()
+  for (const status of statuses) {
+    gameBackupStatuses.set(gameBackupStatusKey(status.profileId, status.gameId), {
+      ...status,
+      at: status.at || new Date().toISOString(),
+    })
+  }
+  await persistGameBackupStatuses()
+  broadcastGameBackupStatuses()
+}
+
+async function setGameBackupStatus(status) {
+  await setGameBackupStatuses([status])
+}
+
+async function clearGameBackupStatus(profileId, gameId) {
+  await loadGameBackupStatuses()
+  if (!gameBackupStatuses.delete(gameBackupStatusKey(profileId, gameId))) return
+  await persistGameBackupStatuses()
+  broadcastGameBackupStatuses()
+}
+
+async function runGameExitSaveBackup(profileId, gameId, gameTitle) {
+  let targetProfileId = profileId
+  try {
+    const values = await readSaveBackupSettingsMap()
+    const destination = String(values.get('Destination') || '').trim()
+    if (!destination || isCDrivePath(destination)) {
+      await clearGameBackupStatus(profileId, gameId)
+      return
+    }
+
+    const state = await getProfileState()
+    targetProfileId = state.profiles.some((profile) => profile.id === profileId)
+      ? profileId
+      : state.activeId
+
+    await setGameBackupStatus({
+      profileId: targetProfileId,
+      gameId,
+      gameTitle,
+      status: 'running',
+      at: new Date().toISOString(),
+      message: 'Backing up saves…',
+    })
+
+    const result = await runSaveBackup(
+      { destination, profileId: targetProfileId },
+      { gameId, gameTitle, auto: true },
+    )
+
+    if (result.ok) {
+      await setGameBackupStatus({
+        profileId: targetProfileId,
+        gameId,
+        gameTitle,
+        status: 'ok',
+        at: result.createdAt || new Date().toISOString(),
+        backupPath: result.backupPath,
+        locationsBackedUp: result.locationsBackedUp,
+        gamesBackedUp: result.gamesBackedUp,
+        message: `${result.locationsBackedUp ?? 0} save location${
+          result.locationsBackedUp === 1 ? '' : 's'
+        } backed up`,
+      })
+    } else if (/No save locations/i.test(result.error || '')) {
+      await setGameBackupStatus({
+        profileId: targetProfileId,
+        gameId,
+        gameTitle,
+        status: 'skipped',
+        at: new Date().toISOString(),
+        message: result.error || 'No save locations were found.',
+      })
+    } else {
+      await setGameBackupStatus({
+        profileId: targetProfileId,
+        gameId,
+        gameTitle,
+        status: 'error',
+        at: new Date().toISOString(),
+        message: result.error || 'Save backup failed.',
+      })
+    }
+  } catch (error) {
+    try {
+      await setGameBackupStatus({
+        profileId: targetProfileId,
+        gameId,
+        gameTitle,
+        status: 'error',
+        at: new Date().toISOString(),
+        message: error instanceof Error ? error.message : String(error),
+      })
+    } catch {
+      /* Automatic backups never interrupt the launcher. */
+    }
+  }
+}
+
+async function getSaveBackupSettings() {
+  const state = await getProfileState()
+  const values = await readSaveBackupSettingsMap()
+  const destination = values.get('Destination') || ''
+
+  let backupCount = 0
+  let lastBackupAt = null
+  if (destination) {
+    try {
+      const entries = await fs.readdir(destination, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!/^(Backup_|SaveState 2\.0 x Volt3d_Backup_|Sail Backup - )/i.test(entry.name)) continue
+        backupCount += 1
+        try {
+          const stats = await fs.stat(path.join(destination, entry.name))
+          const timestamp = stats.mtime.toISOString()
+          if (!lastBackupAt || timestamp > lastBackupAt) lastBackupAt = timestamp
+        } catch {
+          /* ignore unreadable entries */
+        }
+      }
+    } catch {
+      /* destination missing or unreadable */
+    }
+  }
+
+  let lastResult = null
+  try {
+    const raw = values.get('LastBackupResult')
+    if (raw) lastResult = JSON.parse(raw)
+  } catch {
+    lastResult = null
+  }
+
+  const profileId = state.profiles.some((p) => p.id === values.get('ProfileId'))
+    ? values.get('ProfileId')
+    : state.activeId
+
+  return {
+    destination,
+    settingsPath: saveBackupSettingsPath,
+    backupCount,
+    lastBackupAt,
+    profileId,
+    lastResult,
+  }
+}
+
+async function getProfileState() {
+  if (profilesCache) return profilesCache
+
+  const stored = await readJsonFile(profilesPath, null)
+  if (stored && Array.isArray(stored.profiles) && stored.profiles.length > 0 && stored.activeId) {
+    profilesCache = stored
+    return stored
+  }
+
+  // First run: migrate any v1 library into a default profile.
+  const profile = {
+    id: makeId(),
+    name: 'Default',
+    color: PROFILE_COLORS[0],
+    createdAt: new Date().toISOString(),
+  }
+  const state = { profiles: [profile], activeId: profile.id }
+  const legacy = await readJsonFile(legacyLibraryPath, [])
+
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(profilesPath, JSON.stringify(state, null, 2), 'utf-8')
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    await fs.writeFile(libraryPathFor(profile.id), JSON.stringify(legacy, null, 2), 'utf-8')
+  }
+
+  profilesCache = state
+  return state
+}
+
+async function writeProfileState(state) {
+  profilesCache = state
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(profilesPath, JSON.stringify(state, null, 2), 'utf-8')
+  return state
+}
+
+const AUTO_MILESTONES = [
+  {
+    key: 'one-hour',
+    name: 'One Hour In',
+    description: 'Play this game for 1 hour.',
+    test: (game) => (game.totalPlaySeconds ?? 0) >= 3600,
+  },
+  {
+    key: 'five-hours',
+    name: 'Deep Explorer',
+    description: 'Play this game for 5 hours.',
+    test: (game) => (game.totalPlaySeconds ?? 0) >= 18000,
+  },
+  {
+    key: 'ten-hours',
+    name: 'Seasoned Captain',
+    description: 'Play this game for 10 hours.',
+    test: (game) => (game.totalPlaySeconds ?? 0) >= 36000,
+  },
+  {
+    key: 'favorite',
+    name: 'Favorite Find',
+    description: 'Add this game to your favorites.',
+    test: (game) => game.favorite === true,
+  },
+]
+
+const AUTO_KEYS = new Set(AUTO_MILESTONES.map((milestone) => milestone.key))
+
+function withAutoAchievements(game) {
+  const achievements = (Array.isArray(game.achievements) ? game.achievements : []).filter(
+    (achievement) => !achievement.auto || AUTO_KEYS.has(achievement.autoKey || ''),
+  )
+
+  // Once real achievements are linked, local play milestones are replaced.
+  if (game.achievementSource || game.steamLinked) {
+    return { ...game, achievements: achievements.filter((achievement) => !achievement.auto) }
+  }
+
+  for (const milestone of AUTO_MILESTONES) {
+    let entry = achievements.find((achievement) => achievement.autoKey === milestone.key)
+    if (!entry) {
+      achievements.push({
+        id: makeId(),
+        name: milestone.name,
+        description: milestone.description,
+        auto: true,
+        autoKey: milestone.key,
+      })
+      entry = achievements[achievements.length - 1]
+    }
+
+    if (!entry.unlockedAt && milestone.test(game)) {
+      const index = achievements.findIndex((achievement) => achievement.autoKey === milestone.key)
+      achievements[index] = { ...entry, unlockedAt: game.lastPlayed || new Date().toISOString() }
+    }
+  }
+
+  return { ...game, achievements }
+}
+
+async function ensureAutoAchievements(profileId) {
+  const games = await readLibraryFile(profileId)
+  const next = games.map(withAutoAchievements)
+  if (JSON.stringify(next) !== JSON.stringify(games)) {
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(profileId), JSON.stringify(next, null, 2), 'utf-8')
+  }
+  return next
+}
+
+function emitAchievementUnlocks(events) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      for (const event of events) window.webContents.send('achievement:unlocked', event)
+    }
+  }
+}
+
+async function achievementSearchDirs() {
+  const state = await getProfileState()
+  const dirs = []
+
+  for (const profile of state.profiles) {
+    const games = await readLibraryFile(profile.id)
+    for (const game of games) {
+      if (game.executablePath) dirs.push(path.dirname(game.executablePath))
+    }
+  }
+
+  return [...new Set(dirs)]
+}
+
+async function resolveSteamAppId(game) {
+  const existing = Number(game.steamAppId)
+  if (Number.isInteger(existing) && existing > 0) return existing
+
+  const match = await lookupSteamGame(game.title)
+  const appId = Number(match.appId)
+  return Number.isInteger(appId) && appId > 0 ? appId : null
+}
+
+async function syncAchievements(profileId, gameId) {
+  const state = await getProfileState()
+  const profiles = profileId ? state.profiles.filter((profile) => profile.id === profileId) : state.profiles
+  const customDirs = await achievementSearchDirs()
+  const errors = []
+  let synced = 0
+  let unlocked = 0
+  let unchanged = 0
+
+  for (const profile of profiles) {
+    const games = await readLibraryFile(profile.id)
+    const targets = games.filter((game) => !gameId || game.id === gameId)
+    if (targets.length === 0) continue
+
+    let changed = false
+    const unlockEvents = []
+
+    for (const game of targets) {
+      const existingAppId = Number(game.steamAppId)
+      const appId = await resolveSteamAppId(game)
+      if (!appId) {
+        errors.push(`${game.title}: no close Steam match was found.`)
+        continue
+      }
+
+      try {
+        const result = await getAchievementData(appId, achievementCachePath, customDirs)
+        if (result.status === 'error') {
+          errors.push(`${game.title}: ${result.error ?? 'achievement sync failed.'}`)
+          continue
+        }
+        const alreadyImported =
+          Array.isArray(game.achievements) && game.achievements.some((achievement) => achievement.source)
+        if (result.status === 'unchanged' && existingAppId === appId && alreadyImported) {
+          unchanged += 1
+          continue
+        }
+
+        const previous = Array.isArray(game.achievements) ? game.achievements : []
+        const previousImported = new Map(
+          previous
+            .filter((achievement) => achievement.source)
+            .map((achievement) => [`${achievement.source}:${achievement.apiName}`, achievement]),
+        )
+        const manual = previous.filter((achievement) => !achievement.source && !achievement.auto)
+        const source = result.source?.kind === 'emulator' ? 'emulator' : 'steam'
+
+        const imported = result.achievements.map((achievement) => {
+          const old = previousImported.get(`${source}:${achievement.apiName}`)
+          const unlockedAt = achievement.achieved
+            ? achievement.unlockTime ?? old?.unlockedAt ?? new Date().toISOString()
+            : undefined
+
+          if (unlockedAt && old && !old.unlockedAt) {
+            unlockEvents.push({
+              profileId: profile.id,
+              gameTitle: game.title,
+              name: achievement.name,
+              unlockedAt,
+            })
+          }
+
+          return {
+            id: `steam-${appId}-${achievement.apiName}`,
+            apiName: achievement.apiName,
+            name: achievement.name,
+            description: achievement.description || undefined,
+            unlockedAt,
+            hidden: achievement.hidden,
+            source,
+          }
+        })
+
+        const updated = {
+          ...game,
+          steamAppId: appId,
+          achievementSource: result.source?.kind ?? 'steam',
+          achievementSteamId: result.source?.steamIds?.[0],
+          achievements: [...manual, ...imported],
+          steamLinked: true,
+          lastAchievementSync: new Date().toISOString(),
+        }
+
+        // Ignore timestamp-only changes so the watcher does not rewrite the library every tick.
+        const comparable = { ...updated, lastAchievementSync: game.lastAchievementSync }
+        if (JSON.stringify(game) !== JSON.stringify(comparable)) {
+          Object.assign(game, updated)
+          changed = true
+          synced += 1
+        }
+      } catch (error) {
+        errors.push(`${game.title}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+
+    if (changed) {
+      await fs.mkdir(userDataPath, { recursive: true })
+      await fs.writeFile(libraryPathFor(profile.id), JSON.stringify(games, null, 2), 'utf-8')
+      notifyLibraryChanged(profile.id)
+    }
+    emitAchievementUnlocks(unlockEvents)
+    unlocked += unlockEvents.length
+  }
+
+  return {
+    ok: errors.length === 0,
+    synced,
+    unlocked,
+    unchanged,
+    error: errors.length > 0 ? errors.join('; ') : undefined,
+  }
+}
+
+let watcherRunning = false
+async function runWatcher() {
+  if (watcherRunning) return
+  watcherRunning = true
+  try {
+    await syncAchievements()
+  } catch {
+    // The watcher retries on the next interval.
+  } finally {
+    watcherRunning = false
+  }
+}
+
+function restartWatcher() {
+  if (watcherTimer) {
+    clearInterval(watcherTimer)
+    watcherTimer = null
+  }
+
+  watcherTimer = setInterval(runWatcher, 15000)
+  watcherTimer.unref?.()
+  setTimeout(runWatcher, 4000).unref?.()
+}
+
+function notifyLibraryChanged(profileId) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('library:changed', profileId)
+  }
+}
+
+async function updateGameStats(profileId, gameId, patch) {
+  const games = await readLibraryFile(profileId)
+  const next = games.map((game) => (game.id === gameId ? patch(game) : game)).map(withAutoAchievements)
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(libraryPathFor(profileId), JSON.stringify(next, null, 2), 'utf-8')
+  notifyLibraryChanged(profileId)
+  return next
+}
+
+function resolveAppIconPath() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'icon.png') : null,
+    path.join(__dirname, '..', 'resources', 'icon.png'),
+    path.join(__dirname, '..', 'build', 'icon.png'),
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+  ].filter(Boolean)
+
+  for (const candidate of candidates) {
+    const image = nativeImage.createFromPath(candidate)
+    if (!image.isEmpty()) return candidate
+  }
+  return null
+}
+
+function showClosingToast() {
+  if (closingToast && !closingToast.isDestroyed()) return closingToast
+
+  try {
+    if (startupToast && !startupToast.isDestroyed()) startupToast.close()
+    for (const timer of [startupRevealTimer, startupMaxTimer, startupMinTimer]) {
+      if (timer) clearTimeout(timer)
+    }
+    startupRevealTimer = null
+    startupMaxTimer = null
+    startupMinTimer = null
+    if (launchToast && !launchToast.isDestroyed()) launchToast.close()
+    if (launchToastTimer) {
+      clearTimeout(launchToastTimer)
+      launchToastTimer = null
+    }
+
+    const { workArea } = screen.getPrimaryDisplay()
+    const width = 300
+    const height = 84
+    const margin = 16
+
+    const toast = new BrowserWindow({
+      width,
+      height,
+      x: Math.round(workArea.x + workArea.width - width - margin),
+      y: Math.round(workArea.y + workArea.height - height - margin),
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+
+    closingToast = toast
+    toast.setAlwaysOnTop(true, 'screen-saver')
+    toast.setMenuBarVisibility(false)
+    toast.setIgnoreMouseEvents(true)
+    try {
+      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    } catch {
+      /* not supported on every platform */
+    }
+    toast.loadFile(path.join(__dirname, 'closing-toast.html'))
+
+    let topmostTimer = null
+    toast.once('ready-to-show', () => {
+      if (toast.isDestroyed()) return
+      toast.showInactive()
+      toast.moveTop()
+      topmostTimer = setInterval(() => {
+        if (toast.isDestroyed()) {
+          if (topmostTimer) clearInterval(topmostTimer)
+          topmostTimer = null
+          return
+        }
+        toast.setAlwaysOnTop(true, 'screen-saver')
+        toast.moveTop()
+      }, 300)
+    })
+
+    toast.on('closed', () => {
+      if (topmostTimer) {
+        clearInterval(topmostTimer)
+        topmostTimer = null
+      }
+      if (closingToast === toast) closingToast = null
+    })
+
+    return toast
+  } catch (error) {
+    console.warn('Closing toast unavailable:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+function requestQuit() {
+  if (isQuitting) return
+  isQuitting = true
+
+  // Remove the notification-area icon while the process is still alive. Doing
+  // this here (instead of only in will-quit) guarantees Explorer receives the
+  // delete message even if a later cleanup step force-exits the process.
+  destroyTray()
+
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+  showClosingToast()
+
+  if (closingTimer) clearTimeout(closingTimer)
+  closingTimer = setTimeout(() => {
+    closingTimer = null
+    app.quit()
+    // If a child window or timer keeps the process alive, end it once the
+    // closing toast has been visible long enough.
+    setTimeout(() => app.exit(0), 5000)
+  }, 1400)
+}
+
+function destroyTray() {
+  if (!tray) return
+  try {
+    tray.destroy()
+  } catch {
+    /* already gone */
+  }
+  tray = null
+}
+
+function currentUpdateStatus() {
+  return { ...updateStatus, currentVersion: app.getVersion() }
+}
+
+function broadcastUpdateStatus() {
+  const payload = currentUpdateStatus()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue
+    win.webContents.send('update:status-changed', payload)
+  }
+}
+
+function setUpdateStatus(patch) {
+  updateStatus = { ...updateStatus, ...patch }
+  broadcastUpdateStatus()
+}
+
+function describeUpdateError(error) {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  if (/net::|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONN/i.test(message)) {
+    return 'Could not reach GitHub. Check your internet connection and try again.'
+  }
+  if (/404|latest\.yml|Cannot find/i.test(message)) {
+    return 'No published release was found. The update channel may not be set up yet.'
+  }
+  return message ? `Update check failed: ${message}` : 'Update check failed.'
+}
+
+async function checkForUpdates(manual = false) {
+  if (!app.isPackaged) {
+    setUpdateStatus({
+      state: 'disabled',
+      message: 'Updates are available in the installed version of Sail.',
+      checkedAt: new Date().toISOString(),
+    })
+    return currentUpdateStatus()
+  }
+
+  if (updateStatus.state === 'checking' || updateStatus.state === 'downloading') {
+    return currentUpdateStatus()
+  }
+
+  try {
+    await autoUpdater.checkForUpdates()
+  } catch (error) {
+    setUpdateStatus({
+      state: 'error',
+      message: describeUpdateError(error),
+      percent: 0,
+      checkedAt: new Date().toISOString(),
+    })
+    if (manual) {
+      console.warn('Update check failed:', error instanceof Error ? error.message : error)
+    }
+  }
+  return currentUpdateStatus()
+}
+
+function installUpdate() {
+  if (updateStatus.state !== 'downloaded') return false
+  isQuitting = true
+  destroyTray()
+  setImmediate(() => {
+    autoUpdater.quitAndInstall(true, true)
+  })
+  return true
+}
+
+async function promptInstallUpdate(info) {
+  if (updateDialogOpen || isQuitting) return
+  updateDialogOpen = true
+  try {
+    const result = await dialog.showMessageBox(
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+      {
+        type: 'info',
+        buttons: ['Restart now', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+        title: 'Sail update ready',
+        message: `Sail ${info?.version ?? updateStatus.availableVersion ?? ''} is ready to install.`,
+        detail:
+          'Restart Sail to finish updating. If you choose Later, the update installs automatically the next time Sail closes.',
+      },
+    )
+    if (result.response === 0) installUpdate()
+  } catch {
+    /* the dialog can be dismissed while Sail is shutting down */
+  } finally {
+    updateDialogOpen = false
+  }
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged) {
+    updateStatus = {
+      ...updateStatus,
+      state: 'disabled',
+      message: 'Updates are available in the installed version of Sail.',
+    }
+    return
+  }
+
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.allowPrerelease = false
+
+  autoUpdater.on('checking-for-update', () => {
+    setUpdateStatus({
+      state: 'checking',
+      message: 'Checking for updates…',
+      percent: 0,
+      checkedAt: new Date().toISOString(),
+    })
+  })
+
+  autoUpdater.on('update-available', (info) => {
+    setUpdateStatus({
+      state: 'downloading',
+      availableVersion: info?.version ?? null,
+      percent: 0,
+      message: `Downloading Sail ${info?.version ?? ''}…`.replace('  ', ' '),
+    })
+  })
+
+  autoUpdater.on('update-not-available', () => {
+    setUpdateStatus({
+      state: 'up-to-date',
+      availableVersion: null,
+      percent: 0,
+      message: 'Sail is up to date.',
+      checkedAt: new Date().toISOString(),
+    })
+  })
+
+  autoUpdater.on('download-progress', (progress) => {
+    const percent = Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0)))
+    if (updateStatus.state === 'downloading' && percent === updateStatus.percent) return
+    setUpdateStatus({
+      state: 'downloading',
+      percent,
+      message: `Downloading update… ${percent}%`,
+    })
+  })
+
+  autoUpdater.on('update-downloaded', (info) => {
+    setUpdateStatus({
+      state: 'downloaded',
+      availableVersion: info?.version ?? null,
+      percent: 100,
+      message: `Sail ${info?.version ?? ''} is ready. Restart to install.`.replace('  ', ' '),
+      checkedAt: new Date().toISOString(),
+    })
+    promptInstallUpdate(info)
+  })
+
+  autoUpdater.on('error', (error) => {
+    setUpdateStatus({
+      state: 'error',
+      percent: 0,
+      message: describeUpdateError(error),
+      checkedAt: new Date().toISOString(),
+    })
+  })
+
+  // Give the launcher time to finish opening, then check quietly. Repeat
+  // periodically so long-running tray sessions still receive updates.
+  updateFirstCheckTimer = setTimeout(() => {
+    updateFirstCheckTimer = null
+    if (!isQuitting) checkForUpdates(false)
+  }, 6000)
+
+  updateCheckTimer = setInterval(() => {
+    if (!isQuitting) checkForUpdates(false)
+  }, 4 * 60 * 60 * 1000)
+  if (updateCheckTimer.unref) updateCheckTimer.unref()
+}
+
+function createTray() {
+  try {
+    const iconPath = resolveAppIconPath()
+    if (!iconPath) throw new Error('Tray icon not found')
+
+    // No GUID here: Sail is unsigned, and a GUID left behind by a killed
+    // process can stop the next launch from creating its tray icon.
+    tray = new Tray(nativeImage.createFromPath(iconPath))
+    tray.setToolTip('Sail — local game launcher')
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        {
+          label: 'Check for updates',
+          click: () => {
+            if (!installUpdate()) checkForUpdates(true)
+          },
+        },
+        { type: 'separator' },
+        { label: 'Exit Sail', click: () => requestQuit() },
+      ]),
+    )
+    tray.on('double-click', () => showMainWindow())
+  } catch (error) {
+    console.warn('Tray icon unavailable:', error instanceof Error ? error.message : error)
+  }
+}
+
+function setStartupProgress(fraction) {
+  if (!startupToast || startupToast.isDestroyed()) return
+  let value = Math.max(0, Math.min(1, Number(fraction) || 0))
+  if (startupFinished) value = 1
+  // The bar only ever advances, even if events arrive out of order.
+  value = Math.max(startupProgress, value)
+  startupProgress = value
+  startupToast.webContents
+    .executeJavaScript(`window.sailSetProgress && window.sailSetProgress(${value});`, true)
+    .catch(() => {
+      /* the toast may still be loading */
+    })
+}
+
+function showStartupToast() {
+  if (startupToast && !startupToast.isDestroyed()) return startupToast
+
+  try {
+    const { workArea } = screen.getPrimaryDisplay()
+    const width = 420
+    const height = 116
+
+    const toast = new BrowserWindow({
+      width,
+      height,
+      x: Math.round(workArea.x + (workArea.width - width) / 2),
+      y: Math.round(workArea.y + (workArea.height - height) / 2),
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+
+    startupToast = toast
+    toast.setAlwaysOnTop(true, 'screen-saver')
+    toast.setMenuBarVisibility(false)
+    toast.setIgnoreMouseEvents(true)
+    try {
+      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    } catch {
+      /* not supported on every platform */
+    }
+    toast.loadFile(path.join(__dirname, 'startup-toast.html'))
+
+    let topmostTimer = null
+    toast.once('ready-to-show', () => {
+      if (toast.isDestroyed()) return
+      toast.showInactive()
+      toast.moveTop()
+      setStartupProgress(0.15)
+      topmostTimer = setInterval(() => {
+        if (toast.isDestroyed()) {
+          if (topmostTimer) clearInterval(topmostTimer)
+          topmostTimer = null
+          return
+        }
+        toast.setAlwaysOnTop(true, 'screen-saver')
+        toast.moveTop()
+      }, 500)
+    })
+
+    toast.on('closed', () => {
+      if (topmostTimer) {
+        clearInterval(topmostTimer)
+        topmostTimer = null
+      }
+      if (startupToast === toast) startupToast = null
+      if (startupRevealTimer) {
+        clearTimeout(startupRevealTimer)
+        startupRevealTimer = null
+      }
+    })
+
+    return toast
+  } catch (error) {
+    console.warn('Startup toast unavailable:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+function finishStartup() {
+  if (startupFinished) return
+  startupFinished = true
+
+  for (const timer of [startupMaxTimer, startupMinTimer]) {
+    if (timer) clearTimeout(timer)
+  }
+  startupMaxTimer = null
+  startupMinTimer = null
+
+  if (isQuitting) return
+
+  const reveal = () => {
+    startupComplete = true
+    if (isQuitting) return
+    if (launcherReady && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  }
+
+  const toast = startupToast
+  if (!toast || toast.isDestroyed()) {
+    reveal()
+    return
+  }
+
+  // Let the bar finish filling, then reveal the launcher only once the
+  // popup window has actually closed.
+  setStartupProgress(1)
+  toast.once('closed', reveal)
+  startupRevealTimer = setTimeout(() => {
+    startupRevealTimer = null
+    if (!toast.isDestroyed()) toast.close()
+    else reveal()
+  }, STARTUP_PROGRESS_MS)
+}
+
+function maybeFinishStartup() {
+  if (startupFinished || !launcherReady || isQuitting) return
+
+  const elapsed = Date.now() - startupStartedAt
+  if (elapsed >= STARTUP_MIN_MS) {
+    finishStartup()
+    return
+  }
+  if (startupMinTimer) return
+  startupMinTimer = setTimeout(() => {
+    startupMinTimer = null
+    finishStartup()
+  }, STARTUP_MIN_MS - elapsed)
+}
+
+function beginStartup() {
+  startupStartedAt = Date.now()
+  startupProgress = 0
+  startupComplete = false
+  launcherReady = false
+  startupFinished = false
+
+  // Load the launcher while the loading popup is visible.
+  createWindow()
+  showStartupToast()
+
+  startupMaxTimer = setTimeout(() => {
+    startupMaxTimer = null
+    // Never leave the user stuck on the loading popup; reveal whatever is ready.
+    launcherReady = true
+    finishStartup()
+  }, STARTUP_MAX_MS)
+}
+
+function showLaunchToast(gameTitle, coverUrl) {
+  try {
+    const toastUrl = pathToFileURL(path.join(__dirname, 'launch-toast.html'))
+    toastUrl.searchParams.set('title', String(gameTitle || 'Your game'))
+
+    if (launchToastTimer) {
+      clearTimeout(launchToastTimer)
+      launchToastTimer = null
+    }
+    const previous = launchToast
+    launchToast = null
+    if (previous && !previous.isDestroyed()) previous.close()
+
+    const { workArea } = screen.getPrimaryDisplay()
+    const width = 360
+    const height = 96
+    const margin = 16
+
+    const toast = new BrowserWindow({
+      width,
+      height,
+      x: Math.round(workArea.x + workArea.width - width - margin),
+      y: Math.round(workArea.y + workArea.height - height - margin),
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: true,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+
+    launchToast = toast
+    toast.setAlwaysOnTop(true, 'screen-saver')
+    toast.setMenuBarVisibility(false)
+    toast.setIgnoreMouseEvents(true)
+    try {
+      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    } catch {
+      /* not supported on every platform */
+    }
+    toast.loadURL(toastUrl.href)
+
+    toast.webContents.once('did-finish-load', () => {
+      if (toast.isDestroyed()) return
+      const safeCover =
+        typeof coverUrl === 'string' && /^(data:image\/|https?:\/\/)/i.test(coverUrl) ? coverUrl : ''
+      const payload = JSON.stringify({
+        title: String(gameTitle || 'Your game'),
+        coverUrl: safeCover,
+      })
+      toast.webContents.executeJavaScript(`window.setToastData(${payload})`).catch(() => {})
+    })
+
+    let topmostTimer = null
+    toast.once('ready-to-show', () => {
+      if (toast.isDestroyed()) return
+      toast.showInactive()
+      toast.moveTop()
+      topmostTimer = setInterval(() => {
+        if (toast.isDestroyed()) {
+          if (topmostTimer) clearInterval(topmostTimer)
+          topmostTimer = null
+          return
+        }
+        toast.setAlwaysOnTop(true, 'screen-saver')
+        toast.moveTop()
+      }, 500)
+    })
+
+    const timer = setTimeout(() => {
+      if (!toast.isDestroyed()) toast.close()
+    }, 7000)
+    launchToastTimer = timer
+
+    toast.on('closed', () => {
+      if (topmostTimer) {
+        clearInterval(topmostTimer)
+        topmostTimer = null
+      }
+      if (launchToast === toast) launchToast = null
+      if (launchToastTimer === timer) {
+        clearTimeout(timer)
+        launchToastTimer = null
+      }
+    })
+  } catch (error) {
+    console.warn('Launch toast unavailable:', error instanceof Error ? error.message : error)
+  }
+}
+
+function showMainWindow() {
+  if (!startupComplete) {
+    // Startup is still in progress. Reveal early only once the launcher is
+    // actually ready; otherwise the startup sequence will show it.
+    if (launcherReady) finishStartup()
+    return
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady()) createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 780,
+    minWidth: 1024,
+    minHeight: 640,
+    backgroundColor: '#171a21',
+    frame: false,
+    titleBarStyle: 'hidden',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  })
+
+  mainWindow.webContents.on('did-start-loading', () => setStartupProgress(0.5))
+
+  mainWindow.once('ready-to-show', () => {
+    launcherReady = true
+    setStartupProgress(0.92)
+    if (startupComplete) {
+      if (!isQuitting) mainWindow?.show()
+    } else {
+      maybeFinishStartup()
+    }
+  })
+
+  mainWindow.webContents.on('did-fail-load', () => {
+    launcherReady = true
+    maybeFinishStartup()
+  })
+
+  // Closing the window keeps Sail running in the tray. Exit from the tray menu.
+  mainWindow.on('close', (event) => {
+    if (isQuitting) return
+    event.preventDefault()
+    mainWindow.hide()
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  const url = isDev
+    ? 'http://localhost:5173'
+    : `file://${path.join(__dirname, '..', 'dist', 'index.html').replace(/\\/g, '/')}`
+  mainWindow.loadURL(url)
+}
+
+const isPrimaryInstance = app.requestSingleInstanceLock()
+
+if (!isPrimaryInstance) {
+  // Another Sail is already running. Hand control back to it and exit quietly
+  // so a second tray icon is never created.
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) showMainWindow()
+  })
+
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null)
+    beginStartup()
+    createTray()
+    restartWatcher()
+    setupAutoUpdater()
+
+    app.on('activate', () => {
+      showMainWindow()
+    })
+  })
+
+  app.on('before-quit', (event) => {
+    if (isQuitting) return
+    event.preventDefault()
+    requestQuit()
+  })
+
+  app.on('window-all-closed', () => {
+    // Sail stays alive in the tray; requestQuit() owns the shutdown sequence.
+  })
+
+  app.on('will-quit', () => {
+    if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
+    if (updateCheckTimer) clearInterval(updateCheckTimer)
+    updateFirstCheckTimer = null
+    updateCheckTimer = null
+    destroyTray()
+  })
+}
+
+// ---------------------------------------------------------------- system
+
+ipcMain.handle('app:get-login-settings', () => app.getLoginItemSettings())
+
+ipcMain.handle('app:set-login-settings', (_event, openAtLogin) => {
+  app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) })
+  return app.getLoginItemSettings()
+})
+
+// -------------------------------------------------------------- save backup
+
+ipcMain.handle('savebackup:settings:get', () => getSaveBackupSettings())
+
+ipcMain.handle('savebackup:settings:save', async (_event, input) => {
+  try {
+    const destination = String(input?.destination ?? '').trim()
+    const profileId = String(input?.profileId ?? '').trim()
+
+    if (isCDrivePath(destination)) {
+      return { ok: false, error: 'Choose a backup folder on a drive other than C:.' }
+    }
+
+    const values = await readSaveBackupSettingsMap()
+    values.set('Destination', destination)
+    if (profileId) values.set('ProfileId', profileId)
+
+    await fs.mkdir(saveBackupDir, { recursive: true })
+    const text = `${[...values.entries()].map(([key, value]) => `${key}=${value}`).join('\r\n')}\r\n`
+    await fs.writeFile(saveBackupSettingsPath, text, 'utf-8')
+    return { ok: true, settings: await getSaveBackupSettings() }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('savebackup:pick-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select a backup folder',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+})
+
+ipcMain.handle('savebackup:scan', async (_event, profileId) => {
+  try {
+    const scan = await scanSaveBackupTargets(profileId)
+    return { ok: true, scan }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('savebackup:run', async (_event, input) => {
+  try {
+    const result = await runSaveBackup(input ?? {})
+    if (result.ok && result.profileId && Array.isArray(result.backedUpGames)) {
+      const at = result.createdAt || new Date().toISOString()
+      await setGameBackupStatuses(
+        result.backedUpGames.map((game) => ({
+          profileId: result.profileId,
+          gameId: game.gameId,
+          gameTitle: game.gameTitle,
+          status: 'ok',
+          at,
+          backupPath: result.backupPath,
+          locationsBackedUp: result.locationsBackedUp,
+          gamesBackedUp: result.gamesBackedUp,
+          message: 'Saves backed up',
+        })),
+      )
+    }
+    return { ...result, settings: await getSaveBackupSettings() }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('savebackup:open-folder', async () => {
+  const values = await readSaveBackupSettingsMap()
+  const destination = values.get('Destination') || ''
+  if (!destination) return false
+  try {
+    const error = await shell.openPath(destination)
+    return error === ''
+  } catch {
+    return false
+  }
+})
+
+// ---------------------------------------------------------------- profiles
+
+ipcMain.handle('profile:list', () => getProfileState())
+
+ipcMain.handle('profile:create', async (_event, rawName) => {
+  const state = await getProfileState()
+  const name = String(rawName ?? '').trim() || `Profile ${state.profiles.length + 1}`
+  const profile = {
+    id: makeId(),
+    name,
+    color: PROFILE_COLORS[state.profiles.length % PROFILE_COLORS.length],
+    createdAt: new Date().toISOString(),
+  }
+  const next = { profiles: [...state.profiles, profile], activeId: profile.id }
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(libraryPathFor(profile.id), '[]', 'utf-8')
+  await fs.writeFile(wishlistPathFor(profile.id), '[]', 'utf-8')
+  return writeProfileState(next)
+})
+
+ipcMain.handle('profile:rename', async (_event, id, name) => {
+  const state = await getProfileState()
+  const clean = String(name ?? '').trim()
+  if (!clean) throw new Error('Profile name cannot be empty.')
+  return writeProfileState({
+    ...state,
+    profiles: state.profiles.map((profile) => (profile.id === id ? { ...profile, name: clean } : profile)),
+  })
+})
+
+ipcMain.handle('profile:delete', async (_event, id) => {
+  const state = await getProfileState()
+  if (state.profiles.length <= 1) throw new Error('You cannot delete the last profile.')
+  const profiles = state.profiles.filter((profile) => profile.id !== id)
+  const next = { profiles, activeId: state.activeId === id ? profiles[0].id : state.activeId }
+  await writeProfileState(next)
+  await fs.unlink(libraryPathFor(id)).catch(() => {})
+  await fs.unlink(wishlistPathFor(id)).catch(() => {})
+  return next
+})
+
+ipcMain.handle('profile:activate', async (_event, id) => {
+  const state = await getProfileState()
+  if (!state.profiles.some((profile) => profile.id === id)) throw new Error('Profile not found.')
+  return writeProfileState({ ...state, activeId: id })
+})
+
+// ---------------------------------------------------------------- library
+
+ipcMain.handle('library:get', async (_event, profileId) => {
+  const state = await getProfileState()
+  return ensureAutoAchievements(profileId || state.activeId)
+})
+
+ipcMain.handle('library:save', async (_event, profileId, games) => {
+  if (!Array.isArray(games)) throw new Error('Invalid library payload')
+  const state = await getProfileState()
+  const id = profileId || state.activeId
+  const next = games.map(withAutoAchievements)
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(libraryPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
+  return next
+})
+
+ipcMain.handle('wishlist:get', async (_event, profileId) => {
+  const state = await getProfileState()
+  return readWishlistFile(profileId || state.activeId)
+})
+
+ipcMain.handle('wishlist:save', async (_event, profileId, items) => {
+  if (!Array.isArray(items)) throw new Error('Invalid wishlist payload')
+  const state = await getProfileState()
+  const id = profileId || state.activeId
+  const next = items
+    .filter((item) => item && String(item.title ?? '').trim())
+    .map((item) => ({
+      id: String(item.id || makeId()),
+      title: String(item.title).trim(),
+      coverUrl: item.coverUrl ? String(item.coverUrl) : undefined,
+      addedAt: item.addedAt ? String(item.addedAt) : new Date().toISOString(),
+      steamAppId: Number.isFinite(item.steamAppId) ? Number(item.steamAppId) : undefined,
+    }))
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(wishlistPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
+  return next
+})
+
+// ---------------------------------------------------------------- dialogs
+
+ipcMain.handle('dialog:pick-executable', async () => {
+  const filters = [
+    { name: 'Executables', extensions: ['exe', 'bat', 'cmd', 'com'] },
+    { name: 'All files', extensions: ['*'] },
+  ]
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select a game executable',
+    properties: ['openFile'],
+    filters,
+  })
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+})
+
+ipcMain.handle('dialog:pick-image', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select cover art',
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+  })
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0]
+})
+
+ipcMain.handle('image:to-data-url', async (_event, filePath) => {
+  const ext = path.extname(filePath).toLowerCase().slice(1) || 'png'
+  const mime = ext === 'jpg' ? 'jpeg' : ext
+  const bytes = await fs.readFile(filePath)
+  return `data:image/${mime};base64,${bytes.toString('base64')}`
+})
+
+ipcMain.handle('cover:fetch', async (_event, title, appId) => fetchCoverArt(title, appId))
+ipcMain.handle('game:info', async (_event, title, appId) => fetchGameInfo(title, appId))
+ipcMain.handle('steam:search', async (_event, term) => searchSteamCatalog(term))
+
+// ------------------------------------------------------------------ steam
+
+ipcMain.handle('steam:lookup', async (_event, title) => lookupSteamGame(title))
+ipcMain.handle('achievements:sync', async (_event, profileId, gameId) => syncAchievements(profileId, gameId))
+ipcMain.handle('achievements:status', async () => {
+  const customDirs = await achievementSearchDirs()
+  return { ...(await getScanStatus(customDirs)), cachePath: achievementCachePath }
+})
+
+// ------------------------------------------------------------------ games
+
+function runningGamesSnapshot() {
+  return [...runningGames.values()].map((entry) => ({
+    profileId: entry.profileId,
+    gameId: entry.gameId,
+    title: entry.title,
+    executablePath: entry.executablePath,
+    startedAt: new Date(entry.startedAt).toISOString(),
+  }))
+}
+
+function broadcastRunningGames() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  try {
+    mainWindow.webContents.send('game:running-changed', runningGamesSnapshot())
+  } catch {
+    /* window is closing */
+  }
+}
+
+async function finishGameSession(key, entry) {
+  if (entry.finished) return
+  entry.finished = true
+  runningGames.delete(key)
+  broadcastRunningGames()
+
+  const seconds = Math.round((Date.now() - entry.startedAt) / 1000)
+  if (seconds >= 1) {
+    try {
+      await updateGameStats(entry.profileId, entry.gameId, (game) => ({
+        ...game,
+        totalPlaySeconds: (game.totalPlaySeconds ?? 0) + seconds,
+      }))
+    } catch {
+      /* play time is best effort */
+    }
+  }
+
+  // Give the game a moment to flush its save files before scanning.
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  await runGameExitSaveBackup(entry.profileId, entry.gameId, entry.title)
+}
+
+ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) => {
+  if (!executablePath || typeof executablePath !== 'string') {
+    return { ok: false, error: 'No executable path was provided.' }
+  }
+
+  try {
+    await fs.access(executablePath)
+  } catch {
+    return { ok: false, error: 'The game file no longer exists at this path.' }
+  }
+
+  try {
+    const state = await getProfileState()
+    const targetProfileId = profileId || state.activeId
+    const key = `${targetProfileId}:${gameId}`
+    if (runningGames.has(key)) {
+      return { ok: false, error: 'This game is already running.' }
+    }
+
+    const cwd = path.dirname(executablePath)
+    const child = /\.(bat|cmd)$/i.test(executablePath)
+      ? spawn('cmd.exe', ['/c', executablePath], { cwd, detached: true, stdio: 'ignore', shell: false })
+      : spawn(executablePath, [], { cwd, detached: true, stdio: 'ignore', shell: false })
+
+    const startedAt = Date.now()
+    const entry = {
+      profileId: targetProfileId,
+      gameId,
+      title: path.basename(executablePath, path.extname(executablePath)),
+      executablePath,
+      startedAt,
+      child,
+      finished: false,
+      stopRequested: false,
+    }
+    runningGames.set(key, entry)
+    child.once('error', () => {
+      void finishGameSession(key, entry)
+    })
+    child.once('exit', () => {
+      void finishGameSession(key, entry)
+    })
+    child.unref()
+
+    const launchedGames = await readLibraryFile(targetProfileId)
+    const launchedGame = launchedGames.find((game) => game.id === gameId)
+    if (launchedGame?.title) entry.title = launchedGame.title
+    broadcastRunningGames()
+
+    try {
+      await updateGameStats(targetProfileId, gameId, (game) => ({
+        ...game,
+        lastPlayed: new Date(startedAt).toISOString(),
+        totalPlaySeconds: game.totalPlaySeconds ?? 0,
+        achievements: game.achievements ?? [],
+      }))
+    } catch {
+      /* launching still succeeds if stats can't be written */
+    }
+
+    showLaunchToast(
+      launchedGame?.title || path.basename(executablePath, path.extname(executablePath)),
+      launchedGame?.coverUrl,
+    )
+
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
+  try {
+    const state = await getProfileState()
+    const targetProfileId = profileId || state.activeId
+    const key = `${targetProfileId}:${gameId}`
+    const entry = runningGames.get(key)
+    if (!entry) return { ok: false, error: 'This game is not running.' }
+
+    entry.stopRequested = true
+    if (process.platform === 'win32' && entry.child.pid) {
+      await new Promise((resolve) => {
+        const killer = spawn('taskkill', ['/PID', String(entry.child.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        })
+        killer.once('error', () => resolve())
+        killer.once('exit', () => resolve())
+      })
+    } else {
+      try {
+        entry.child.kill('SIGKILL')
+      } catch {
+        /* process already exited */
+      }
+    }
+
+    // The exit event normally finalizes the session. This is a fallback for
+    // processes that ignore the kill or whose exit event is never delivered.
+    setTimeout(() => {
+      if (runningGames.get(key) === entry) void finishGameSession(key, entry)
+    }, 5000)
+
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('game:running', () => runningGamesSnapshot())
+
+ipcMain.handle('game:backup-status', async () => {
+  await loadGameBackupStatuses()
+  return gameBackupStatusesSnapshot()
+})
+
+ipcMain.handle('game:reveal', (_event, targetPath) => {
+  if (!targetPath) return false
+  shell.showItemInFolder(targetPath)
+  return true
+})
+
+ipcMain.handle('game:open-folder', async (_event, targetPath) => {
+  if (!targetPath) return false
+  const result = await shell.openPath(path.dirname(targetPath))
+  return result === ''
+})
+
+ipcMain.handle('game:create-shortcut', async (_event, title, executablePath) => {
+  if (process.platform !== 'win32') {
+    return { ok: false, error: 'Desktop shortcuts are only supported on Windows.' }
+  }
+  if (!executablePath || typeof executablePath !== 'string') {
+    return { ok: false, error: 'No executable path was provided.' }
+  }
+
+  const target = path.resolve(executablePath)
+  try {
+    await fs.access(target)
+  } catch {
+    return { ok: false, error: 'The game file no longer exists at this path.' }
+  }
+
+  const gameTitle = String(title ?? '').trim() || path.basename(target, path.extname(target))
+  const safeTitle =
+    gameTitle
+      .replace(/[<>:"/\\|?*\u0000-\u001F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[. ]+$/g, '')
+      .slice(0, 80) || 'Game'
+  const desktopPath = app.getPath('desktop')
+
+  try {
+    await fs.mkdir(desktopPath, { recursive: true })
+
+    let shortcutPath = path.join(desktopPath, `${safeTitle}.lnk`)
+    let counter = 2
+    for (;;) {
+      try {
+        await fs.access(shortcutPath)
+        let existingTarget = null
+        try {
+          existingTarget = shell.readShortcutLink(shortcutPath).target
+        } catch {
+          existingTarget = null
+        }
+        if (existingTarget && path.resolve(existingTarget) === target) break
+        shortcutPath = path.join(desktopPath, `${safeTitle} (${counter}).lnk`)
+        counter += 1
+      } catch {
+        break
+      }
+    }
+
+    const created = shell.writeShortcutLink(shortcutPath, 'create', {
+      target,
+      cwd: path.dirname(target),
+      description: `Play ${gameTitle} — added by Sail`,
+      icon: target,
+      iconIndex: 0,
+    })
+
+    if (!created) {
+      return { ok: false, error: 'Windows could not create the desktop shortcut.' }
+    }
+    return { ok: true, path: shortcutPath }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('app:version', () => app.getVersion())
+
+ipcMain.handle('update:status', () => currentUpdateStatus())
+ipcMain.handle('update:check', () => checkForUpdates(true))
+ipcMain.handle('update:install', () => {
+  if (!installUpdate()) return { ok: false, error: 'No update is ready to install yet.' }
+  return { ok: true }
+})
+
+ipcMain.handle('app:user-data-path', () => userDataPath)
+
+ipcMain.handle('app:storage-info', async () => {
+  let entries = []
+  try {
+    entries = await fs.readdir(userDataPath, { withFileTypes: true })
+  } catch {
+    /* empty data folder */
+  }
+
+  let profiles = 0
+  let libraries = 0
+  let wishlists = 0
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    const fullPath = path.join(userDataPath, entry.name)
+    if (entry.name === 'profiles.json') {
+      profiles += await pathSize(fullPath)
+    } else if (/^library(-.+)?\.json$/.test(entry.name)) {
+      libraries += await pathSize(fullPath)
+    } else if (/^wishlist-.+\.json$/.test(entry.name)) {
+      wishlists += await pathSize(fullPath)
+    }
+  }
+
+  const achievements = await pathSize(achievementCachePath)
+  let freeBytes = null
+  let driveTotalBytes = null
+  if (typeof fs.statfs === 'function') {
+    try {
+      const stats = await fs.statfs(userDataPath)
+      freeBytes = Number(stats.bsize) * Number(stats.bavail)
+      driveTotalBytes = Number(stats.bsize) * Number(stats.blocks)
+    } catch {
+      /* statfs unsupported */
+    }
+  }
+
+  return {
+    path: userDataPath,
+    totalBytes: profiles + libraries + wishlists + achievements,
+    breakdown: { profiles, libraries, wishlists, achievements },
+    freeBytes,
+    driveTotalBytes,
+  }
+})
+
+ipcMain.handle('app:open-user-data', async () => {
+  try {
+    const error = await shell.openPath(userDataPath)
+    return error === ''
+  } catch {
+    return false
+  }
+})
+
+ipcMain.handle('app:clear-achievement-cache', async () => {
+  try {
+    await fs.rm(achievementCachePath, { recursive: true, force: true })
+    await fs.mkdir(achievementCachePath, { recursive: true })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+// ----------------------------------------------------------------- window
+
+ipcMain.handle('window:minimize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.minimize()
+  }
+})
+ipcMain.handle('window:toggle-maximize', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize()
+  } else {
+    mainWindow.maximize()
+  }
+})
+ipcMain.handle('window:close', () => mainWindow?.close())

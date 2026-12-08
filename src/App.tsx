@@ -1,0 +1,2860 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
+import { api } from './api'
+import type {
+  Achievement,
+  Game,
+  GameBackupStatus,
+  GameInfoResult,
+  Profile,
+  ProfileState,
+  RunningGame,
+  SaveBackupScanResult,
+  SaveBackupSettings,
+  SaveBackupSettingsInput,
+  SteamSearchResult,
+  StorageInfo,
+  UpdateStatus,
+  WishlistItem,
+} from './types'
+
+type Filter = 'all' | 'favorites' | 'recent'
+type Page = 'home' | 'library' | 'wishlist' | 'community' | 'settings'
+
+const NAV_ITEMS = [
+  { key: 'home', label: 'HOME' },
+  { key: 'library', label: 'LIBRARY' },
+  { key: 'wishlist', label: 'WISHLIST' },
+] as const
+
+const THEMES = [
+  { id: 'classic', label: 'CLASSIC' },
+  { id: 'umbra', label: 'UMBRA' },
+] as const
+type ThemeId = (typeof THEMES)[number]['id']
+
+function formatDate(value?: string) {
+  if (!value) return 'Never'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Unknown'
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function formatBackupDate(value?: string | null) {
+  if (!value) return 'Never'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function formatPlayTime(seconds?: number) {
+  const total = Math.max(0, Math.round(seconds ?? 0))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  if (hours === 0) return `${minutes}m`
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
+}
+
+function formatBytes(bytes?: number | null) {
+  const value = Number(bytes)
+  if (!Number.isFinite(value) || value <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1)
+  const scaled = value / Math.pow(1024, exponent)
+  const rounded = scaled >= 100 || exponent === 0 ? Math.round(scaled) : Number(scaled.toFixed(1))
+  return `${rounded} ${units[exponent]}`
+}
+
+function startOfWeek(date = new Date()) {
+  const start = new Date(date)
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
+  return start
+}
+
+function startOfMonth(date = new Date()) {
+  const start = new Date(date)
+  start.setHours(0, 0, 0, 0)
+  start.setDate(1)
+  return start
+}
+
+function normalizeGame(game: Game): Game {
+  return {
+    ...game,
+    totalPlaySeconds: game.totalPlaySeconds ?? 0,
+    achievements: game.achievements ?? [],
+  }
+}
+
+function initials(title: string) {
+  return title
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+function hueFor(title: string) {
+  return [...title].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
+}
+
+function artStyle(game: Game, hero = false): CSSProperties {
+  if (game.coverUrl) {
+    return {
+      backgroundImage: `linear-gradient(90deg, rgba(11,17,25,.92) 0%, rgba(11,17,25,.55) 45%, rgba(11,17,25,.12) 100%), url("${game.coverUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: hero ? 'center 30%' : 'center',
+    }
+  }
+  const hue = hueFor(game.title)
+  return {
+    backgroundImage: `linear-gradient(${hero ? '100deg' : '140deg'}, hsl(${hue} 48% 32%), hsl(${(hue + 45) % 360} 48% 12%))`,
+  }
+}
+
+function homeArtStyle(game: Game): CSSProperties {
+  if (game.coverUrl) {
+    return {
+      backgroundImage: `url("${game.coverUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  const hue = hueFor(game.title)
+  return {
+    backgroundImage: `linear-gradient(140deg, hsl(${hue} 48% 32%), hsl(${(hue + 45) % 360} 48% 12%))`,
+  }
+}
+
+function wishlistArtStyle(item: WishlistItem): CSSProperties {
+  if (item.coverUrl) {
+    return {
+      backgroundImage: `linear-gradient(180deg, rgba(11,17,25,0) 55%, rgba(11,17,25,.72) 100%), url("${item.coverUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  const hue = hueFor(item.title)
+  return {
+    backgroundImage: `linear-gradient(140deg, hsl(${hue} 48% 32%), hsl(${(hue + 45) % 360} 48% 12%))`,
+  }
+}
+
+function cleanFileName(value: string) {
+  const name = value.split(/[\\/]/).pop() ?? value
+  return name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
+}
+
+function newId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function hasGameInfo(game: Game) {
+  return Boolean(game.description || game.genres?.length || game.screenshots?.length)
+}
+
+function driveLetterForPath(path?: string) {
+  const match = /^\s*["']?([a-zA-Z]):/.exec(path ?? '')
+  return match ? `${match[1].toUpperCase()}:` : '—'
+}
+
+export default function App() {
+  const [games, setGames] = useState<Game[]>([])
+  const [wishlist, setWishlist] = useState<WishlistItem[]>([])
+  const [wishlistModal, setWishlistModal] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState<Page>('library')
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    try {
+      return localStorage.getItem('sail-theme') === 'umbra' ? 'umbra' : 'classic'
+    } catch {
+      return 'classic'
+    }
+  })
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      localStorage.setItem('sail-theme', theme)
+    } catch {
+      /* theme preference stays in memory */
+    }
+  }, [theme])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
+  const [modal, setModal] = useState<{ open: boolean; game?: Game; forceAdd?: boolean }>({ open: false })
+  const [profileState, setProfileState] = useState<ProfileState | null>(null)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [profileModal, setProfileModal] = useState<{ mode: 'create' | 'rename'; profile?: Profile } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; game: Game } | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [runningGames, setRunningGames] = useState<RunningGame[]>([])
+  const [backupStatuses, setBackupStatuses] = useState<GameBackupStatus[]>([])
+  const [peekModal, setPeekModal] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
+  const [version, setVersion] = useState('')
+  const [libraryPath, setLibraryPath] = useState('')
+  const infoAttempted = useRef<Set<string>>(new Set())
+  const infoInFlight = useRef<Set<string>>(new Set())
+  const [infoState, setInfoState] = useState<{
+    gameId: string
+    status: 'loading' | 'error'
+    message?: string
+  } | null>(null)
+
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const [state, appVersion, dataPath] = await Promise.all([
+          api.getProfiles(),
+          api.getVersion(),
+          api.getUserDataPath(),
+        ])
+        const [library, savedWishlist] = await Promise.all([
+          api.getLibrary(state.activeId),
+          api.getWishlist(state.activeId),
+        ])
+        setProfileState(state)
+        setGames(library.map(normalizeGame))
+        setWishlist(savedWishlist)
+        setSelectedId(library[0]?.id ?? null)
+        setVersion(appVersion)
+        setLibraryPath(dataPath)
+      } catch {
+        setToast('Unable to load your profiles or library.')
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 3600)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  useEffect(() => {
+    let cancelled = false
+    const unsubscribe = api.onGameRunningChanged((next) => {
+      if (!cancelled) setRunningGames(next)
+    })
+    const unsubscribeBackup = api.onGameBackupStatusChanged((next) => {
+      if (!cancelled) setBackupStatuses(next)
+    })
+    api
+      .getRunningGames()
+      .then((next) => {
+        if (!cancelled) setRunningGames(next)
+      })
+      .catch(() => {
+        /* running games are best effort */
+      })
+    api
+      .getGameBackupStatuses()
+      .then((next) => {
+        if (!cancelled) setBackupStatuses(next)
+      })
+      .catch(() => {
+        /* backup statuses are best effort */
+      })
+    return () => {
+      cancelled = true
+      unsubscribe()
+      unsubscribeBackup()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!contextMenu) return
+    const close = () => setContextMenu(null)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [contextMenu])
+
+  const gamesRef = useRef<Game[]>([])
+  useEffect(() => {
+    gamesRef.current = games
+  }, [games])
+
+  const announceUnlocks = (previous: Game[], next: Game[]) => {
+    const unlocked = next.flatMap((game) => {
+      const prior = previous.find((item) => item.id === game.id)
+      return game.achievements
+        .filter(
+          (achievement) =>
+            achievement.unlockedAt &&
+            !prior?.achievements.some((old) => old.id === achievement.id && old.unlockedAt),
+        )
+        .map((achievement) => `${game.title}: ${achievement.name}`)
+    })
+    if (unlocked.length > 0) setToast(`Achievement unlocked — ${unlocked[0]}`)
+  }
+
+  const activeId = profileState?.activeId
+  useEffect(() => {
+    if (!activeId) return
+    return api.onLibraryChanged((profileId) => {
+      if (profileId !== activeId) return
+      api.getLibrary(profileId)
+        .then((library) => {
+          setGames(library.map(normalizeGame))
+        })
+        .catch(() => setToast('Could not refresh play time.'))
+    })
+  }, [activeId])
+
+  useEffect(() => {
+    if (!activeId) return
+    return api.onAchievementUnlocked((event) => {
+      if (event.profileId !== activeId) return
+      setToast(`Achievement unlocked — ${event.gameTitle}: ${event.name}`)
+    })
+  }, [activeId])
+
+  const activeProfile = profileState?.profiles.find((profile) => profile.id === profileState.activeId) ?? null
+
+  const persist = async (next: Game[]) => {
+    if (!profileState) return
+    const previous = gamesRef.current
+    setGames(next)
+    try {
+      const saved = await api.saveLibrary(profileState.activeId, next)
+      announceUnlocks(previous, saved)
+      setGames(saved)
+    } catch {
+      setToast('Could not save your library.')
+    }
+  }
+
+  const persistWishlist = async (next: WishlistItem[]) => {
+    if (!profileState) return
+    setWishlist(next)
+    try {
+      const saved = await api.saveWishlist(profileState.activeId, next)
+      setWishlist(saved)
+    } catch {
+      setToast('Could not save your wishlist.')
+    }
+  }
+
+  const handleAddWishlist = (item: WishlistItem, note?: string) => {
+    if (wishlist.some((existing) => existing.title.toLowerCase() === item.title.toLowerCase())) {
+      setWishlistModal(false)
+      setToast(`"${item.title}" is already on your wishlist.`)
+      return
+    }
+    void persistWishlist([...wishlist, item])
+    setWishlistModal(false)
+    setToast(note ?? `${item.title} added to your wishlist.`)
+  }
+
+  const handleRemoveWishlist = (item: WishlistItem) => {
+    void persistWishlist(wishlist.filter((existing) => existing.id !== item.id))
+    setToast(`${item.title} removed from your wishlist.`)
+  }
+
+  const handleWishlistToLibrary = (item: WishlistItem) => {
+    setModal({
+      open: true,
+      forceAdd: true,
+      game: {
+        id: newId(),
+        title: item.title,
+        executablePath: '',
+        coverUrl: item.coverUrl,
+        favorite: false,
+        addedAt: new Date().toISOString(),
+        totalPlaySeconds: 0,
+        achievements: [],
+        steamAppId: item.steamAppId,
+      },
+    })
+  }
+
+  const fetchInfoForGame = async (game: Game, force = false) => {
+    if (!profileState) return
+    const key = `${profileState.activeId}:${game.id}`
+    if (infoInFlight.current.has(key)) return
+    if (!force && infoAttempted.current.has(key)) return
+
+    infoAttempted.current.add(key)
+    infoInFlight.current.add(key)
+    setInfoState({ gameId: game.id, status: 'loading' })
+
+    let result: GameInfoResult
+    try {
+      result = await api.fetchGameInfo(game.title, game.steamAppId)
+    } catch {
+      result = { error: 'Could not reach the game database.' }
+    }
+
+    infoInFlight.current.delete(key)
+    const hasData = Boolean(result.description || result.genres?.length || result.screenshots?.length)
+    if (result.error && !hasData) {
+      setInfoState({ gameId: game.id, status: 'error', message: result.error })
+      return
+    }
+
+    const current = gamesRef.current
+    if (!current.some((item) => item.id === game.id)) {
+      setInfoState(null)
+      return
+    }
+
+    const next = current.map((item) =>
+      item.id === game.id
+        ? {
+            ...item,
+            description: result.description ?? item.description,
+            genres: result.genres?.length ? result.genres : item.genres,
+            screenshots: result.screenshots?.length ? result.screenshots : item.screenshots,
+            steamAppId: result.appId ?? item.steamAppId,
+            infoFetchedAt: new Date().toISOString(),
+          }
+        : item,
+    )
+
+    setInfoState(null)
+    await persist(next)
+  }
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    let result = games.filter((game) => {
+      if (filter === 'favorites') return game.favorite
+      if (filter === 'recent') return Boolean(game.lastPlayed)
+      return true
+    })
+    if (needle) {
+      result = result.filter(
+        (game) =>
+          game.title.toLowerCase().includes(needle) ||
+          game.executablePath.toLowerCase().includes(needle),
+      )
+    }
+    return filter === 'recent'
+      ? [...result].sort((a, b) => (b.lastPlayed ?? '').localeCompare(a.lastPlayed ?? ''))
+      : [...result].sort((a, b) => a.title.localeCompare(b.title))
+  }, [games, query, filter])
+
+  const selected = games.find((game) => game.id === selectedId) ?? filtered[0] ?? games[0] ?? null
+  const infoForSelected = selected && infoState?.gameId === selected.id ? infoState : null
+
+  useEffect(() => {
+    if (loading || !profileState || !selected || hasGameInfo(selected)) return
+    const key = `${profileState.activeId}:${selected.id}`
+    if (infoAttempted.current.has(key)) return
+    void fetchInfoForGame(selected)
+    // Only run when the shown game or profile changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id, loading, profileState?.activeId])
+
+  const isGameRunning = (game: Game) =>
+    Boolean(
+      profileState &&
+        runningGames.some(
+          (entry) => entry.profileId === profileState.activeId && entry.gameId === game.id,
+        ),
+    )
+
+  const backupStatusFor = (game: Game) =>
+    profileState
+      ? backupStatuses.find(
+          (entry) => entry.profileId === profileState.activeId && entry.gameId === game.id,
+        )
+      : undefined
+
+  const backupStatusLabel = (game: Game, status: GameBackupStatus) => {
+    if (status.status === 'running') return `Backing up ${game.title} saves…`
+    if (status.status === 'ok') {
+      const count = status.locationsBackedUp
+      const detail = count ? ` (${count} location${count === 1 ? '' : 's'})` : ''
+      return `Saves backed up ${formatDate(status.at)}${detail} — click to open the backup folder`
+    }
+    if (status.status === 'error') return `Save backup failed: ${status.message || 'Unknown error'}`
+    return status.message || 'No saves were found to back up.'
+  }
+
+  const handleLaunch = async (game: Game) => {
+    if (!profileState) return
+    if (isGameRunning(game)) {
+      setToast(`${game.title} is already running.`)
+      return
+    }
+    const result = await api.launchGame(profileState.activeId, game.id, game.executablePath)
+    if (!result.ok) {
+      setToast(result.error ?? 'Could not launch this game.')
+      return
+    }
+    setToast(`Launching ${game.title} — play time is being tracked`)
+  }
+
+  const handleStop = async (game: Game) => {
+    if (!profileState) return
+    const result = await api.stopGame(profileState.activeId, game.id)
+    if (!result.ok) {
+      setToast(result.error ?? 'Could not stop this game.')
+      return
+    }
+    setToast(`Stopping ${game.title}…`)
+  }
+
+  const handleCreateShortcut = async (game: Game) => {
+    setContextMenu(null)
+    try {
+      const result = await api.createGameShortcut(game.title, game.executablePath)
+      setToast(
+        result.ok
+          ? `Desktop shortcut created for ${game.title}.`
+          : result.error ?? 'Could not create the desktop shortcut.',
+      )
+    } catch {
+      setToast('Could not create the desktop shortcut.')
+    }
+  }
+
+  const handleSyncAchievements = async (game: Game) => {
+    if (!profileState) return
+    setToast(`Checking achievement files for ${game.title}…`)
+    try {
+      const result = await api.syncAchievements(profileState.activeId, game.id)
+      const library = await api.getLibrary(profileState.activeId)
+      setGames(library.map(normalizeGame))
+
+      if (!result.ok && result.error) {
+        setToast(result.error)
+      } else if (result.unlocked > 0) {
+        setToast(`${result.unlocked} new achievement${result.unlocked === 1 ? '' : 's'} synced for ${game.title}.`)
+      } else if (result.synced > 0) {
+        setToast(`Achievements synced for ${game.title}.`)
+      } else {
+        setToast(`Achievements are up to date for ${game.title}.`)
+      }
+    } catch {
+      setToast('Could not sync achievements.')
+    }
+  }
+
+  const handleDelete = (game: Game) => {
+    if (!window.confirm(`Remove "${game.title}" from your library? The game files will not be deleted.`)) return
+    const next = games.filter((item) => item.id !== game.id)
+    persist(next)
+    if (selectedId === game.id) setSelectedId(next[0]?.id ?? null)
+    setToast(`${game.title} removed from library.`)
+  }
+
+  const handleToggleFavorite = (game: Game) => {
+    persist(games.map((item) => (item.id === game.id ? { ...item, favorite: !item.favorite } : item)))
+  }
+
+  const openContextMenu = (event: ReactMouseEvent, game: Game) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const width = 200
+    const height = 248
+    setContextMenu({
+      x: Math.min(event.clientX, window.innerWidth - width - 10),
+      y: Math.min(event.clientY, window.innerHeight - height - 10),
+      game,
+    })
+  }
+
+  const handleSave = (game: Game, note?: string) => {
+    const exists = games.some((item) => item.id === game.id)
+    persist(exists ? games.map((item) => (item.id === game.id ? game : item)) : [...games, game])
+    setSelectedId(game.id)
+    setModal({ open: false })
+    setToast(note ?? (exists ? 'Game details updated.' : `${game.title} added to your library.`))
+  }
+
+  const patchGame = (gameId: string, patch: (game: Game) => Game) => {
+    persist(games.map((game) => (game.id === gameId ? patch(game) : game)))
+  }
+
+  const handleToggleAchievement = (gameId: string, achievementId: string) => {
+    patchGame(gameId, (game) => ({
+      ...game,
+      achievements: (game.achievements ?? []).map((achievement) =>
+        achievement.id === achievementId
+          ? { ...achievement, unlockedAt: achievement.unlockedAt ? undefined : new Date().toISOString() }
+          : achievement,
+      ),
+    }))
+  }
+
+  const handleDeleteAchievement = (gameId: string, achievementId: string) => {
+    patchGame(gameId, (game) => ({
+      ...game,
+      achievements: (game.achievements ?? []).filter((achievement) => achievement.id !== achievementId),
+    }))
+  }
+
+  const loadLibraryFor = async (state: ProfileState) => {
+    const [library, savedWishlist] = await Promise.all([
+      api.getLibrary(state.activeId),
+      api.getWishlist(state.activeId),
+    ])
+    setGames(library.map(normalizeGame))
+    setWishlist(savedWishlist)
+    setSelectedId(library[0]?.id ?? null)
+    setQuery('')
+    setFilter('all')
+  }
+
+  const handleSelectProfile = async (id: string) => {
+    if (!profileState || id === profileState.activeId) {
+      setProfileMenuOpen(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const state = await api.activateProfile(id)
+      setProfileState(state)
+      await loadLibraryFor(state)
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not switch profiles.')
+    } finally {
+      setLoading(false)
+      setProfileMenuOpen(false)
+    }
+  }
+
+  const handleCreateProfile = async (name: string) => {
+    try {
+      const state = await api.createProfile(name)
+      setProfileState(state)
+      await loadLibraryFor(state)
+      setProfileModal(null)
+      setProfileMenuOpen(false)
+      setToast(`Profile "${name}" created.`)
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not create profile.')
+    }
+  }
+
+  const handleRenameProfile = async (name: string) => {
+    if (!profileModal?.profile) return
+    try {
+      const state = await api.renameProfile(profileModal.profile.id, name)
+      setProfileState(state)
+      setProfileModal(null)
+      setProfileMenuOpen(false)
+      setToast(`Profile renamed to "${name}".`)
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not rename profile.')
+    }
+  }
+
+  const handleDeleteProfile = async (profile: Profile) => {
+    if (!profileState || profileState.profiles.length <= 1) return
+    if (!window.confirm(`Delete profile "${profile.name}"? Its library will be removed.`)) return
+    try {
+      const state = await api.deleteProfile(profile.id)
+      setProfileState(state)
+      await loadLibraryFor(state)
+      setProfileMenuOpen(false)
+      setToast(`Profile "${profile.name}" deleted.`)
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not delete profile.')
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="titlebar">
+        <div className="titlebar-controls-row">
+          <div className="brand">
+            <svg className="brand-mark-svg" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+              <defs>
+                <linearGradient id="sailGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#9fd4ff" />
+                  <stop offset="100%" stopColor="#66c0f4" />
+                </linearGradient>
+              </defs>
+              <path d="M11 39 C19 44 45 44 53 39 L54 45 C45 50 19 50 11 45 Z" fill="url(#sailGrad)" />
+              <path d="M32 8 L32 39" stroke="#8fd0ff" strokeWidth="3" strokeLinecap="round" fill="none" />
+              <polygon points="32,11 13,39 51,39" fill="#66c0f4" opacity="0.92" />
+            </svg>
+            <span className="brand-name">SAIL</span>
+            <button
+              className={`brand-settings ${page === 'settings' ? 'active' : ''}`}
+              onClick={() => setPage('settings')}
+              title="Settings"
+              aria-label="Settings"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="window-controls">
+            <button onClick={() => api.window.minimize()} aria-label="Minimize">─</button>
+            <button onClick={() => api.window.toggleMaximize()} aria-label="Maximize">□</button>
+            <button className="close-control" onClick={() => api.window.close()} aria-label="Close">×</button>
+          </div>
+        </div>
+
+        <div className="titlebar-row">
+          <nav className="top-nav">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.key}
+                className={`top-nav-item ${page === item.key ? 'active' : ''}`}
+                onClick={() => {
+                  setPage(item.key)
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="titlebar-right">
+          {page === 'library' && (
+            <div className="top-search">
+              <span className="search-glyph">⌕</span>
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search your library"
+                aria-label="Search your library"
+              />
+              {query && (
+                <button className="clear-search" onClick={() => setQuery('')} aria-label="Clear search">
+                  ×
+                </button>
+              )}
+            </div>
+          )}
+
+          {activeProfile && profileState && (
+            <div className="profile-area">
+              <button
+                className="profile-chip"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                title="Switch profile"
+              >
+                <span className="profile-avatar" style={{ background: activeProfile.color }}>
+                  {initials(activeProfile.name)}
+                </span>
+                <span className="profile-name">{activeProfile.name}</span>
+                <span className="profile-caret">▾</span>
+              </button>
+
+              {profileMenuOpen && (
+                <ProfileMenu
+                  state={profileState}
+                  onSelect={handleSelectProfile}
+                  onCreate={() => {
+                    setProfileMenuOpen(false)
+                    setProfileModal({ mode: 'create' })
+                  }}
+                  onRename={(profile) => {
+                    setProfileMenuOpen(false)
+                    setProfileModal({ mode: 'rename', profile })
+                  }}
+                  onDelete={handleDeleteProfile}
+                  onClose={() => setProfileMenuOpen(false)}
+                />
+              )}
+            </div>
+          )}
+          </div>
+        </div>
+
+      </header>
+
+      <div className="workspace">
+        <aside className={`sidebar ${page !== 'library' ? 'is-hidden' : ''}`}>
+          <div className="side-heading">
+            <span>LIBRARY</span>
+          </div>
+
+          <div className="side-filters">
+            {([['all', 'ALL GAMES'], ['favorites', 'FAVORITES'], ['recent', 'RECENTLY PLAYED']] as const).map(
+              ([key, label]) => (
+                <button
+                  key={key}
+                  className={`side-filter ${filter === key ? 'active' : ''}`}
+                  onClick={() => setFilter(key)}
+                >
+                  {label}
+                </button>
+              ),
+            )}
+          </div>
+
+          <div className="side-list">
+            {filtered.length === 0 ? (
+              <p className="side-empty">{games.length === 0 ? 'No games yet.' : 'No matches found.'}</p>
+            ) : (
+              filtered.map((game) => (
+                <button
+                  key={game.id}
+                  className={`side-game ${selected?.id === game.id ? 'selected' : ''}`}
+                  onClick={() => {
+                    setSelectedId(game.id)
+                  }}
+                  onContextMenu={(event) => openContextMenu(event, game)}
+                >
+                  <span className="side-thumb" style={artStyle(game)}>
+                    {!game.coverUrl && initials(game.title)}
+                  </span>
+                  <span className="side-game-copy">
+                    <strong>{game.title}</strong>
+                    <small>{game.lastPlayed ? `Played ${formatDate(game.lastPlayed)}` : 'Never played'}</small>
+                  </span>
+                  {game.favorite && <span className="side-star">★</span>}
+                </button>
+              ))
+            )}
+          </div>
+
+          <button className="add-game-footer" onClick={() => setModal({ open: true })}>
+            + ADD A GAME
+          </button>
+        </aside>
+
+        <main className="content">
+          {page === 'home' ? (
+            loading ? (
+              <div className="empty-state">Loading your home…</div>
+            ) : (
+              <HomePage
+                games={games}
+                onOpenGame={(game) => {
+                  setSelectedId(game.id)
+                  setPage('library')
+                }}
+                onAddGame={() => setModal({ open: true })}
+              />
+            )
+          ) : page === 'wishlist' ? (
+            <WishlistPage
+              items={wishlist}
+              onAdd={() => setWishlistModal(true)}
+              onRemove={handleRemoveWishlist}
+              onAddToLibrary={handleWishlistToLibrary}
+            />
+          ) : page === 'settings' ? (
+            <SettingsPage
+              theme={theme}
+              onThemeChange={setTheme}
+              profiles={profileState?.profiles ?? []}
+              activeProfileId={profileState?.activeId ?? ''}
+            />
+          ) : loading ? (
+            <div className="empty-state">Loading your library…</div>
+          ) : games.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-emblem">◉</div>
+              <h2>Your library is empty</h2>
+              <p>Add a game installed on this computer to launch it from here.</p>
+              <button className="primary-button" onClick={() => setModal({ open: true })}>
+                ADD YOUR FIRST GAME
+              </button>
+            </div>
+          ) : !selected ? (
+            <div className="empty-state">
+              <h2>No games match this view</h2>
+              <p>Try another filter or clear your search.</p>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setQuery('')
+                  setFilter('all')
+                }}
+              >
+                RESET VIEW
+              </button>
+            </div>
+          ) : (
+            <div className="detail-view">
+              <section
+                className="hero"
+                style={artStyle(selected, true)}
+                onContextMenu={(event) => openContextMenu(event, selected)}
+              >
+                <div className="hero-corner-actions">
+                  <button
+                    className={`hero-icon-button star ${selected.favorite ? 'active' : ''}`}
+                    onClick={() => handleToggleFavorite(selected)}
+                    title={selected.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                    aria-label={selected.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill={selected.favorite ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
+                    </svg>
+                  </button>
+                  <button
+                    className="hero-icon-button"
+                    onClick={() => setModal({ open: true, game: selected })}
+                    title="Edit details"
+                    aria-label="Edit details"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="hero-content">
+                  <h1>{selected.title}</h1>
+                  <div className="hero-actions">
+                    {isGameRunning(selected) ? (
+                      <button
+                        className="play-button stop"
+                        onClick={() => void handleStop(selected)}
+                        title={`Stop ${selected.title}`}
+                      >
+                        <span className="play-glyph">■</span> STOP
+                      </button>
+                    ) : (
+                      <button className="play-button" onClick={() => void handleLaunch(selected)}>
+                        <span className="play-glyph">▶</span> PLAY
+                      </button>
+                    )}
+                    {(() => {
+                      if (isGameRunning(selected)) return null
+                      const backup = backupStatusFor(selected)
+                      if (!backup || backup.status === 'skipped') return null
+                      return (
+                        <button
+                          className={`backup-status-badge ${backup.status}`}
+                          title={backupStatusLabel(selected, backup)}
+                          aria-label={backupStatusLabel(selected, backup)}
+                          onClick={() => {
+                            if (backup.status === 'ok') {
+                              void api.openSaveBackupFolder()
+                            } else if (backup.status === 'running') {
+                              setToast(`Backing up ${selected.title} saves…`)
+                            } else {
+                              setToast(backup.message || 'Save backup failed.')
+                            }
+                          }}
+                        >
+                          {backup.status === 'running' ? (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                              <path d="M20 4v4h-4" />
+                            </svg>
+                          ) : backup.status === 'ok' ? (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M20 11.2V12a8 8 0 1 1-4.75-7.31" />
+                              <path d="M20.5 4.5 12 13l-2.6-2.6" />
+                            </svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 3.2 2.8 19h18.4L12 3.2Z" />
+                              <path d="M12 9v4.4" />
+                              <path d="M12 16.6h.01" />
+                            </svg>
+                          )}
+                        </button>
+                      )
+                    })()}
+                  </div>
+                  <p className="hero-meta">
+                    {selected.lastPlayed ? `Last played ${formatDate(selected.lastPlayed)}` : 'Never played'}
+                    <span className="dot">•</span>
+                    {formatPlayTime(selected.totalPlaySeconds)} played
+                  </p>
+                </div>
+              </section>
+
+              <div className="detail-panels">
+                <section className="panel about-panel">
+                  <h2>ABOUT THIS GAME</h2>
+                  {selected.description && <p className="muted-copy about-description">{selected.description}</p>}
+
+                  {selected.genres && selected.genres.length > 0 && (
+                    <div className="about-genres">
+                      <span className="about-label">GENRES</span>
+                      <div className="genre-pills">
+                        {selected.genres.map((genre) => (
+                          <span key={genre} className="genre-pill">
+                            {genre}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selected.screenshots && selected.screenshots.length > 0 && (
+                    <div className="sneak-peeks">
+                      <h3>SNEAK PEEKS</h3>
+                      <div className="sneak-grid">
+                        {selected.screenshots.slice(0, 3).map((url, index) => (
+                          <img
+                            key={url}
+                            src={url}
+                            alt={`${selected.title} sneak peek ${index + 1}`}
+                            loading="lazy"
+                            onClick={() => setPeekModal({ open: true, index })}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!hasGameInfo(selected) && (
+                    <div className="about-empty">
+                      {infoForSelected?.status === 'error' ? (
+                        <>
+                          <p className="panel-note">{infoForSelected.message ?? 'Game details could not be loaded.'}</p>
+                          <button
+                            className="secondary-button about-retry"
+                            onClick={() => fetchInfoForGame(selected, true)}
+                          >
+                            RETRY
+                          </button>
+                        </>
+                      ) : (
+                        <p className="panel-note">Pulling the description, genres, and screenshots…</p>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <AchievementsPanel
+                  game={selected}
+                  onToggle={handleToggleAchievement}
+                  onDelete={handleDeleteAchievement}
+                  onSync={() => handleSyncAchievements(selected)}
+                />
+              </div>
+            </div>
+          )}
+        </main>
+
+        {page === 'library' && selected && (
+          <aside className="right-rail">
+            <section className="rail-block">
+              <h3>GAME DETAILS</h3>
+              <dl>
+                <div><dt>Title</dt><dd>{selected.title}</dd></div>
+                <div><dt>Added</dt><dd>{formatDate(selected.addedAt)}</dd></div>
+                <div><dt>Last played</dt><dd>{formatDate(selected.lastPlayed)}</dd></div>
+                <div><dt>Favorite</dt><dd>{selected.favorite ? 'Yes' : 'No'}</dd></div>
+              </dl>
+            </section>
+
+            <section className="rail-block">
+              <h3>PLAY TIME</h3>
+              <dl>
+                <div><dt>Total</dt><dd>{formatPlayTime(selected.totalPlaySeconds)}</dd></div>
+                <div>
+                  <dt>Achievements</dt>
+                  <dd>{selected.achievements.filter((achievement) => achievement.unlockedAt).length}/{selected.achievements.length}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="rail-block">
+              <h3>FILE LOCATION</h3>
+              <p className="rail-path">Installed on :</p>
+              <p className="rail-drive">{driveLetterForPath(selected.executablePath)}</p>
+              <div className="rail-actions">
+                <button className="rail-action" onClick={() => api.openGameFolder(selected.executablePath)}>
+                  OPEN FOLDER
+                </button>
+                <button className="rail-action" onClick={() => api.revealGame(selected.executablePath)}>
+                  SHOW FILE
+                </button>
+              </div>
+            </section>
+
+            <section className="rail-block stats-block">
+              <h3>LIBRARY STATS</h3>
+              <div className="stat-grid">
+                <div><strong>{games.length}</strong><span>GAMES</span></div>
+                <div><strong>{games.filter((game) => game.favorite).length}</strong><span>FAVORITES</span></div>
+                <div>
+                  <strong>{formatPlayTime(games.reduce((sum, game) => sum + game.totalPlaySeconds, 0))}</strong>
+                  <span>PLAY TIME</span>
+                </div>
+              </div>
+            </section>
+          </aside>
+        )}
+      </div>
+
+      <footer className="statusbar">
+        <span className="status-dot" />
+        <span>Library stored locally</span>
+        <span className="status-separator">|</span>
+        <span>Profile: {activeProfile?.name ?? '—'}</span>
+        <span className="status-separator">|</span>
+        <span className="status-path">{libraryPath}</span>
+        <span className="status-version">v{version}</span>
+      </footer>
+
+      {contextMenu && (
+        <div
+          className="game-context-menu"
+          style={{ top: contextMenu.y, left: contextMenu.x }}
+          onContextMenu={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <div className="game-context-title">{contextMenu.game.title}</div>
+          {isGameRunning(contextMenu.game) ? (
+            <button
+              onClick={() => {
+                void handleStop(contextMenu.game)
+                setContextMenu(null)
+              }}
+            >
+              <span>■</span> STOP
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                void handleLaunch(contextMenu.game)
+                setContextMenu(null)
+              }}
+            >
+              <span>▶</span> PLAY
+            </button>
+          )}
+          <button
+            onClick={() => handleCreateShortcut(contextMenu.game)}
+          >
+            <span>↗</span> CREATE DESKTOP SHORTCUT
+          </button>
+          <button
+            onClick={() => {
+              handleToggleFavorite(contextMenu.game)
+              setContextMenu(null)
+            }}
+          >
+            <span>★</span> {contextMenu.game.favorite ? 'REMOVE FAVORITE' : 'ADD TO FAVORITES'}
+          </button>
+          <button
+            className="danger"
+            onClick={() => {
+              handleDelete(contextMenu.game)
+              setContextMenu(null)
+            }}
+          >
+            <span>×</span> REMOVE
+          </button>
+        </div>
+      )}
+
+      {modal.open && (
+        <AddGameModal
+          game={modal.game}
+          forceAdd={modal.forceAdd}
+          onClose={() => setModal({ open: false })}
+          onSave={handleSave}
+        />
+      )}
+
+      {wishlistModal && (
+        <AddWishlistModal
+          onClose={() => setWishlistModal(false)}
+          onSave={handleAddWishlist}
+        />
+      )}
+
+      {profileModal && (
+        <ProfileModal
+          mode={profileModal.mode}
+          profile={profileModal.profile}
+          onClose={() => setProfileModal(null)}
+          onSave={profileModal.mode === 'create' ? handleCreateProfile : handleRenameProfile}
+        />
+      )}
+
+      {peekModal.open && selected.screenshots && selected.screenshots.length > 0 && (
+        <div className="peek-overlay" onClick={() => setPeekModal({ open: false, index: 0 })}>
+          <button
+            className="peek-nav peek-prev"
+            aria-label="Previous sneak peek"
+            onClick={(event) => {
+              event.stopPropagation()
+              setPeekModal((modal) => ({
+                ...modal,
+                index: (modal.index + Math.max(0, selected.screenshots!.length - 1)) % Math.max(1, selected.screenshots!.length),
+              }))
+            }}
+          >
+            ◀
+          </button>
+          <img
+            className="peek-enlarged"
+            src={selected.screenshots[peekModal.index]}
+            alt={`${selected.title} sneak peek ${peekModal.index + 1}`}
+            onClick={(event) => event.stopPropagation()}
+          />
+          <button
+            className="peek-nav peek-next"
+            aria-label="Next sneak peek"
+            onClick={(event) => {
+              event.stopPropagation()
+              setPeekModal((modal) => ({
+                ...modal,
+                index: (modal.index + 1) % Math.max(1, selected.screenshots!.length),
+              }))
+            }}
+          >
+            ▶
+          </button>
+          <button className="peek-close" aria-label="Close sneak peek" onClick={() => setPeekModal({ open: false, index: 0 })}>
+            ×
+          </button>
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+function SettingsPage({
+  theme,
+  onThemeChange,
+  profiles,
+  activeProfileId,
+}: {
+  theme: ThemeId
+  onThemeChange: (theme: ThemeId) => void
+  profiles: Profile[]
+  activeProfileId: string
+}) {
+  const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup'>('system')
+  const [runOnStartup, setRunOnStartup] = useState(false)
+  const [storage, setStorage] = useState<StorageInfo | null>(null)
+  const [storageBusy, setStorageBusy] = useState(false)
+  const [storageMessage, setStorageMessage] = useState('')
+  const [saveBackup, setSaveBackup] = useState<SaveBackupSettings | null>(null)
+  const [saveBackupDraft, setSaveBackupDraft] = useState<SaveBackupSettingsInput>({
+    destination: '',
+    profileId: activeProfileId,
+  })
+  const [saveBackupBusy, setSaveBackupBusy] = useState(false)
+  const [saveBackupMessage, setSaveBackupMessage] = useState('')
+  const [saveBackupScan, setSaveBackupScan] = useState<SaveBackupScanResult | null>(null)
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  const [updateBusy, setUpdateBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getUpdateStatus()
+      .then((status) => {
+        if (!cancelled) setUpdate(status)
+      })
+      .catch(() => {
+        /* updater unavailable */
+      })
+    const unsubscribe = api.onUpdateStatus((status) => setUpdate(status))
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  const checkForUpdates = async () => {
+    setUpdateBusy(true)
+    try {
+      setUpdate(await api.checkForUpdates())
+    } catch (error) {
+      setUpdate((current) => ({
+        state: 'error',
+        currentVersion: current?.currentVersion ?? '—',
+        availableVersion: null,
+        percent: 0,
+        message: error instanceof Error ? error.message : 'Could not check for updates.',
+        checkedAt: new Date().toISOString(),
+      }))
+    } finally {
+      setUpdateBusy(false)
+    }
+  }
+
+  const restartForUpdate = async () => {
+    try {
+      await api.installUpdate()
+    } catch {
+      /* the app closes while installing */
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getLoginSettings()
+      .then((settings) => {
+        if (!cancelled) setRunOnStartup(Boolean(settings?.openAtLogin))
+      })
+      .catch(() => {
+        /* keep default off */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const toggleRunOnStartup = async () => {
+    const next = !runOnStartup
+    setRunOnStartup(next)
+    try {
+      await api.setLoginSettings(next)
+    } catch {
+      setRunOnStartup(!next)
+    }
+  }
+
+  const refreshStorage = async () => {
+    try {
+      setStorage(await api.getStorageInfo())
+    } catch {
+      setStorage(null)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'storage') refreshStorage()
+  }, [activeTab])
+
+  const applySaveBackup = (settings: SaveBackupSettings) => {
+    setSaveBackup(settings)
+    setSaveBackupDraft({
+      destination: settings.destination,
+      profileId: settings.profileId || activeProfileId,
+    })
+  }
+
+  const refreshSaveBackup = async () => {
+    setSaveBackupBusy(true)
+    try {
+      applySaveBackup(await api.getSaveBackupSettings())
+    } catch {
+      setSaveBackupMessage('Could not read Save Backup settings.')
+    } finally {
+      setSaveBackupBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (activeTab === 'savebackup') void refreshSaveBackup()
+  }, [activeTab, activeProfileId])
+
+  useEffect(() => {
+    if (saveBackupDraft.profileId && profiles.some((profile) => profile.id === saveBackupDraft.profileId)) return
+    if (activeProfileId) setSaveBackupDraft((current) => ({ ...current, profileId: activeProfileId }))
+  }, [profiles, activeProfileId, saveBackupDraft.profileId])
+
+  const pickSaveBackupFolder = async () => {
+    const folder = await api.pickSaveBackupFolder()
+    if (!folder) return
+    const nextDraft = { ...saveBackupDraft, destination: folder }
+    setSaveBackupDraft(nextDraft)
+    setSaveBackupMessage('')
+    setSaveBackupBusy(true)
+    try {
+      const result = await api.saveSaveBackupSettings(nextDraft)
+      if (!result.ok || !result.settings) {
+        setSaveBackupMessage(result.error || 'Could not save the backup destination.')
+        return
+      }
+      applySaveBackup(result.settings)
+      setSaveBackupMessage('Backup destination saved. Saves are backed up here after each game exits.')
+    } catch (error) {
+      setSaveBackupMessage(
+        error instanceof Error ? error.message : 'Could not save the backup destination.',
+      )
+    } finally {
+      setSaveBackupBusy(false)
+    }
+  }
+
+  const persistSaveBackup = async (): Promise<boolean> => {
+    setSaveBackupBusy(true)
+    setSaveBackupMessage('')
+    try {
+      const result = await api.saveSaveBackupSettings(saveBackupDraft)
+      if (!result.ok || !result.settings) {
+        setSaveBackupMessage(result.error || 'Could not save Save Backup settings.')
+        return false
+      }
+      applySaveBackup(result.settings)
+      setSaveBackupMessage('Save Backup settings saved.')
+      return true
+    } catch (error) {
+      setSaveBackupMessage(
+        error instanceof Error ? error.message : 'Could not save Save Backup settings.',
+      )
+      return false
+    } finally {
+      setSaveBackupBusy(false)
+    }
+  }
+
+  const scanSaveBackup = async () => {
+    setSaveBackupBusy(true)
+    setSaveBackupMessage('')
+    try {
+      const result = await api.scanSaveBackup(saveBackupDraft.profileId || activeProfileId)
+      if (!result.ok || !result.scan) {
+        setSaveBackupScan(null)
+        setSaveBackupMessage(result.error || 'Could not scan for saves.')
+        return
+      }
+      setSaveBackupScan(result.scan)
+      setSaveBackupMessage(
+        result.scan.targets.length > 0
+          ? `Found ${result.scan.targets.length} save location${result.scan.targets.length === 1 ? '' : 's'} for ${result.scan.gamesScanned} library game${result.scan.gamesScanned === 1 ? '' : 's'}.`
+          : `No save locations were found for games in "${result.scan.profileName}".`,
+      )
+    } catch (error) {
+      setSaveBackupScan(null)
+      setSaveBackupMessage(error instanceof Error ? error.message : 'Could not scan for saves.')
+    } finally {
+      setSaveBackupBusy(false)
+    }
+  }
+
+  const runSaveBackupNow = async () => {
+    setSaveBackupBusy(true)
+    setSaveBackupMessage('')
+    try {
+      const result = await api.runSaveBackup(saveBackupDraft)
+      if (result.settings) applySaveBackup(result.settings)
+      if (!result.ok) {
+        setSaveBackupMessage(result.error || 'Backup failed.')
+        return
+      }
+      setSaveBackupMessage(
+        `Backed up ${result.locationsBackedUp ?? 0} location${(result.locationsBackedUp ?? 0) === 1 ? '' : 's'} from ${result.gamesBackedUp ?? 0} game${(result.gamesBackedUp ?? 0) === 1 ? '' : 's'}.`,
+      )
+      await scanSaveBackup()
+    } catch (error) {
+      setSaveBackupMessage(error instanceof Error ? error.message : 'Backup failed.')
+    } finally {
+      setSaveBackupBusy(false)
+    }
+  }
+
+  const openSaveBackupDestination = async () => {
+    const opened = await api.openSaveBackupFolder()
+    if (!opened) setSaveBackupMessage('Choose an existing backup destination first.')
+  }
+
+  const openDataFolder = async () => {
+    setStorageMessage('')
+    const opened = await api.openUserDataFolder()
+    if (!opened) setStorageMessage('Could not open the data folder.')
+  }
+
+  const clearAchievementCache = async () => {
+    setStorageBusy(true)
+    setStorageMessage('')
+    try {
+      const result = await api.clearAchievementCache()
+      if (!result.ok) throw new Error(result.error || 'Could not clear the achievement cache.')
+      setStorageMessage('Achievement cache cleared.')
+      await refreshStorage()
+    } catch (error) {
+      setStorageMessage(
+        error instanceof Error ? error.message : 'Could not clear the achievement cache.',
+      )
+    } finally {
+      setStorageBusy(false)
+    }
+  }
+
+  return (
+    <div className="settings-page">
+      <div className="settings-heading">
+        <h1>SETTINGS</h1>
+        <p className="muted-copy">Set up how Sail behaves on this computer.</p>
+      </div>
+
+      <div className="settings-layout">
+        <aside className="settings-tab-pane">
+          <button
+            className={`settings-tab ${activeTab === 'system' ? 'active' : ''}`}
+            onClick={() => setActiveTab('system')}
+          >
+            SYSTEM
+          </button>
+          <button
+            className={`settings-tab ${activeTab === 'storage' ? 'active' : ''}`}
+            onClick={() => setActiveTab('storage')}
+          >
+            STORAGE
+          </button>
+          <button
+            className={`settings-tab ${activeTab === 'savebackup' ? 'active' : ''}`}
+            onClick={() => setActiveTab('savebackup')}
+          >
+            SAVE BACKUP
+          </button>
+        </aside>
+        {activeTab === 'system' && (
+          <section className="settings-card">
+            <h2>SYSTEM</h2>
+            <p className="muted-copy settings-copy">Run Sail automatically when you sign in to Windows.</p>
+            <div className="settings-actions">
+              <button className={runOnStartup ? 'primary-button' : 'secondary-button'} onClick={toggleRunOnStartup}>
+                {runOnStartup ? 'RUN ON STARTUP: ON' : 'RUN ON STARTUP: OFF'}
+              </button>
+            </div>
+            <h2 className="settings-section-title">THEMES</h2>
+            <p className="muted-copy settings-copy">Choose the Sail interface theme.</p>
+            <div className="settings-theme-options">
+              {THEMES.map((option) => (
+                <button
+                  key={option.id}
+                  className={`theme-option ${theme === option.id ? 'active' : ''}`}
+                  onClick={() => onThemeChange(option.id)}
+                  data-theme-option={option.id}
+                >
+                  <span className="theme-swatch" data-theme-swatch={option.id} />
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <h2 className="settings-section-title">UPDATES</h2>
+            <p className="muted-copy settings-copy">
+              Sail updates itself from GitHub releases and checks automatically.
+            </p>
+            <div className="update-panel">
+              <div className="update-version">
+                <span>INSTALLED VERSION</span>
+                <strong>v{update?.currentVersion ?? '—'}</strong>
+              </div>
+              <p className={`update-message ${update?.state === 'error' ? 'error' : ''}`}>
+                {update?.message || 'Updates are checked automatically.'}
+              </p>
+              {update?.state === 'downloading' && (
+                <div className="update-progress">
+                  <span style={{ width: `${Math.max(0, Math.min(100, update.percent))}%` }} />
+                </div>
+              )}
+            </div>
+            <div className="settings-actions">
+              {update?.state === 'downloaded' ? (
+                <button className="primary-button" onClick={restartForUpdate}>
+                  RESTART TO UPDATE
+                </button>
+              ) : (
+                <button
+                  className="secondary-button"
+                  onClick={checkForUpdates}
+                  disabled={updateBusy || update?.state === 'checking' || update?.state === 'downloading'}
+                >
+                  {updateBusy || update?.state === 'checking' ? 'CHECKING…' : 'CHECK FOR UPDATES'}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+        {activeTab === 'storage' && (
+          <section className="settings-card">
+            <h2>STORAGE</h2>
+            <p className="muted-copy settings-copy">See how much space Sail uses on this computer.</p>
+            <div className="storage-summary">
+              <div>
+                <span>SAIL DATA</span>
+                <strong>{storage ? formatBytes(storage.totalBytes) : '—'}</strong>
+              </div>
+              <div>
+                <span>FREE ON DRIVE</span>
+                <strong>{storage?.freeBytes != null ? formatBytes(storage.freeBytes) : '—'}</strong>
+              </div>
+            </div>
+            <div className="storage-breakdown">
+              {[
+                { label: 'PROFILES', value: storage?.breakdown.profiles },
+                { label: 'LIBRARIES', value: storage?.breakdown.libraries },
+                { label: 'WISHLISTS', value: storage?.breakdown.wishlists },
+                { label: 'ACHIEVEMENT CACHE', value: storage?.breakdown.achievements },
+              ].map((row) => (
+                <div className="storage-row" key={row.label}>
+                  <span>{row.label}</span>
+                  <strong>{storage ? formatBytes(row.value) : '—'}</strong>
+                </div>
+              ))}
+            </div>
+            <p className="storage-path" title={storage?.path}>
+              {storage?.path ?? 'Loading storage details…'}
+            </p>
+            <div className="settings-actions">
+              <button className="secondary-button" onClick={openDataFolder} disabled={!storage}>
+                OPEN DATA FOLDER
+              </button>
+              <button
+                className="secondary-button"
+                onClick={clearAchievementCache}
+                disabled={storageBusy || !storage}
+              >
+                {storageBusy ? 'CLEARING…' : 'CLEAR ACHIEVEMENT CACHE'}
+              </button>
+            </div>
+            {storageMessage && <p className="settings-storage-note">{storageMessage}</p>}
+          </section>
+        )}
+        {activeTab === 'savebackup' && (
+          <section className="settings-card">
+            <h2>SAVE BACKUP</h2>
+            <p className="muted-copy settings-copy">
+              Back up save files for games in your Sail library. Sail only scans locations that
+              match the selected profile&apos;s library games, and backs up each game automatically
+              when it exits.
+            </p>
+
+            <div className="savebackup-status">
+              <div>
+                <span>PROFILE</span>
+                <strong className="ready">
+                  {profiles.find((profile) => profile.id === saveBackupDraft.profileId)?.name || 'Current profile'}
+                </strong>
+              </div>
+              <div>
+                <span>LIBRARY GAMES</span>
+                <strong>{saveBackupScan?.gamesScanned ?? '—'}</strong>
+              </div>
+              <div>
+                <span>SAVE LOCATIONS</span>
+                <strong>{saveBackupScan?.targets.length ?? '—'}</strong>
+              </div>
+              <div>
+                <span>LAST BACKUP</span>
+                <strong>{formatBackupDate(saveBackup?.lastBackupAt)}</strong>
+              </div>
+            </div>
+
+            <h2 className="settings-section-title">PROFILE &amp; DESTINATION</h2>
+            <label className="settings-field">
+              <span>PROFILE TO BACK UP</span>
+              <select
+                className="settings-select"
+                value={saveBackupDraft.profileId}
+                onChange={(event) =>
+                  setSaveBackupDraft((current) => ({ ...current, profileId: event.target.value }))
+                }
+              >
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="settings-field">
+              <span>BACKUP DESTINATION</span>
+              <div className="savebackup-path-row">
+                <input
+                  value={saveBackupDraft.destination}
+                  readOnly
+                  placeholder="Choose a folder on D:, E:, or a USB drive"
+                />
+                <button
+                  className="secondary-button"
+                  onClick={() => void pickSaveBackupFolder()}
+                  disabled={saveBackupBusy}
+                >
+                  BROWSE...
+                </button>
+              </div>
+            </label>
+            <p className="muted-copy settings-copy">
+              Saves are copied into this folder as normal files after each game exits. Set a
+              destination to enable automatic backups.
+            </p>
+
+            <div className="settings-actions">
+              <button className="secondary-button" onClick={() => void scanSaveBackup()} disabled={saveBackupBusy}>
+                SCAN LIBRARY SAVES
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => void runSaveBackupNow()}
+                disabled={saveBackupBusy || !saveBackupDraft.destination}
+              >
+                {saveBackupBusy ? 'WORKING...' : 'BACK UP NOW'}
+              </button>
+              <button className="secondary-button" onClick={() => void persistSaveBackup()} disabled={saveBackupBusy}>
+                SAVE SETTINGS
+              </button>
+              <button
+                className="secondary-button"
+                onClick={() => void openSaveBackupDestination()}
+                disabled={!saveBackupDraft.destination}
+              >
+                OPEN BACKUPS
+              </button>
+            </div>
+
+            {saveBackupScan && (
+              <div className="savebackup-scan">
+                <div className="savebackup-scan-head">
+                  <span>FOUND SAVE LOCATIONS</span>
+                  <strong>{saveBackupScan.targets.length}</strong>
+                </div>
+                {saveBackupScan.targets.length === 0 ? (
+                  <p className="savebackup-note">No matching save folders were found for this profile&apos;s library games yet.</p>
+                ) : (
+                  <div className="savebackup-scan-list">
+                    {saveBackupScan.targets.slice(0, 8).map((target) => (
+                      <div key={`${target.gameId}-${target.path}`} className="savebackup-scan-row">
+                        <div>
+                          <strong>{target.gameTitle}</strong>
+                          <span>{target.source}</span>
+                        </div>
+                        <code title={target.path}>{target.path}</code>
+                      </div>
+                    ))}
+                    {saveBackupScan.targets.length > 8 && (
+                      <p className="savebackup-note">Showing the first 8 locations.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {saveBackupMessage && <p className="settings-storage-note">{saveBackupMessage}</p>}
+            <p className="savebackup-note">
+              Sail backs up save folders/files that match games in the selected profile&apos;s library. Each
+              game gets its own backup after it exits; games without detectable saves are skipped.
+            </p>
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function TrophyIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
+      <path d="M8 6H5v2a3 3 0 0 0 3 3" />
+      <path d="M16 6h3v2a3 3 0 0 1-3 3" />
+      <path d="M12 12v4" />
+      <path d="M9 16h6l1 4H8l1-4Z" />
+    </svg>
+  )
+}
+
+interface UnlockedTrophy {
+  id: string
+  name: string
+  gameTitle: string
+  unlockedAt: string
+}
+
+interface HomePageProps {
+  games: Game[]
+  onOpenGame: (game: Game) => void
+  onAddGame: () => void
+}
+
+function HomeGameCard({
+  label,
+  hint,
+  metric,
+  game,
+  onOpenGame,
+}: {
+  label: string
+  hint: string
+  metric: string
+  game: Game | null
+  onOpenGame: (game: Game) => void
+}) {
+  return (
+    <article className={`home-card home-game-card ${game ? '' : 'is-empty'}`}>
+      <div className="home-card-head">
+        <span>{label}</span>
+        <small>{hint}</small>
+      </div>
+      {game ? (
+        <button className="home-game-button" onClick={() => onOpenGame(game)}>
+          <span className="home-game-art" style={homeArtStyle(game)}>
+            {!game.coverUrl && <span className="card-initials">{initials(game.title)}</span>}
+          </span>
+          <span className="home-game-copy">
+            <strong>{game.title}</strong>
+            <small>{metric}</small>
+          </span>
+          <span className="home-game-cta">OPEN GAME →</span>
+        </button>
+      ) : (
+        <div className="home-card-empty">
+          <p>No play data yet.</p>
+        </div>
+      )}
+    </article>
+  )
+}
+
+function HomeTrophyCard({
+  period,
+  periodLabel,
+  count,
+  subtitle,
+  latest,
+}: {
+  period: string
+  periodLabel: string
+  count: number
+  subtitle: string
+  latest?: UnlockedTrophy
+}) {
+  return (
+    <article className="home-card home-trophy-card">
+      <div className="home-card-head">
+        <span>{period}</span>
+        <small>{periodLabel}</small>
+      </div>
+      <div className="home-trophy-total">
+        <TrophyIcon className="home-trophy-icon" />
+        <strong>{count}</strong>
+        <span>{count === 1 ? 'TROPHY' : 'TROPHIES'}</span>
+      </div>
+      <p className="home-trophy-sub">{subtitle}</p>
+      {latest ? <p className="home-trophy-latest">Latest: {latest.name} · {latest.gameTitle}</p> : null}
+    </article>
+  )
+}
+
+function HomePage({ games, onOpenGame, onAddGame }: HomePageProps) {
+  const stats = useMemo(() => {
+    const played = games.filter((game) => (game.totalPlaySeconds ?? 0) > 0)
+    const longestPlayed =
+      [...played].sort((a, b) => (b.totalPlaySeconds ?? 0) - (a.totalPlaySeconds ?? 0))[0] ?? null
+    const recentlyPlayed =
+      [...games]
+        .filter((game) => Boolean(game.lastPlayed))
+        .sort((a, b) => new Date(b.lastPlayed ?? 0).getTime() - new Date(a.lastPlayed ?? 0).getTime())[0] ?? null
+
+    const unlocked: UnlockedTrophy[] = []
+    for (const game of games) {
+      for (const achievement of game.achievements ?? []) {
+        if (!achievement.unlockedAt) continue
+        const time = new Date(achievement.unlockedAt).getTime()
+        if (!Number.isFinite(time)) continue
+        unlocked.push({
+          id: `${game.id}:${achievement.id}`,
+          name: achievement.name,
+          gameTitle: game.title,
+          unlockedAt: achievement.unlockedAt,
+        })
+      }
+    }
+
+    const weekStart = startOfWeek().getTime()
+    const monthStart = startOfMonth().getTime()
+    const weekly = unlocked.filter((item) => new Date(item.unlockedAt).getTime() >= weekStart).length
+    const monthly = unlocked.filter((item) => new Date(item.unlockedAt).getTime() >= monthStart).length
+    const recent = [...unlocked].sort(
+      (a, b) => new Date(b.unlockedAt).getTime() - new Date(a.unlockedAt).getTime(),
+    ).slice(0, 6)
+
+    return { recentlyPlayed, longestPlayed, weekly, monthly, recent, totalTrophies: unlocked.length }
+  }, [games])
+
+  const weekStartLabel = startOfWeek().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const monthStartLabel = startOfMonth().toLocaleDateString(undefined, { month: 'long' })
+
+  if (games.length === 0) {
+    return (
+      <div className="home-page">
+        <div className="empty-state">
+          <div className="empty-emblem">◉</div>
+          <h2>Your home is empty</h2>
+          <p>Add a game installed on this computer to see play stats and trophy activity here.</p>
+          <button className="primary-button" onClick={onAddGame}>
+            ADD YOUR FIRST GAME
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const recentMetric = stats.recentlyPlayed?.lastPlayed
+    ? `Last played ${formatDate(stats.recentlyPlayed.lastPlayed)} · ${formatPlayTime(stats.recentlyPlayed.totalPlaySeconds)} played`
+    : ''
+
+  return (
+    <div className="home-page">
+      <div className="home-grid">
+        <HomeGameCard
+          label="RECENTLY PLAYED"
+          hint="BY LAST SESSION"
+          metric={recentMetric}
+          game={stats.recentlyPlayed}
+          onOpenGame={onOpenGame}
+        />
+        <HomeGameCard
+          label="LONGEST PLAYED"
+          hint="BY TOTAL TIME"
+          metric={stats.longestPlayed ? `${formatPlayTime(stats.longestPlayed.totalPlaySeconds)} played` : ''}
+          game={stats.longestPlayed}
+          onOpenGame={onOpenGame}
+        />
+        <HomeTrophyCard
+          period="TROPHIES THIS WEEK"
+          periodLabel={`SINCE ${weekStartLabel.toUpperCase()}`}
+          count={stats.weekly}
+          subtitle={
+            stats.weekly === 0
+              ? 'No trophies unlocked this week yet.'
+              : `${stats.weekly} trophy${stats.weekly === 1 ? '' : 's'} unlocked since ${weekStartLabel}.`
+          }
+          latest={stats.recent.find((item) => new Date(item.unlockedAt).getTime() >= startOfWeek().getTime())}
+        />
+        <HomeTrophyCard
+          period="TROPHIES THIS MONTH"
+          periodLabel={`SINCE ${monthStartLabel.toUpperCase()}`}
+          count={stats.monthly}
+          subtitle={
+            stats.monthly === 0
+              ? 'No trophies unlocked this month yet.'
+              : `${stats.monthly} trophy${stats.monthly === 1 ? '' : 's'} unlocked this month.`
+          }
+          latest={stats.recent.find((item) => new Date(item.unlockedAt).getTime() >= startOfMonth().getTime())}
+        />
+      </div>
+
+      <section className="panel home-activity">
+        <div className="panel-heading">
+          <h2>RECENT TROPHY ACTIVITY</h2>
+          <span className="achievement-count">{stats.totalTrophies} TOTAL</span>
+        </div>
+        {stats.recent.length === 0 ? (
+          <p className="muted-copy achievement-empty">
+            No trophies unlocked yet. Use SYNC ACHIEVEMENTS to check for Steam data.
+          </p>
+        ) : (
+          <div className="home-activity-list">
+            {stats.recent.map((trophy) => (
+              <div key={trophy.id} className="home-activity-row">
+                <span className="home-activity-icon">
+                  <TrophyIcon />
+                </span>
+                <div className="home-activity-copy">
+                  <strong>{trophy.name}</strong>
+                  <small>{trophy.gameTitle}</small>
+                </div>
+                <span className="home-activity-date">UNLOCKED {formatDate(trophy.unlockedAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+interface WishlistPageProps {
+  items: WishlistItem[]
+  onAdd: () => void
+  onRemove: (item: WishlistItem) => void
+  onAddToLibrary: (item: WishlistItem) => void
+}
+
+function WishlistPage({ items, onAdd, onRemove, onAddToLibrary }: WishlistPageProps) {
+  return (
+    <div className="wishlist-page">
+      <div className="wishlist-heading">
+        <h1>WISHLIST</h1>
+      </div>
+
+      <div className="wishlist-toolbar">
+        <h2 className="grid-title">SAVED GAMES <span>{items.length}</span></h2>
+        <button className="primary-button" onClick={onAdd}>+ ADD TO WISHLIST</button>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="empty-state wishlist-empty">
+          <h2>Your wishlist is empty</h2>
+          <button className="primary-button" onClick={onAdd}>ADD YOUR FIRST GAME</button>
+        </div>
+      ) : (
+        <div className="game-grid">
+          {items.map((item) => (
+            <article key={item.id} className="game-card wishlist-card">
+              <div className="card-art wishlist-art" style={wishlistArtStyle(item)}>
+                {!item.coverUrl && <span className="card-initials">{initials(item.title)}</span>}
+                <button
+                  className="wishlist-remove"
+                  onClick={() => onRemove(item)}
+                  title="Remove from wishlist"
+                  aria-label={`Remove ${item.title} from wishlist`}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="card-copy">
+                <strong>{item.title}</strong>
+                <small>Added {formatDate(item.addedAt)}</small>
+              </div>
+              <div className="card-actions wishlist-actions">
+                <button onClick={() => onAddToLibrary(item)}>+ ADD TO LIBRARY</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface AddWishlistModalProps {
+  onClose: () => void
+  onSave: (item: WishlistItem, note?: string) => void
+}
+
+function AddWishlistModal({ onClose, onSave }: AddWishlistModalProps) {
+  const [title, setTitle] = useState('')
+  const [chosenName, setChosenName] = useState('')
+  const [coverUrl, setCoverUrl] = useState('')
+  const [steamAppId, setSteamAppId] = useState<number | undefined>(undefined)
+  const [fetching, setFetching] = useState(false)
+  const [coverNote, setCoverNote] = useState('')
+  const [error, setError] = useState('')
+  const [results, setResults] = useState<SteamSearchResult[]>([])
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [activeResult, setActiveResult] = useState(0)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  const searchTerm = title.trim()
+  const showResults = searchTerm.length >= 2 && searchTerm !== chosenName
+
+  useEffect(() => {
+    if (!showResults) {
+      setResults([])
+      setSearching(false)
+      setSearchError('')
+      return
+    }
+
+    let cancelled = false
+    setSearching(true)
+    setResults([])
+    setSearchError('')
+
+    const timer = window.setTimeout(() => {
+      api
+        .searchSteamGames(searchTerm)
+        .then((items) => {
+          if (cancelled) return
+          setResults(items)
+          setActiveResult(0)
+        })
+        .catch((error) => {
+          if (cancelled) return
+          setResults([])
+          setSearchError(error instanceof Error ? error.message : 'Game search is unavailable.')
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false)
+        })
+    }, 300)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [searchTerm, showResults])
+
+  const chooseResult = async (result: SteamSearchResult) => {
+    setTitle(result.name)
+    setChosenName(result.name)
+    setSteamAppId(result.appId)
+    setResults([])
+    setSearching(false)
+    setError('')
+    setCoverUrl('')
+    setCoverNote('')
+    setFetching(true)
+    const cover = await api.fetchCoverArt(result.name, result.appId)
+    setFetching(false)
+    if (cover.coverUrl) {
+      setCoverUrl(cover.coverUrl)
+      setCoverNote('Cover art loaded.')
+    } else {
+      setCoverNote(cover.error ?? 'No cover art found.')
+    }
+  }
+
+  const browseCover = async () => {
+    const picked = await api.pickImage()
+    if (!picked) return
+    setCoverUrl(picked.startsWith('data:') ? picked : await api.readImageAsDataUrl(picked))
+    setCoverNote('Local cover art selected.')
+  }
+
+  const fetchCover = async () => {
+    const lookupTitle = title.trim()
+    if (!lookupTitle) return setError('Enter a name for the game first.')
+    if (fetching) return
+    setFetching(true)
+    setError('')
+    const result = await api.fetchCoverArt(lookupTitle, steamAppId)
+    setFetching(false)
+    if (result.coverUrl) {
+      setCoverUrl(result.coverUrl)
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(result.matchedName ? `Cover art matched: ${result.matchedName}` : 'Cover art loaded.')
+    } else {
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(result.error ?? 'No cover art found.')
+    }
+  }
+
+  const submit = async () => {
+    if (fetching) return
+    const cleanTitle = title.trim()
+    if (!cleanTitle) return setError('Enter a name for the game.')
+
+    let finalCover = coverUrl.trim()
+    let finalAppId = steamAppId
+    let note: string | undefined
+
+    if (!finalCover) {
+      setFetching(true)
+      const result = await api.fetchCoverArt(cleanTitle, finalAppId)
+      setFetching(false)
+      if (result.coverUrl) {
+        finalCover = result.coverUrl
+        finalAppId = result.appId ?? finalAppId
+        note = `${cleanTitle} added to your wishlist.`
+      }
+    }
+
+    onSave(
+      {
+        id: newId(),
+        title: cleanTitle,
+        coverUrl: finalCover || undefined,
+        addedAt: new Date().toISOString(),
+        steamAppId: finalAppId,
+      },
+      note,
+    )
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-titlebar">
+          <h2>ADD TO WISHLIST</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+
+        <div className="modal-body">
+          <div className="field">
+            <span>SEARCH GAMES</span>
+            <input
+              value={title}
+              autoFocus
+              onChange={(event) => {
+                const next = event.target.value
+                setTitle(next)
+                setCoverNote('')
+                setError('')
+                setSearchError('')
+                const nextTerm = next.trim()
+                setSearching(nextTerm.length >= 2 && nextTerm !== chosenName)
+                if (chosenName && next !== chosenName) {
+                  setChosenName('')
+                  setSteamAppId(undefined)
+                  setCoverUrl('')
+                }
+              }}
+              onKeyDown={(event) => {
+                if (!showResults || results.length === 0) return
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setActiveResult((index) => (index + 1) % results.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setActiveResult((index) => (index - 1 + results.length) % results.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = results[activeResult]
+                  if (picked) void chooseResult(picked)
+                }
+              }}
+              placeholder="Start typing a game name…"
+              spellCheck={false}
+            />
+            <p className="field-hint">Pick a match to fill in the name and cover art automatically.</p>
+
+            {showResults && (searching || results.length > 0) && (
+              <div className="game-search-results" role="listbox" aria-label="Game matches">
+                {searching ? (
+                  <p className="game-search-status">Searching…</p>
+                ) : (
+                  results.map((result, index) => (
+                    <button
+                      type="button"
+                      key={result.appId}
+                      className={`game-search-item ${index === activeResult ? 'active' : ''}`}
+                      onClick={() => void chooseResult(result)}
+                      onMouseEnter={() => setActiveResult(index)}
+                    >
+                      {result.image ? (
+                        <img className="game-search-thumb" src={result.image} alt="" loading="lazy" />
+                      ) : (
+                        <span className="game-search-thumb fallback">{initials(result.name)}</span>
+                      )}
+                      <span className="game-search-copy">
+                        <strong>{result.name}</strong>
+                      </span>
+                      <span className="game-search-pick">PICK</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {showResults && !searching && !searchError && results.length === 0 && (
+              <p className="game-search-status">No matches found. You can still add the name as written.</p>
+            )}
+
+            {showResults && !searching && searchError && (
+              <p className="game-search-status">Game search is unavailable right now. You can still add the name as written.</p>
+            )}
+          </div>
+
+          <label className="field">
+            <span>COVER ART <em>(optional)</em></span>
+            <div className="field-row">
+              <input
+                value={coverUrl.startsWith('data:') ? 'Embedded image selected' : coverUrl}
+                onChange={(event) => setCoverUrl(event.target.value)}
+                placeholder="Fetched automatically on add, or use FETCH ART"
+                readOnly={coverUrl.startsWith('data:')}
+              />
+              <button className="secondary-button" onClick={browseCover}>BROWSE…</button>
+              <button className="secondary-button" onClick={fetchCover} disabled={fetching}>
+                {fetching ? 'FETCHING…' : coverUrl ? 'REFRESH ART' : 'FETCH ART'}
+              </button>
+              {coverUrl && (
+                <button
+                  className="field-clear"
+                  onClick={() => {
+                    setCoverUrl('')
+                    setCoverNote('')
+                  }}
+                  title="Remove cover"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {coverNote && <p className="field-hint">{coverNote}</p>}
+          </label>
+
+          {error && <p className="form-error">{error}</p>}
+        </div>
+
+        <div className="modal-footer">
+          <button className="secondary-button" onClick={onClose}>CANCEL</button>
+          <button className="primary-button" onClick={submit}>{fetching ? 'ADDING…' : 'ADD TO WISHLIST'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface AddGameModalProps {
+  game?: Game
+  forceAdd?: boolean
+  onClose: () => void
+  onSave: (game: Game, note?: string) => void
+}
+
+function AddGameModal({ game, forceAdd = false, onClose, onSave }: AddGameModalProps) {
+  const isEdit = Boolean(game) && !forceAdd
+  const [title, setTitle] = useState(game?.title ?? '')
+  const [executablePath, setExecutablePath] = useState(game?.executablePath ?? '')
+  const [coverUrl, setCoverUrl] = useState(game?.coverUrl ?? '')
+  const [favorite, setFavorite] = useState(game?.favorite ?? false)
+  const [error, setError] = useState('')
+  const [fetchingCover, setFetchingCover] = useState(false)
+  const [coverNote, setCoverNote] = useState('')
+  const [coverCleared, setCoverCleared] = useState(false)
+  const [steamAppId, setSteamAppId] = useState<number | undefined>(game?.steamAppId)
+  const [searchResults, setSearchResults] = useState<SteamSearchResult[]>([])
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [activeResult, setActiveResult] = useState(0)
+  const [chosenName, setChosenName] = useState('')
+
+  const searchTerm = title.trim()
+  const showResults = !isEdit && searchTerm.length >= 2 && searchTerm !== chosenName
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  useEffect(() => {
+    if (!showResults) {
+      setSearchResults([])
+      setSearching(false)
+      setSearchError('')
+      return
+    }
+
+    let cancelled = false
+    setSearching(true)
+    setSearchResults([])
+    setSearchError('')
+
+    const timer = window.setTimeout(() => {
+      api
+        .searchSteamGames(searchTerm)
+        .then((items) => {
+          if (cancelled) return
+          setSearchResults(items)
+          setActiveResult(0)
+        })
+        .catch((error) => {
+          if (cancelled) return
+          setSearchResults([])
+          setSearchError(error instanceof Error ? error.message : 'Game search is unavailable.')
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false)
+        })
+    }, 300)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [searchTerm, showResults])
+
+  const chooseSearchResult = async (result: SteamSearchResult) => {
+    setTitle(result.name)
+    setChosenName(result.name)
+    setSteamAppId(result.appId)
+    setSearchResults([])
+    setSearching(false)
+    setSearchError('')
+    setError('')
+    setCoverUrl('')
+    setCoverCleared(false)
+    setCoverNote('')
+    setFetchingCover(true)
+    const cover = await api.fetchCoverArt(result.name, result.appId)
+    setFetchingCover(false)
+    if (cover.coverUrl) {
+      setCoverUrl(cover.coverUrl)
+      setCoverNote('Cover art loaded.')
+    } else {
+      setCoverNote(cover.error ?? 'No cover art found.')
+    }
+  }
+
+  const browseExecutable = async () => {
+    const picked = await api.pickExecutable()
+    if (!picked) return
+    setExecutablePath(picked)
+    if (!title.trim()) setTitle(cleanFileName(picked))
+    setError('')
+  }
+
+  const browseCover = async () => {
+    const picked = await api.pickImage()
+    if (!picked) return
+    setCoverUrl(picked.startsWith('data:') ? picked : await api.readImageAsDataUrl(picked))
+    setCoverCleared(false)
+    setCoverNote('Local cover art selected.')
+  }
+
+  const fetchCover = async () => {
+    const searchTitle = title.trim()
+    if (!searchTitle) return setError('Enter a name for the game before fetching art.')
+    if (fetchingCover) return
+
+    setFetchingCover(true)
+    setError('')
+    const result = await api.fetchCoverArt(searchTitle)
+    setFetchingCover(false)
+
+    if (result.coverUrl) {
+      setCoverUrl(result.coverUrl)
+      setCoverCleared(false)
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(`Steam match: ${result.matchedName ?? searchTitle}`)
+    } else {
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(result.error ?? 'No cover art found.')
+    }
+  }
+
+  const submit = async () => {
+    if (fetchingCover) return
+    if (!title.trim()) return setError('Enter a name for the game.')
+    if (!executablePath.trim()) return setError('Choose the game executable.')
+
+    let finalCover = coverUrl.trim()
+    let finalAppId = steamAppId
+    let note: string | undefined
+
+    // Saving an edit never downloads art on its own; use FETCH/REFRESH ART for that.
+    if (!isEdit && !finalCover && !coverCleared) {
+      setFetchingCover(true)
+      const result = await api.fetchCoverArt(title.trim())
+      setFetchingCover(false)
+      if (result.coverUrl) {
+        finalCover = result.coverUrl
+        if (result.appId) {
+          finalAppId = result.appId
+          setSteamAppId(result.appId)
+        }
+        note = `${title.trim()} added with Steam cover art (${result.matchedName ?? title.trim()}).`
+      }
+    }
+
+    const base: Game = isEdit && game ? game : {
+      id: newId(),
+      title: title.trim(),
+      executablePath: executablePath.trim(),
+      favorite,
+      addedAt: new Date().toISOString(),
+      totalPlaySeconds: 0,
+      achievements: [],
+    }
+
+    onSave({
+      ...base,
+      title: title.trim(),
+      executablePath: executablePath.trim(),
+      coverUrl: finalCover || undefined,
+      favorite,
+      steamAppId: finalAppId,
+    }, note)
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-titlebar">
+          <h2>{isEdit ? 'EDIT GAME' : 'ADD A GAME'}</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+
+        <div className="modal-body">
+          <label className="field">
+            <span>GAME NAME</span>
+            <input
+              value={title}
+              onChange={(event) => {
+                const next = event.target.value
+                setTitle(next)
+                setCoverNote('')
+                setSearchError('')
+                if (chosenName && next !== chosenName) {
+                  setChosenName('')
+                  setSteamAppId(undefined)
+                  setCoverUrl('')
+                  setCoverCleared(false)
+                }
+              }}
+              onKeyDown={(event) => {
+                if (!showResults || searchResults.length === 0) return
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setActiveResult((index) => (index + 1) % searchResults.length)
+                } else if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setActiveResult((index) => (index - 1 + searchResults.length) % searchResults.length)
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const picked = searchResults[activeResult]
+                  if (picked) void chooseSearchResult(picked)
+                }
+              }}
+              placeholder="Start typing a game name…"
+              spellCheck={false}
+            />
+
+            {showResults && (searching || searchResults.length > 0) && (
+              <div className="game-search-results" role="listbox" aria-label="Game matches">
+                {searching ? (
+                  <p className="game-search-status">Searching…</p>
+                ) : (
+                  searchResults.map((result, index) => (
+                    <button
+                      type="button"
+                      key={result.appId}
+                      className={`game-search-item ${index === activeResult ? 'active' : ''}`}
+                      onClick={() => void chooseSearchResult(result)}
+                      onMouseEnter={() => setActiveResult(index)}
+                    >
+                      {result.image ? (
+                        <img className="game-search-thumb" src={result.image} alt="" loading="lazy" />
+                      ) : (
+                        <span className="game-search-thumb fallback">{initials(result.name)}</span>
+                      )}
+                      <span className="game-search-copy">
+                        <strong>{result.name}</strong>
+                      </span>
+                      <span className="game-search-pick">PICK</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {showResults && !searching && !searchError && searchResults.length === 0 && (
+              <p className="game-search-status">No matches found. You can still add the name as written.</p>
+            )}
+
+            {showResults && !searching && searchError && (
+              <p className="game-search-status">Game search is unavailable right now. You can still add the name as written.</p>
+            )}
+
+            <p className="field-hint">Pick a match to fill in the name, cover art, and Steam AppID automatically.</p>
+          </label>
+
+          <label className="field">
+            <span>EXECUTABLE</span>
+            <div className="field-row">
+              <input
+                value={executablePath}
+                onChange={(event) => setExecutablePath(event.target.value)}
+                placeholder="Path to the game's .exe or app"
+              />
+              <button className="secondary-button" onClick={browseExecutable}>BROWSE…</button>
+            </div>
+          </label>
+
+          <label className="field">
+            <span>COVER ART <em>(optional)</em></span>
+            <div className="field-row">
+              <input
+                value={coverUrl.startsWith('data:') ? 'Embedded image selected' : coverUrl}
+                onChange={(event) => {
+                  setCoverUrl(event.target.value)
+                  setCoverCleared(!event.target.value.trim())
+                }}
+                placeholder="Auto-fetched on add, or use FETCH ART to retry"
+                readOnly={coverUrl.startsWith('data:')}
+              />
+              <button className="secondary-button" onClick={browseCover}>BROWSE…</button>
+              <button
+                className="secondary-button"
+                onClick={fetchCover}
+                disabled={fetchingCover}
+                title={coverUrl ? 'Retry the Steam cover art lookup' : 'Look up cover art on Steam'}
+              >
+                {fetchingCover ? 'FETCHING…' : coverUrl ? 'REFRESH ART' : 'FETCH ART'}
+              </button>
+              {coverUrl && (
+                <button
+                  className="field-clear"
+                  onClick={() => {
+                    setCoverUrl('')
+                    setCoverCleared(true)
+                    setCoverNote('')
+                  }}
+                  title="Remove cover"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {coverNote && <p className="field-hint">{coverNote}</p>}
+          </label>
+
+          <label className="field">
+            <span>STEAM APPID <em>(optional)</em></span>
+            <input
+              value={steamAppId ?? ''}
+              inputMode="numeric"
+              onChange={(event) => {
+                const value = event.target.value.replace(/\D/g, '')
+                setSteamAppId(value ? Number(value) : undefined)
+              }}
+              placeholder="Auto-matched from the game name"
+            />
+          </label>
+
+          <label className="checkbox-field">
+            <input type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} />
+            <span>Add to favorites</span>
+          </label>
+
+          {error && <p className="form-error">{error}</p>}
+        </div>
+
+        <div className="modal-footer">
+          <button className="secondary-button" onClick={onClose}>CANCEL</button>
+          <button className="primary-button" onClick={submit}>{isEdit ? 'SAVE CHANGES' : 'ADD GAME'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface AchievementsPanelProps {
+  game: Game
+  onToggle: (gameId: string, achievementId: string) => void
+  onDelete: (gameId: string, achievementId: string) => void
+  onSync: () => void
+}
+
+function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPanelProps) {
+  const achievements: Achievement[] = game.achievements ?? []
+  const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length
+  const percent = achievements.length ? Math.round((unlocked / achievements.length) * 100) : 0
+  const sourceLabel =
+    game.achievementSource === 'emulator'
+      ? 'LOCAL EMULATOR'
+      : game.achievementSource === 'steam'
+        ? 'STEAM'
+        : game.achievementSource === 'schema'
+          ? ''
+          : null
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <h2>ACHIEVEMENTS</h2>
+        <span className="achievement-count">{unlocked} / {achievements.length} UNLOCKED</span>
+      </div>
+
+      <div className="achievement-progress">
+        <span style={{ width: `${percent}%` }} />
+      </div>
+
+      <div className="achievement-toolbar">
+        <button className="secondary-button achievement-sync" onClick={onSync}>
+          SYNC ACHIEVEMENTS
+        </button>
+        {sourceLabel !== '' && (
+          <span className="achievement-meta">
+            {sourceLabel ?? 'LOCAL MILESTONES'}
+          </span>
+        )}
+      </div>
+
+      {achievements.length === 0 ? (
+        <p className="muted-copy achievement-empty">
+          No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam data.
+        </p>
+      ) : (
+        <div className="achievement-list">
+          {achievements.map((achievement) => {
+            const isAuto = Boolean(achievement.auto)
+            const isImported = Boolean(achievement.source)
+            const hidden = Boolean(achievement.hidden && !achievement.unlockedAt)
+            return (
+              <div key={achievement.id} className={`achievement-row ${achievement.unlockedAt ? 'unlocked' : ''}`}>
+                {isImported ? (
+                  <span
+                    className={`achievement-icon ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
+                    aria-hidden="true"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
+                      <path d="M8 6H5v2a3 3 0 0 0 3 3" />
+                      <path d="M16 6h3v2a3 3 0 0 1-3 3" />
+                      <path d="M12 12v4" />
+                      <path d="M9 16h6l1 4H8l1-4Z" />
+                    </svg>
+                  </span>
+                ) : isAuto ? (
+                  <span className="achievement-check auto" title="Unlocked automatically from play milestones">
+                    {achievement.unlockedAt ? '✓' : ''}
+                  </span>
+                ) : (
+                  <button
+                    className="achievement-check"
+                    onClick={() => onToggle(game.id, achievement.id)}
+                    title={achievement.unlockedAt ? 'Mark as locked' : 'Mark as unlocked'}
+                  >
+                    {achievement.unlockedAt ? '✓' : ''}
+                  </button>
+                )}
+                <div className="achievement-copy">
+                  <div className="achievement-title">
+                    <strong>{hidden ? 'Hidden achievement' : achievement.name}</strong>
+                    {isAuto && <em>AUTO</em>}
+                  </div>
+                  {!hidden && achievement.description && <p>{achievement.description}</p>}
+                  {hidden && <p>Unlock this achievement to reveal its details.</p>}
+                  {achievement.unlockedAt && <small>Unlocked {formatDate(achievement.unlockedAt)}</small>}
+                </div>
+                {!isAuto && !isImported && (
+                  <button
+                    className="achievement-delete"
+                    onClick={() => onDelete(game.id, achievement.id)}
+                    title="Delete achievement"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+interface ProfileMenuProps {
+  state: ProfileState
+  onSelect: (id: string) => void
+  onCreate: () => void
+  onRename: (profile: Profile) => void
+  onDelete: (profile: Profile) => void
+  onClose: () => void
+}
+
+function ProfileMenu({ state, onSelect, onCreate, onRename, onDelete, onClose }: ProfileMenuProps) {
+  return (
+    <>
+      <div className="profile-menu-backdrop" onMouseDown={onClose} />
+      <div className="profile-menu">
+        <div className="profile-menu-heading">PROFILES</div>
+        {state.profiles.map((profile) => (
+          <div key={profile.id} className={`profile-row ${profile.id === state.activeId ? 'active' : ''}`}>
+            <button className="profile-row-main" onClick={() => onSelect(profile.id)}>
+              <span className="profile-avatar small" style={{ background: profile.color }}>
+                {initials(profile.name)}
+              </span>
+              <span className="profile-row-name">{profile.name}</span>
+              {profile.id === state.activeId && <span className="profile-check">✓</span>}
+            </button>
+            <button className="profile-row-action" onClick={() => onRename(profile)} title="Rename profile">✎</button>
+            <button
+              className="profile-row-action"
+              onClick={() => onDelete(profile)}
+              disabled={state.profiles.length <= 1}
+              title={state.profiles.length <= 1 ? 'Keep at least one profile' : 'Delete profile'}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button className="profile-new" onClick={onCreate}>+ CREATE PROFILE</button>
+      </div>
+    </>
+  )
+}
+
+interface ProfileModalProps {
+  mode: 'create' | 'rename'
+  profile?: Profile
+  onClose: () => void
+  onSave: (name: string) => void
+}
+
+function ProfileModal({ mode, profile, onClose, onSave }: ProfileModalProps) {
+  const [name, setName] = useState(profile?.name ?? '')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  const submit = () => {
+    if (!name.trim()) return setError('Enter a profile name.')
+    onSave(name.trim())
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal modal-compact" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-titlebar">
+          <h2>{mode === 'create' ? 'CREATE PROFILE' : 'RENAME PROFILE'}</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <div className="modal-body">
+          <label className="field">
+            <span>PROFILE NAME</span>
+            <input
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setError('')
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') submit()
+              }}
+              placeholder="e.g. Living Room PC"
+              autoFocus
+            />
+          </label>
+          <p className="modal-hint">Each profile has its own game library, favorites, achievements, and play time.</p>
+          {error && <p className="form-error">{error}</p>}
+        </div>
+        <div className="modal-footer">
+          <button className="secondary-button" onClick={onClose}>CANCEL</button>
+          <button className="primary-button" onClick={submit}>
+            {mode === 'create' ? 'CREATE' : 'SAVE'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
