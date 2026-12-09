@@ -242,9 +242,9 @@ async function probeSaveBackupDestination(destination) {
 }
 
 const SAVE_LIKE_NAMES = new Set([
-  'save', 'saves', 'saved', 'savedata', 'savegame', 'savegames', 'savedgames',
-  'savefile', 'savefiles', 'saveslot', 'saveslots', 'profile', 'profiles',
-  'player', 'players', 'slot', 'slots', 'progress', 'userdata',
+  'save', 'saves', 'saved', 'saved games', 'saved data', 'savedata', 'savegame',
+  'savegames', 'savedgames', 'savefile', 'savefiles', 'saveslot', 'saveslots',
+  'profile', 'profiles', 'player', 'players', 'slot', 'slots', 'progress', 'userdata',
 ])
 
 function normalizeMatchText(value) {
@@ -254,22 +254,112 @@ function normalizeMatchText(value) {
     .trim()
 }
 
-function gameMatchTokens(game) {
-  const tokens = new Set()
-  const title = normalizeMatchText(game?.title)
-  if (title.length >= 3) tokens.add(title)
-  for (const part of title.split(' ')) {
-    if (part.length >= 4 && !['game', 'edition', 'demo', 'play'].includes(part)) tokens.add(part)
-  }
-  const exe = String(game?.executablePath ?? '')
-  const folder = normalizeMatchText(path.basename(path.dirname(exe)))
-  if (folder.length >= 3 && !['bin', 'binaries', 'win64', 'x64', 'game'].includes(folder)) tokens.add(folder)
-  return [...tokens]
+function compactMatchText(value) {
+  return normalizeMatchText(value).replace(/\s+/g, '')
 }
 
-function pathLooksRelatedToGame(targetPath, game) {
-  const normalized = normalizeMatchText(targetPath)
-  return gameMatchTokens(game).some((token) => token.length >= 4 && normalized.includes(token))
+const GENERIC_PATH_WORDS = new Set([
+  'app', 'apps', 'bin', 'binaries', 'client', 'common', 'data', 'game', 'games',
+  'launcher', 'local', 'locallow', 'programdata', 'programs', 'program files',
+  'program files x86', 'roaming', 'shipping', 'steam', 'steamapps', 'userdata',
+  'users', 'win32', 'win64', 'x64', 'x86',
+])
+
+const TITLE_NOISE_WORDS = new Set([
+  'complete', 'collection', 'definitive', 'deluxe', 'director', 'directors', 'edition',
+  'enhanced', 'game', 'gold', 'goty', 'i', 'ii', 'iii', 'iv', 'ix', 'legacy', 'of',
+  'remaster', 'remastered', 'the', 'ultimate', 'v', 'vi', 'vii', 'viii', 'vr', 'x',
+  'xi', 'xii', 'xiii', 'xiv', 'xv',
+])
+
+const ROMAN_NUMERALS = new Map([
+  ['i', '1'], ['ii', '2'], ['iii', '3'], ['iv', '4'], ['v', '5'], ['vi', '6'],
+  ['vii', '7'], ['viii', '8'], ['ix', '9'], ['x', '10'], ['xi', '11'],
+  ['xii', '12'], ['xiii', '13'], ['xiv', '14'], ['xv', '15'],
+])
+
+// Build the set of folder names a game may use for its save data. Titles are
+// often shortened to an acronym or an executable name (Stellar Blade -> SB),
+// so matching only the full title misses a lot of Unreal Engine games.
+function buildGameAliases(game) {
+  const aliases = new Map()
+  const add = (raw, weight = 1) => {
+    const text = normalizeMatchText(raw)
+    const compact = text.replace(/\s+/g, '')
+    if (text.length < 2 || compact.length < 2 || GENERIC_PATH_WORDS.has(text)) return
+    const existing = aliases.get(compact)
+    if (!existing || existing.weight < weight) aliases.set(compact, { text, compact, weight })
+  }
+
+  const title = normalizeMatchText(game?.title)
+  if (title) add(title, 3)
+
+  const titleWords = title.split(' ').filter(Boolean)
+  const coreWords = titleWords.filter((word) => !TITLE_NOISE_WORDS.has(word))
+  if (coreWords.length > 0 && coreWords.join(' ') !== title) {
+    add(coreWords.join(' '), 3)
+    add(coreWords.join(''), 3)
+  }
+  for (const word of coreWords) {
+    if (word.length >= 4) add(word, 1)
+  }
+  // Acronyms only use meaningful words. Possessives ("Baldur's") and trailing
+  // numbers are handled separately so "Baldur's Gate 3" can match "BG3".
+  const acronymWords = coreWords.filter(
+    (word) => word !== 's' && word.length >= 2 && !/^\d+$/.test(word),
+  )
+  const numerals = titleWords.filter((word) => /^\d+$/.test(word))
+  if (acronymWords.length >= 2) {
+    const initials = acronymWords.map((word) => word[0]).join('')
+    if (initials.length >= 2 && initials.length <= 6) add(initials, 2)
+    if (numerals.length > 0) {
+      const withNumerals = `${initials}${numerals.join('')}`
+      if (withNumerals.length <= 8) add(withNumerals, 2)
+    }
+    const trailingWord = titleWords[titleWords.length - 1]
+    const trailingNumber = ROMAN_NUMERALS.get(trailingWord)
+    if (trailingNumber) {
+      const withRoman = `${initials}${trailingWord}`
+      if (withRoman.length <= 8) add(withRoman, 2)
+      add(`${initials}${trailingNumber}`, 2)
+    }
+  }
+
+  const exe = String(game?.executablePath ?? '')
+  if (exe) {
+    const base = path.basename(exe, path.extname(exe))
+    const parts = normalizeMatchText(base.replace(/[-_.]+/g, ' ')).split(' ').filter(Boolean)
+    for (const part of parts) {
+      if (part.length >= 2 && !GENERIC_PATH_WORDS.has(part)) add(part, 1)
+    }
+    const compactBase = compactMatchText(base)
+    if (compactBase.length >= 3 && !GENERIC_PATH_WORDS.has(compactBase)) add(compactBase, 2)
+
+    let dir = path.dirname(exe)
+    for (let level = 0; level < 3; level += 1) {
+      const folder = path.basename(dir)
+      if (folder) add(folder, 2)
+      const parent = path.dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+  }
+
+  return [...aliases.values()]
+}
+
+function folderMatchesGame(folderName, aliases) {
+  const text = normalizeMatchText(folderName)
+  if (!text) return false
+  const compact = text.replace(/\s+/g, '')
+  for (const alias of aliases) {
+    if (text === alias.text || compact === alias.compact) return true
+    if (alias.compact.length >= 4) {
+      if (compact.includes(alias.compact)) return true
+      if (compact.length >= 4 && alias.compact.includes(compact)) return true
+    }
+  }
+  return false
 }
 
 async function pathExists(targetPath) {
@@ -281,7 +371,7 @@ async function pathExists(targetPath) {
   }
 }
 
-async function directoryHasContent(targetPath, depth = 1) {
+async function directoryHasContent(targetPath, depth = 1, cache) {
   try {
     const stat = await fs.stat(targetPath)
     if (stat.isFile()) return stat.size > 0
@@ -290,19 +380,33 @@ async function directoryHasContent(targetPath, depth = 1) {
     return false
   }
 
+  const entries = await readScanDir(targetPath, cache)
+  for (const entry of entries) {
+    if (entry.isFile()) return true
+    if (entry.isDirectory() && depth > 0) {
+      if (await directoryHasContent(path.join(targetPath, entry.name), depth - 1, cache)) return true
+    }
+  }
+  return false
+}
+
+// A scan checks the same AppData folders for every game. Cache directory
+// listings so large libraries do not re-read the same folders hundreds of times.
+function createSaveScanCache() {
+  return { dirs: new Map() }
+}
+
+async function readScanDir(targetPath, cache) {
+  const key = targetPath.toLowerCase()
+  if (cache && cache.dirs.has(key)) return cache.dirs.get(key)
   let entries = []
   try {
     entries = await fs.readdir(targetPath, { withFileTypes: true })
   } catch {
-    return false
+    entries = []
   }
-  for (const entry of entries) {
-    if (entry.isFile()) return true
-    if (entry.isDirectory() && depth > 0) {
-      if (await directoryHasContent(path.join(targetPath, entry.name), depth - 1)) return true
-    }
-  }
-  return false
+  if (cache) cache.dirs.set(key, entries)
+  return entries
 }
 
 async function collectSteamSaveCandidates(game, steamPath, steamUsers) {
@@ -356,87 +460,138 @@ async function collectEmulatorSaveCandidates(game) {
   return results
 }
 
-async function collectInstallDirSaveCandidates(game) {
+// Returns the actual save folders inside a game folder. Unreal Engine games
+// keep saves in <Game>\Saved\SaveGames, so prefer that over copying config or
+// logs from the parent Saved folder.
+async function collectSaveContainersInside(folder, depth = 0, cache) {
+  if (depth > 4) return []
+  const entries = await readScanDir(folder, cache)
+
+  const directories = entries.filter((entry) => entry.isDirectory())
+  const preferred = []
+  for (const entry of directories) {
+    if (!SAVE_LIKE_NAMES.has(normalizeMatchText(entry.name))) continue
+    const full = path.join(folder, entry.name)
+    const nested = await collectSaveContainersInside(full, depth + 1, cache)
+    if (nested.length > 0) {
+      preferred.push(...nested)
+    } else if (await directoryHasContent(full, 2, cache)) {
+      preferred.push(full)
+    }
+  }
+  if (preferred.length > 0) return preferred
+
+  // Save folders are not always named like saves. Check a small number of
+  // nested folders when a matching game folder has no obvious save folder.
+  if (depth < 2 && directories.length <= 24) {
+    for (const entry of directories) {
+      const nested = await collectSaveContainersInside(path.join(folder, entry.name), depth + 1, cache)
+      if (nested.length > 0) return nested
+    }
+  }
+  return []
+}
+
+async function saveContainersForGameFolder(folder, cache) {
+  if (!(await pathExists(folder))) return []
+  const containers = await collectSaveContainersInside(folder, 0, cache)
+  if (containers.length > 0) return containers
+  return (await directoryHasContent(folder, 2, cache)) ? [folder] : []
+}
+
+async function collectInstallDirSaveCandidates(game, cache) {
   const results = []
   const exe = String(game?.executablePath ?? '')
   if (!exe) return results
-  const base = path.dirname(exe)
-  if (!(await pathExists(base))) return results
+  const driveRoot = path.parse(exe).root
+  const seen = new Set()
+  let base = path.dirname(exe)
 
-  let entries = []
-  try {
-    entries = await fs.readdir(base, { withFileTypes: true })
-  } catch {
-    return results
-  }
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const name = normalizeMatchText(entry.name)
-    if (!SAVE_LIKE_NAMES.has(name)) continue
-    const full = path.join(base, entry.name)
-    if (await directoryHasContent(full, 3)) {
-      results.push({
-        gameId: game.id,
-        gameTitle: game.title,
-        path: full,
-        source: 'Game folder',
-        exists: true,
-      })
+  // Check the executable folder and a few parents. Unreal games often put the
+  // executable in Binaries\Win64 while saves live in <Game>\Saved\SaveGames.
+  for (let level = 0; level < 4; level += 1) {
+    const relative = path.relative(driveRoot, base)
+    const segments = relative ? relative.split(path.sep).filter(Boolean) : []
+    if (segments.length >= 2) {
+      const entries = await readScanDir(base, cache)
+      for (const entry of entries) {
+        if (!entry.isDirectory() || !SAVE_LIKE_NAMES.has(normalizeMatchText(entry.name))) continue
+        const full = path.join(base, entry.name)
+        for (const candidate of await saveContainersForGameFolder(full, cache)) {
+          const key = candidate.toLowerCase()
+          if (seen.has(key)) continue
+          seen.add(key)
+          results.push({
+            gameId: game.id,
+            gameTitle: game.title,
+            path: candidate,
+            source: 'Game folder',
+            exists: true,
+          })
+        }
+      }
     }
+    const parent = path.dirname(base)
+    if (parent === base) break
+    base = parent
   }
   return results
 }
 
-async function collectNamedSaveCandidates(game) {
+async function collectNamedSaveCandidates(game, cache) {
   const results = []
+  const aliases = buildGameAliases(game)
+  if (aliases.length === 0) return results
+  const localAppDataRoot = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
+  const roamingAppDataRoot = process.env.APPDATA || path.join(app.getPath('home'), 'AppData', 'Roaming')
   const roots = [
     { root: path.join(app.getPath('documents'), 'My Games'), source: 'Documents\\My Games' },
     { root: path.join(app.getPath('documents'), 'Saved Games'), source: 'Saved Games' },
     { root: path.join(process.env.USERPROFILE || app.getPath('home'), 'Saved Games'), source: 'Saved Games' },
     { root: app.getPath('documents'), source: 'Documents' },
-    { root: app.getPath('userData').replace(/[\\/]sail-launcher$/, ''), source: 'AppData' },
-    { root: process.env.APPDATA || path.join(app.getPath('home'), 'AppData', 'Roaming'), source: 'AppData\\Roaming' },
-    { root: process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'), source: 'AppData\\Local' },
+    { root: path.join(localAppDataRoot, 'Low'), source: 'AppData\\LocalLow' },
+    { root: localAppDataRoot, source: 'AppData\\Local' },
+    { root: roamingAppDataRoot, source: 'AppData\\Roaming' },
     { root: process.env.PROGRAMDATA || 'C:\\ProgramData', source: 'ProgramData' },
   ]
 
   const seenRoots = new Set()
+  const seenTargets = new Set()
+  const addTargets = async (folder, source) => {
+    for (const candidate of await saveContainersForGameFolder(folder, cache)) {
+      const key = candidate.toLowerCase()
+      if (seenTargets.has(key)) continue
+      seenTargets.add(key)
+      results.push({
+        gameId: game.id,
+        gameTitle: game.title,
+        path: candidate,
+        source,
+        exists: true,
+      })
+    }
+  }
+
   for (const item of roots) {
     const root = path.resolve(item.root)
     if (seenRoots.has(root.toLowerCase())) continue
     seenRoots.add(root.toLowerCase())
-    let entries = []
-    try {
-      entries = await fs.readdir(root, { withFileTypes: true })
-    } catch {
-      continue
-    }
+    const entries = await readScanDir(root, cache)
+
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       const full = path.join(root, entry.name)
-      if (!pathLooksRelatedToGame(full, game)) continue
-      // Prefer save-like subfolders when present.
-      let saveLike = []
-      try {
-        const children = await fs.readdir(full, { withFileTypes: true })
-        saveLike = children
-          .filter((child) => child.isDirectory() && SAVE_LIKE_NAMES.has(normalizeMatchText(child.name)))
-          .map((child) => path.join(full, child.name))
-      } catch {
-        /* ignore */
+      if (folderMatchesGame(entry.name, aliases)) {
+        await addTargets(full, item.source)
+        continue
       }
-      const candidates = saveLike.length > 0 ? saveLike : [full]
-      for (const candidate of candidates) {
-        if (await directoryHasContent(candidate, 2)) {
-          results.push({
-            gameId: game.id,
-            gameTitle: game.title,
-            path: candidate,
-            source: item.source,
-            exists: true,
-          })
-        }
+
+      // Publisher-style layouts put the game one level deeper, such as
+      // AppData\Local\Warner Bros. Interactive Entertainment\LEGO Batman\...
+      const children = await readScanDir(full, cache)
+      for (const child of children) {
+        if (!child.isDirectory() || !folderMatchesGame(child.name, aliases)) continue
+        await addTargets(path.join(full, child.name), item.source)
       }
     }
   }
@@ -463,16 +618,35 @@ async function scanSaveBackupTargets(profileId, gameId) {
   const games = gameId ? library.filter((game) => game && game.id === gameId) : library
   const steamPath = await findSteamPath()
   const steamUsers = steamPath ? await findSteamUsers(steamPath) : []
+  const cache = createSaveScanCache()
 
   const targets = []
   for (const game of games) {
     if (!game || !game.id || !game.title) continue
-    const found = [
-      ...(await collectSteamSaveCandidates(game, steamPath, steamUsers)),
-      ...(await collectEmulatorSaveCandidates(game)),
-      ...(await collectInstallDirSaveCandidates(game)),
-      ...(await collectNamedSaveCandidates(game)),
-    ]
+    const found = []
+
+    const knownAppId = Number(game.steamAppId)
+    const hasKnownAppId = Number.isInteger(knownAppId) && knownAppId > 0
+    if (hasKnownAppId) {
+      const linked = { ...game, steamAppId: knownAppId }
+      found.push(...(await collectSteamSaveCandidates(linked, steamPath, steamUsers)))
+      found.push(...(await collectEmulatorSaveCandidates(linked)))
+    }
+
+    found.push(...(await collectInstallDirSaveCandidates(game, cache)))
+    found.push(...(await collectNamedSaveCandidates(game, cache)))
+
+    // Resolving a Steam app id needs a network request, so only do it for
+    // games that have no other save location to avoid slowing down scans.
+    if (found.length === 0 && !hasKnownAppId) {
+      const appId = await resolveSteamAppId(game)
+      if (appId) {
+        const linked = { ...game, steamAppId: appId }
+        found.push(...(await collectSteamSaveCandidates(linked, steamPath, steamUsers)))
+        found.push(...(await collectEmulatorSaveCandidates(linked)))
+      }
+    }
+
     targets.push(...found)
   }
 
@@ -493,7 +667,7 @@ async function scanSaveBackupTargets(profileId, gameId) {
   return {
     profileId: profile.id,
     profileName: profile.name,
-    gamesScanned: games.length,
+    gamesScanned: games.filter((game) => game && game.id && game.title).length,
     targets: enriched.sort((a, b) => a.gameTitle.localeCompare(b.gameTitle) || a.path.localeCompare(b.path)),
   }
 }
