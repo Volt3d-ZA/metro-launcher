@@ -163,6 +163,21 @@ async function withFsRetry(operation, attempts = 5, delay = 200) {
   throw lastError
 }
 
+// On Windows, fs.mkdir('D:\\', { recursive: true }) fails with EPERM even
+// though the drive root exists. Only create folders when they are missing.
+async function ensureDirectory(dirPath) {
+  try {
+    const stat = await fs.stat(dirPath)
+    if (stat.isDirectory()) return
+    const error = new Error(`Not a folder: ${dirPath}`)
+    error.code = 'ENOTDIR'
+    throw error
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+    await withFsRetry(() => fs.mkdir(dirPath, { recursive: true }))
+  }
+}
+
 function describeSaveBackupError(error, destination = '') {
   const code = String(error?.code ?? '')
   if (code === 'ENOSPC') return 'The backup drive is full. Free some space and try again.'
@@ -211,7 +226,7 @@ function isSameOrInside(candidate, parent) {
 }
 
 async function probeSaveBackupDestination(destination) {
-  await withFsRetry(() => fs.mkdir(destination, { recursive: true }))
+  await ensureDirectory(destination)
   // Test the same thing a backup does: create a subfolder and write inside it.
   // Some drives allow folders at the root but not files directly in the root.
   const probeDir = path.join(
