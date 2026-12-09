@@ -1,6 +1,6 @@
 {
   "name": "sail-launcher",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "private": true,
   "description": "Sail — a local game library launcher with a Steam-inspired interface",
   "author": "Sail",
