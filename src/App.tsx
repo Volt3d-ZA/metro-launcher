@@ -1465,8 +1465,13 @@ function SettingsPage({
         setSaveBackupMessage(result.error || 'Backup failed.')
         return
       }
+      const skipped = result.skippedFiles ?? 0
       setSaveBackupMessage(
-        `Backed up ${result.locationsBackedUp ?? 0} location${(result.locationsBackedUp ?? 0) === 1 ? '' : 's'} from ${result.gamesBackedUp ?? 0} game${(result.gamesBackedUp ?? 0) === 1 ? '' : 's'}.`,
+        `Backed up ${result.locationsBackedUp ?? 0} location${(result.locationsBackedUp ?? 0) === 1 ? '' : 's'} from ${result.gamesBackedUp ?? 0} game${(result.gamesBackedUp ?? 0) === 1 ? '' : 's'}.${
+          skipped > 0
+            ? ` ${skipped} file${skipped === 1 ? ' was' : 's were'} in use and skipped.`
+            : ''
+        }`,
       )
       await scanSaveBackup()
     } catch (error) {

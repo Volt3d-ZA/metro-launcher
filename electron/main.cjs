@@ -140,6 +140,92 @@ function isCDrivePath(targetPath) {
   }
 }
 
+// Windows briefly locks save files after a game exits (the game, Steam Cloud,
+// or antivirus may still hold a handle). These codes are usually temporary, so
+// retrying a few times is enough to let the lock clear.
+const TRANSIENT_FS_CODES = new Set(['EPERM', 'EBUSY', 'EACCES', 'EMFILE', 'ENFILE', 'ENOTEMPTY'])
+
+function isTransientFsError(error) {
+  return TRANSIENT_FS_CODES.has(String(error?.code ?? ''))
+}
+
+async function withFsRetry(operation, attempts = 5, delay = 200) {
+  let lastError
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await operation()
+    } catch (error) {
+      lastError = error
+      if (!isTransientFsError(error) || attempt === attempts - 1) throw error
+      await new Promise((resolve) => setTimeout(resolve, delay * (attempt + 1)))
+    }
+  }
+  throw lastError
+}
+
+function describeSaveBackupError(error, destination = '') {
+  const code = String(error?.code ?? '')
+  if (code === 'ENOSPC') return 'The backup drive is full. Free some space and try again.'
+  if (code === 'EROFS') return 'That backup drive is read-only. Choose a folder on a writable drive.'
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    return destination
+      ? `The backup folder is not available: ${destination}`
+      : 'The backup folder is not available. Check that the drive is connected.'
+  }
+  if (code === 'ENAMETOOLONG') {
+    return 'The backup path is too long. Choose a folder closer to the drive root.'
+  }
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+    return destination
+      ? `Windows denied access to the backup folder. Choose a different folder on a writable drive, or close anything using "${destination}" and try again.`
+      : 'Windows denied access to a save file. Close the game and try again.'
+  }
+  return error instanceof Error ? error.message : String(error ?? 'Save backup failed.')
+}
+
+function describeSkippedFile(error) {
+  const code = String(error?.code ?? '')
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+    return 'file is in use or access was denied'
+  }
+  if (code === 'ENOENT') return 'file disappeared during the backup'
+  return code || (error instanceof Error ? error.message : 'could not be copied')
+}
+
+function describeTargetBackupError(error) {
+  const code = String(error?.code ?? '')
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+    return 'the file is in use or access was denied'
+  }
+  if (code === 'ENOENT') return 'the save file disappeared before it could be copied'
+  if (code === 'ENOSPC') return 'the backup drive is full'
+  if (code === 'ENAMETOOLONG') return 'the path is too long'
+  return error instanceof Error ? error.message : String(error ?? 'the file could not be copied')
+}
+
+function isSameOrInside(candidate, parent) {
+  const childPath = path.resolve(candidate).toLowerCase()
+  const parentPath = path.resolve(parent).toLowerCase()
+  if (childPath === parentPath) return true
+  return childPath.startsWith(parentPath.endsWith(path.sep) ? parentPath : `${parentPath}${path.sep}`)
+}
+
+async function probeSaveBackupDestination(destination) {
+  await withFsRetry(() => fs.mkdir(destination, { recursive: true }))
+  // Test the same thing a backup does: create a subfolder and write inside it.
+  // Some drives allow folders at the root but not files directly in the root.
+  const probeDir = path.join(
+    destination,
+    `.sail-write-test-${process.pid}-${Date.now().toString(36)}`,
+  )
+  try {
+    await withFsRetry(() => fs.mkdir(probeDir, { recursive: false }))
+    await withFsRetry(() => fs.writeFile(path.join(probeDir, 'probe.tmp'), 'ok', 'utf-8'), 3, 150)
+  } finally {
+    await fs.rm(probeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
+  }
+}
+
 const SAVE_LIKE_NAMES = new Set([
   'save', 'saves', 'saved', 'savedata', 'savegame', 'savegames', 'savedgames',
   'savefile', 'savefiles', 'saveslot', 'saveslots', 'profile', 'profiles',
@@ -428,9 +514,62 @@ function safeName(value) {
   return clean || 'item'
 }
 
+async function copySaveFile(source, destination) {
+  await withFsRetry(async () => {
+    await fs.mkdir(path.dirname(destination), { recursive: true })
+    await fs.copyFile(source, destination)
+  })
+}
+
+// Copies a save folder file by file. A single locked file (Windows, a game,
+// Steam Cloud, or antivirus can still hold a handle) must not abort the whole
+// backup, so unreadable entries are collected and reported instead of thrown.
+async function copySaveDirectory(source, destination) {
+  const skipped = []
+  let copied = 0
+
+  const walk = async (from, to, depth = 0) => {
+    if (depth > 32) {
+      skipped.push({ path: from, reason: 'folder is nested too deeply' })
+      return
+    }
+    await withFsRetry(() => fs.mkdir(to, { recursive: true }))
+    let entries = []
+    try {
+      entries = await fs.readdir(from, { withFileTypes: true })
+    } catch (error) {
+      skipped.push({ path: from, reason: describeSkippedFile(error) })
+      return
+    }
+
+    for (const entry of entries) {
+      const childSource = path.join(from, entry.name)
+      const childDestination = path.join(to, entry.name)
+      if (entry.isSymbolicLink()) {
+        skipped.push({ path: childSource, reason: 'symbolic links are not backed up' })
+        continue
+      }
+      if (entry.isDirectory()) {
+        await walk(childSource, childDestination, depth + 1)
+        continue
+      }
+      if (!entry.isFile()) continue
+      try {
+        await copySaveFile(childSource, childDestination)
+        copied += 1
+      } catch (error) {
+        skipped.push({ path: childSource, reason: describeSkippedFile(error) })
+      }
+    }
+  }
+
+  await walk(source, destination)
+  return { copied, skipped }
+}
+
 async function copyTargetToBackup(target, gameRoot) {
   const source = target.path
-  const stat = await fs.stat(source)
+  const stat = await withFsRetry(() => fs.stat(source))
   const baseName = safeName(path.basename(source))
   const destination = path.join(gameRoot, baseName)
   let finalDest = destination
@@ -440,12 +579,15 @@ async function copyTargetToBackup(target, gameRoot) {
     counter += 1
   }
   if (stat.isDirectory()) {
-    await fs.cp(source, finalDest, { recursive: true, force: false, errorOnExist: false })
-  } else {
-    await fs.mkdir(path.dirname(finalDest), { recursive: true })
-    await fs.copyFile(source, finalDest)
+    const { copied, skipped } = await copySaveDirectory(source, finalDest)
+    if (copied === 0 && skipped.length > 0) {
+      await fs.rm(finalDest, { recursive: true, force: true }).catch(() => {})
+      throw new Error(`could not copy any files (${skipped[0].reason})`)
+    }
+    return { source, destination: finalDest, skipped }
   }
-  return { source, destination: finalDest }
+  await copySaveFile(source, finalDest)
+  return { source, destination: finalDest, skipped: [] }
 }
 
 function formatStamp(date = new Date()) {
@@ -478,7 +620,34 @@ async function runSaveBackup(input, options = {}) {
     }
   }
 
-  await fs.mkdir(destination, { recursive: true })
+  // Copying a save folder into itself would recurse forever and fail with
+  // confusing access errors, so keep the destination outside every save path.
+  if (scan.targets.some((target) => isSameOrInside(destination, target.path))) {
+    return {
+      ok: false,
+      error: 'Choose a backup folder that is not inside a game save folder.',
+      profileId: profile.id,
+      profileName: profile.name,
+      gameId: options.gameId,
+      gameTitle: options.gameTitle,
+      gamesScanned: scan.gamesScanned,
+    }
+  }
+
+  try {
+    await probeSaveBackupDestination(destination)
+  } catch (error) {
+    return {
+      ok: false,
+      error: describeSaveBackupError(error, destination),
+      profileId: profile.id,
+      profileName: profile.name,
+      gameId: options.gameId,
+      gameTitle: options.gameTitle,
+      gamesScanned: scan.gamesScanned,
+    }
+  }
+
   const stamp = formatStamp()
   const gameLabel = options.gameId
     ? safeName(options.gameTitle || scan.targets[0]?.gameTitle || 'Game')
@@ -486,99 +655,143 @@ async function runSaveBackup(input, options = {}) {
   const backupName = gameLabel
     ? `Sail Backup - ${safeName(profile.name)} - ${gameLabel} - ${stamp}`
     : `Sail Backup - ${safeName(profile.name)} - ${stamp}`
-  const staging = path.join(destination, `${backupName}.partial`)
-  await fs.rm(staging, { recursive: true, force: true })
-  await fs.mkdir(staging, { recursive: true })
+  const staging = path.join(
+    destination,
+    `${backupName}.${Math.random().toString(36).slice(2, 8)}.partial`,
+  )
 
-  const manifest = []
-  let locationsBackedUp = 0
-  let bytesCopied = 0
-  const gamesBackedUp = new Set()
-  const backedUpGames = new Map()
+  try {
+    await withFsRetry(() => fs.mkdir(staging, { recursive: true }))
 
-  for (const target of scan.targets) {
-    try {
-      const gameRoot = path.join(staging, safeName(target.gameTitle))
-      await fs.mkdir(gameRoot, { recursive: true })
-      const copied = await copyTargetToBackup(target, gameRoot)
-      locationsBackedUp += 1
-      gamesBackedUp.add(target.gameId)
-      backedUpGames.set(target.gameId, target.gameTitle)
+    const manifest = []
+    let locationsBackedUp = 0
+    let bytesCopied = 0
+    let skippedFiles = 0
+    const gamesBackedUp = new Set()
+    const backedUpGames = new Map()
+
+    for (const target of scan.targets) {
       try {
-        const stat = await fs.stat(target.path)
-        bytesCopied += stat.isFile() ? stat.size : (target.sizeBytes || 0)
-      } catch {
-        bytesCopied += target.sizeBytes || 0
+        const gameRoot = path.join(staging, safeName(target.gameTitle))
+        await withFsRetry(() => fs.mkdir(gameRoot, { recursive: true }))
+        const copied = await copyTargetToBackup(target, gameRoot)
+        locationsBackedUp += 1
+        skippedFiles += copied.skipped.length
+        gamesBackedUp.add(target.gameId)
+        backedUpGames.set(target.gameId, target.gameTitle)
+        try {
+          const stat = await fs.stat(target.path)
+          bytesCopied += stat.isFile() ? stat.size : (target.sizeBytes || 0)
+        } catch {
+          bytesCopied += target.sizeBytes || 0
+        }
+        manifest.push({
+          game: target.gameTitle,
+          source: target.source,
+          originalPath: copied.source,
+          backedUpPath: path.relative(staging, copied.destination),
+          skipped: copied.skipped,
+        })
+      } catch (error) {
+        manifest.push({
+          game: target.gameTitle,
+          source: target.source,
+          originalPath: target.path,
+          error: describeTargetBackupError(error),
+        })
       }
-      manifest.push({
-        game: target.gameTitle,
-        source: target.source,
-        originalPath: copied.source,
-        backedUpPath: path.relative(staging, copied.destination),
-      })
-    } catch (error) {
-      manifest.push({
-        game: target.gameTitle,
-        source: target.source,
-        originalPath: target.path,
-        error: error instanceof Error ? error.message : String(error),
-      })
+    }
+
+    if (locationsBackedUp === 0) {
+      await fs.rm(staging, { recursive: true, force: true }).catch(() => {})
+      const firstError = manifest.find((entry) => entry.error)?.error
+      return {
+        ok: false,
+        error: firstError
+          ? `Could not copy any save files — ${firstError}.`
+          : 'No save locations could be copied.',
+        profileId: profile.id,
+        profileName: profile.name,
+        gameId: options.gameId,
+        gameTitle: options.gameTitle,
+        destination,
+        gamesScanned: scan.gamesScanned,
+      }
+    }
+
+    const manifestText = [
+      'Sail Save Backup',
+      `Profile: ${profile.name}`,
+      ...(options.gameId ? [`Trigger: game exit`] : []),
+      `Created: ${new Date().toISOString()}`,
+      `Games scanned: ${scan.gamesScanned}`,
+      `Locations backed up: ${locationsBackedUp}`,
+      ...(skippedFiles > 0 ? [`Files skipped: ${skippedFiles}`] : []),
+      '',
+      ...manifest.map((entry) => [
+        `Game: ${entry.game}`,
+        `Source: ${entry.source}`,
+        `Original: ${entry.originalPath}`,
+        entry.backedUpPath ? `Backup: ${entry.backedUpPath}` : null,
+        entry.error ? `Error: ${entry.error}` : null,
+        ...(entry.skipped ?? []).map((file) => `Skipped: ${file.path} (${file.reason})`),
+        '',
+      ].filter(Boolean).join('\n')),
+    ].join('\n')
+    await fs.writeFile(path.join(staging, 'manifest.txt'), manifestText, 'utf-8')
+
+    let backupPath = path.join(destination, backupName)
+    let suffix = 2
+    while (await pathExists(backupPath)) {
+      backupPath = path.join(destination, `${backupName} (${suffix})`)
+      suffix += 1
+    }
+    try {
+      await withFsRetry(() => fs.rename(staging, backupPath))
+    } catch {
+      await fs.cp(staging, backupPath, { recursive: true, force: true })
+      await fs.rm(staging, { recursive: true, force: true }).catch(() => {})
+    }
+
+    const result = {
+      ok: true,
+      error: undefined,
+      profileId: profile.id,
+      profileName: profile.name,
+      gameId: options.gameId,
+      gameTitle: options.gameTitle,
+      destination,
+      backupPath,
+      gamesBackedUp: gamesBackedUp.size,
+      backedUpGames: [...backedUpGames.entries()].map(([id, title]) => ({ gameId: id, gameTitle: title })),
+      locationsBackedUp,
+      skippedFiles,
+      bytesCopied,
+      createdAt: new Date().toISOString(),
+    }
+
+    const values = await readSaveBackupSettingsMap()
+    values.set('Destination', destination)
+    values.set('ProfileId', profile.id)
+    values.set('LastBackupResult', JSON.stringify(result))
+    await fs.mkdir(saveBackupDir, { recursive: true })
+    const text = `${[...values.entries()].map(([key, value]) => `${key}=${value}`).join('\r\n')}\r\n`
+    await fs.writeFile(saveBackupSettingsPath, text, 'utf-8')
+
+    return result
+  } catch (error) {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => {})
+    return {
+      ok: false,
+      error: describeSaveBackupError(error, destination),
+      profileId: profile.id,
+      profileName: profile.name,
+      gameId: options.gameId,
+      gameTitle: options.gameTitle,
+      destination,
+      gamesScanned: scan.gamesScanned,
     }
   }
-
-  const manifestText = [
-    'Sail Save Backup',
-    `Profile: ${profile.name}`,
-    ...(options.gameId ? [`Trigger: game exit`] : []),
-    `Created: ${new Date().toISOString()}`,
-    `Games scanned: ${scan.gamesScanned}`,
-    `Locations backed up: ${locationsBackedUp}`,
-    '',
-    ...manifest.map((entry) => [
-      `Game: ${entry.game}`,
-      `Source: ${entry.source}`,
-      `Original: ${entry.originalPath}`,
-      entry.backedUpPath ? `Backup: ${entry.backedUpPath}` : null,
-      entry.error ? `Error: ${entry.error}` : null,
-      '',
-    ].filter(Boolean).join('\n')),
-  ].join('\n')
-  await fs.writeFile(path.join(staging, 'manifest.txt'), manifestText, 'utf-8')
-
-  const backupPath = path.join(destination, backupName)
-  await fs.rm(backupPath, { recursive: true, force: true })
-  try {
-    await fs.rename(staging, backupPath)
-  } catch {
-    await fs.cp(staging, backupPath, { recursive: true })
-    await fs.rm(staging, { recursive: true, force: true })
-  }
-
-  const result = {
-    ok: locationsBackedUp > 0,
-    error: locationsBackedUp > 0 ? undefined : 'No save locations could be copied.',
-    profileId: profile.id,
-    profileName: profile.name,
-    gameId: options.gameId,
-    gameTitle: options.gameTitle,
-    destination,
-    backupPath,
-    gamesBackedUp: gamesBackedUp.size,
-    backedUpGames: [...backedUpGames.entries()].map(([id, title]) => ({ gameId: id, gameTitle: title })),
-    locationsBackedUp,
-    bytesCopied,
-    createdAt: new Date().toISOString(),
-  }
-
-  const values = await readSaveBackupSettingsMap()
-  values.set('Destination', destination)
-  values.set('ProfileId', profile.id)
-  values.set('LastBackupResult', JSON.stringify(result))
-  await fs.mkdir(saveBackupDir, { recursive: true })
-  const text = `${[...values.entries()].map(([key, value]) => `${key}=${value}`).join('\r\n')}\r\n`
-  await fs.writeFile(saveBackupSettingsPath, text, 'utf-8')
-
-  return result
 }
 
 function gameBackupStatusKey(profileId, gameId) {
@@ -664,9 +877,10 @@ async function clearGameBackupStatus(profileId, gameId) {
 
 async function runGameExitSaveBackup(profileId, gameId, gameTitle) {
   let targetProfileId = profileId
+  let destination = ''
   try {
     const values = await readSaveBackupSettingsMap()
-    const destination = String(values.get('Destination') || '').trim()
+    destination = String(values.get('Destination') || '').trim()
     if (!destination || isCDrivePath(destination)) {
       await clearGameBackupStatus(profileId, gameId)
       return
@@ -703,7 +917,9 @@ async function runGameExitSaveBackup(profileId, gameId, gameTitle) {
         gamesBackedUp: result.gamesBackedUp,
         message: `${result.locationsBackedUp ?? 0} save location${
           result.locationsBackedUp === 1 ? '' : 's'
-        } backed up`,
+        } backed up${
+          result.skippedFiles ? ` (${result.skippedFiles} file${result.skippedFiles === 1 ? '' : 's'} skipped)` : ''
+        }`,
       })
     } else if (/No save locations/i.test(result.error || '')) {
       await setGameBackupStatus({
@@ -732,7 +948,7 @@ async function runGameExitSaveBackup(profileId, gameId, gameTitle) {
         gameTitle,
         status: 'error',
         at: new Date().toISOString(),
-        message: error instanceof Error ? error.message : String(error),
+        message: describeSaveBackupError(error, destination),
       })
     } catch {
       /* Automatic backups never interrupt the launcher. */
@@ -1869,7 +2085,10 @@ ipcMain.handle('savebackup:run', async (_event, input) => {
     }
     return { ...result, settings: await getSaveBackupSettings() }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    return {
+      ok: false,
+      error: describeSaveBackupError(error, String(input?.destination ?? '').trim()),
+    }
   }
 })
 

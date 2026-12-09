@@ -142,6 +142,7 @@ export interface SaveBackupRunResult {
   gamesBackedUp?: number
   backedUpGames?: { gameId: string; gameTitle: string }[]
   locationsBackedUp?: number
+  skippedFiles?: number
   bytesCopied?: number
   createdAt?: string
 }
