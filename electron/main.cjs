@@ -6,6 +6,12 @@ const { pathToFileURL } = require('url')
 const { spawn } = require('child_process')
 const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
+const {
+  EARLY_EXIT_WINDOW_MS,
+  describeGameExit,
+  unsignedExitCode,
+} = require('./game-launch.cjs')
+const { listProcessesUnder } = require('./process-tracker.cjs')
 
 const isDev = !app.isPackaged
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
@@ -41,6 +47,7 @@ let launcherReady = false
 let startupFinished = false
 let startupComplete = false
 let closingToast = null
+let launchErrorDialogOpen = false
 
 const STARTUP_MIN_MS = 750
 const STARTUP_MAX_MS = 15000
@@ -2663,13 +2670,15 @@ ipcMain.handle('achievements:status', async () => {
 // ------------------------------------------------------------------ games
 
 function runningGamesSnapshot() {
-  return [...runningGames.values()].map((entry) => ({
-    profileId: entry.profileId,
-    gameId: entry.gameId,
-    title: entry.title,
-    executablePath: entry.executablePath,
-    startedAt: new Date(entry.startedAt).toISOString(),
-  }))
+  return [...runningGames.values()]
+    .filter((entry) => entry.visible !== false)
+    .map((entry) => ({
+      profileId: entry.profileId,
+      gameId: entry.gameId,
+      title: entry.title,
+      executablePath: entry.executablePath,
+      startedAt: new Date(entry.startedAt).toISOString(),
+    }))
 }
 
 function broadcastRunningGames() {
@@ -2681,11 +2690,266 @@ function broadcastRunningGames() {
   }
 }
 
-async function finishGameSession(key, entry) {
+const recentLaunchFailures = []
+
+const HANDOFF_HELPER_NAMES = new Set([
+  'crashreportclient.exe',
+  'crashpad_handler.exe',
+  'werfault.exe',
+  'unitycrashhandler32.exe',
+  'unitycrashhandler64.exe',
+  'unins000.exe',
+  'uninstall.exe',
+  'setup.exe',
+  'dxsetup.exe',
+  'dxwebsetup.exe',
+  'vcredist_x64.exe',
+  'vcredist_x86.exe',
+  'ue4prereqsetup_x64.exe',
+  'ue4prereqsetup_x86.exe',
+  'prereqsetup_x64.exe',
+])
+
+function formatLaunchDuration(ms) {
+  const seconds = Math.max(0, ms) / 1000
+  return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`
+}
+
+async function reportGameLaunchFailure(entry, message, detail) {
+  if (isQuitting) return
+
+  recentLaunchFailures.push({
+    at: new Date().toISOString(),
+    profileId: entry?.profileId ?? null,
+    gameId: entry?.gameId ?? null,
+    title: String(entry?.title || 'Unknown game'),
+    executablePath: String(entry?.executablePath || ''),
+    message: String(message || ''),
+    detail: String(detail || ''),
+  })
+  if (recentLaunchFailures.length > 20) recentLaunchFailures.shift()
+
+  // The "LAUNCHED" popup is misleading once the process has failed.
+  if (launchToast && !launchToast.isDestroyed()) launchToast.close()
+  if (launchToastTimer) {
+    clearTimeout(launchToastTimer)
+    launchToastTimer = null
+  }
+
+  if (launchErrorDialogOpen) return
+  launchErrorDialogOpen = true
+
+  const folder = entry?.executablePath ? path.dirname(entry.executablePath) : ''
+  let folderExists = false
+  if (folder) {
+    try {
+      folderExists = (await fs.stat(folder)).isDirectory()
+    } catch {
+      folderExists = false
+    }
+  }
+
+  const buttons = folderExists ? ['Open game folder', 'Close'] : ['Close']
+  try {
+    const result = await dialog.showMessageBox(
+      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined,
+      {
+        type: 'error',
+        buttons,
+        defaultId: buttons.length - 1,
+        cancelId: buttons.length - 1,
+        noLink: true,
+        title: 'Metro — game failed to start',
+        message: String(message || 'The game could not be started.'),
+        detail: `${detail || ''}\n\nExecutable:\n${entry?.executablePath || 'Unknown'}`.trim(),
+      },
+    )
+    if (folderExists && result.response === 0) {
+      await shell.openPath(folder)
+    }
+  } catch {
+    /* the dialog can be dismissed while Metro is shutting down */
+  } finally {
+    launchErrorDialogOpen = false
+  }
+}
+
+function markEntryVisible(entry) {
+  if (entry.visible === true) return
+  entry.visible = true
+  if (entry.visibleTimer) {
+    clearTimeout(entry.visibleTimer)
+    entry.visibleTimer = null
+  }
+  broadcastRunningGames()
+}
+
+function clearHandoffTimer(entry) {
+  if (entry.handoffTimer) {
+    clearInterval(entry.handoffTimer)
+    entry.handoffTimer = null
+  }
+}
+
+// Looks for a game process a launcher stub may have left behind. Returns null
+// when the process list cannot be read, so callers do not mistake a failed
+// query for "the game is not running".
+async function scanForHandoff(entry) {
+  if (!entry.executablePath) return null
+  const processes = await listProcessesUnder(path.dirname(entry.executablePath), {
+    since: entry.startedAt - 1000,
+  })
+  if (!processes) return null
+
+  const childPid = entry.child?.pid
+  return processes.filter((item) => {
+    if (item.pid === process.pid || item.pid === childPid) return false
+    const name = path.basename(item.path || item.name).toLowerCase()
+    if (HANDOFF_HELPER_NAMES.has(name)) return false
+    if (/crashreporter|crashpad|werfault|unitycrashhandler/i.test(name)) return false
+    return true
+  })
+}
+
+function trackHandoff(key, entry, processes) {
+  entry.handoffPids = processes.map((item) => item.pid)
+  markEntryVisible(entry)
+
+  clearHandoffTimer(entry)
+  entry.handoffTimer = setInterval(async () => {
+    if (entry.finished) {
+      clearHandoffTimer(entry)
+      return
+    }
+    if (entry.handoffScanning) return
+
+    entry.handoffScanning = true
+    try {
+      const current = await scanForHandoff(entry)
+      if (entry.finished || !current) return
+      if (current.length === 0) {
+        clearHandoffTimer(entry)
+        void finishGameSession(key, entry)
+        return
+      }
+      entry.handoffPids = current.map((item) => item.pid)
+    } finally {
+      entry.handoffScanning = false
+    }
+  }, 5000)
+}
+
+// A store launcher can start the real game a few seconds after its stub exits.
+// Keep the session open while waiting so the play button does not flicker back.
+async function waitForGameHandoff(key, entry, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  let lastScanSucceeded = true
+
+  while (!entry.finished && !entry.stopRequested && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    if (entry.finished || entry.stopRequested) return
+
+    const processes = await scanForHandoff(entry)
+    if (processes === null) {
+      lastScanSucceeded = false
+      continue
+    }
+    lastScanSucceeded = true
+    if (processes.length > 0) {
+      trackHandoff(key, entry, processes)
+      return
+    }
+  }
+
+  if (entry.finished || entry.stopRequested) return
+  if (!lastScanSucceeded) {
+    void finishGameSession(key, entry)
+    return
+  }
+
+  void reportGameLaunchFailure(
+    entry,
+    `${entry.title} closed without starting the game.`,
+    `Metro started the game, but it exited cleanly and no game process appeared in its folder within ${Math.round(timeoutMs / 1000)} seconds.\n\nThe game may use a third-party launcher that needs to be signed in or updated first. Open the game folder and start the launcher directly, finish any login or update it asks for, then launch the game from Metro again.`,
+  )
+  void finishGameSession(key, entry, { failed: true })
+}
+
+async function handleChildExit(key, entry, info) {
+  if (entry.finished || entry.exitHandled) return
+  entry.exitHandled = true
+  const elapsedMs = Date.now() - entry.startedAt
+
+  if (entry.stopRequested) {
+    void finishGameSession(key, entry)
+    return
+  }
+
+  // Third-party launchers often start the real game and exit immediately.
+  const processes = await scanForHandoff(entry)
+  if (entry.finished) return
+  if (processes && processes.length > 0) {
+    trackHandoff(key, entry, processes)
+    return
+  }
+
+  if (info.error) {
+    const spawnCode = String(info.error.code || '')
+    const reasons = {
+      ENOENT: 'The game executable could not be found.',
+      EACCES: 'Windows denied access to the game executable.',
+      EPERM: 'Windows denied access to the game executable.',
+      UNKNOWN: 'Windows could not start the game executable.',
+    }
+    void reportGameLaunchFailure(
+      entry,
+      `${entry.title} could not be started.`,
+      `${reasons[spawnCode] || info.error.message || 'Windows could not start the game executable.'}\n\nThis is often caused by security software blocking the file or a required dependency being missing. Try running Metro as administrator or allow the game in your antivirus.`,
+    )
+    void finishGameSession(key, entry, { failed: true })
+    return
+  }
+
+  const exitCode = unsignedExitCode(info.code)
+  if (exitCode === 0) {
+    if (elapsedMs < EARLY_EXIT_WINDOW_MS) {
+      // Give a store client or launcher time to start the real game.
+      markEntryVisible(entry)
+      void waitForGameHandoff(key, entry, 20000)
+      return
+    }
+    void finishGameSession(key, entry)
+    return
+  }
+
+  if (elapsedMs < EARLY_EXIT_WINDOW_MS) {
+    const described = describeGameExit(info.code, info.signal)
+    void reportGameLaunchFailure(
+      entry,
+      `${entry.title} stopped before its window appeared.`,
+      `The game exited after ${formatLaunchDuration(elapsedMs)}${described.codeHex ? ` with code ${described.codeHex}` : ''}.\n\n${described.reason}\n\n${described.hint}`,
+    )
+    void finishGameSession(key, entry, { failed: true })
+    return
+  }
+
+  void finishGameSession(key, entry)
+}
+
+async function finishGameSession(key, entry, options = {}) {
   if (entry.finished) return
   entry.finished = true
+  if (entry.visibleTimer) {
+    clearTimeout(entry.visibleTimer)
+    entry.visibleTimer = null
+  }
+  clearHandoffTimer(entry)
   runningGames.delete(key)
   broadcastRunningGames()
+
+  // A launch that never produced a running game should not add play time or
+  // trigger an exit save scan.
+  if (options.failed) return
 
   const seconds = Math.round((Date.now() - entry.startedAt) / 1000)
   if (seconds >= 1) {
@@ -2705,19 +2969,63 @@ async function finishGameSession(key, entry) {
 }
 
 ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) => {
+  let state = null
+  try {
+    state = await getProfileState()
+  } catch {
+    /* fall back to the supplied profile id */
+  }
+  const targetProfileId = profileId || state?.activeId
+
+  let gameTitle = 'This game'
+  let libraryGame = null
+  if (targetProfileId) {
+    try {
+      const games = await readLibraryFile(targetProfileId)
+      libraryGame = games.find((game) => game.id === gameId) ?? null
+      if (libraryGame?.title) gameTitle = libraryGame.title
+    } catch {
+      /* the dialog falls back to the executable name */
+    }
+  }
+  if (gameTitle === 'This game' && executablePath && typeof executablePath === 'string') {
+    gameTitle = path.basename(executablePath, path.extname(executablePath)) || gameTitle
+  }
+
+  const fail = async (error, detail) => {
+    void reportGameLaunchFailure(
+      { title: gameTitle, executablePath },
+      `${gameTitle} could not be started.`,
+      detail,
+    )
+    return { ok: false, error }
+  }
+
   if (!executablePath || typeof executablePath !== 'string') {
     return { ok: false, error: 'No executable path was provided.' }
   }
 
+  let fileStat
   try {
-    await fs.access(executablePath)
+    fileStat = await fs.stat(executablePath)
   } catch {
-    return { ok: false, error: 'The game file no longer exists at this path.' }
+    return fail(
+      'The game file no longer exists at this path.',
+      'Metro could not find the executable at the saved path. The game may have been moved, deleted, or renamed. Use "Open game folder" to check, then edit the game and pick the executable again.',
+    )
+  }
+  if (!fileStat.isFile()) {
+    return fail(
+      'That path is a folder, not a game executable.',
+      "Metro needs the game's .exe file, not the folder that contains it. Edit the game and select the executable inside the folder.",
+    )
+  }
+
+  if (!targetProfileId) {
+    return { ok: false, error: 'No profile is active.' }
   }
 
   try {
-    const state = await getProfileState()
-    const targetProfileId = profileId || state.activeId
     const key = `${targetProfileId}:${gameId}`
     if (runningGames.has(key)) {
       return { ok: false, error: 'This game is already running.' }
@@ -2732,26 +3040,34 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
     const entry = {
       profileId: targetProfileId,
       gameId,
-      title: path.basename(executablePath, path.extname(executablePath)),
+      title: gameTitle,
       executablePath,
       startedAt,
       child,
       finished: false,
+      exitHandled: false,
       stopRequested: false,
+      visible: false,
+      visibleTimer: null,
+      handoffPids: [],
+      handoffTimer: null,
+      handoffScanning: false,
     }
     runningGames.set(key, entry)
-    child.once('error', () => {
-      void finishGameSession(key, entry)
+    child.once('error', (error) => {
+      void handleChildExit(key, entry, { error })
     })
-    child.once('exit', () => {
-      void finishGameSession(key, entry)
+    child.once('exit', (code, signal) => {
+      void handleChildExit(key, entry, { code, signal })
     })
     child.unref()
 
-    const launchedGames = await readLibraryFile(targetProfileId)
-    const launchedGame = launchedGames.find((game) => game.id === gameId)
-    if (launchedGame?.title) entry.title = launchedGame.title
-    broadcastRunningGames()
+    // Do not flash PLAY -> STOP until the process has survived the first
+    // moments. A failed launch goes straight to an error dialog instead.
+    entry.visibleTimer = setTimeout(() => {
+      entry.visibleTimer = null
+      if (!entry.finished) markEntryVisible(entry)
+    }, 1500)
 
     try {
       await updateGameStats(targetProfileId, gameId, (game) => ({
@@ -2764,14 +3080,14 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
       /* launching still succeeds if stats can't be written */
     }
 
-    showLaunchToast(
-      launchedGame?.title || path.basename(executablePath, path.extname(executablePath)),
-      launchedGame?.coverUrl,
-    )
+    showLaunchToast(gameTitle, libraryGame?.coverUrl)
 
     return { ok: true }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    return fail(
+      'The game could not be started.',
+      `${error instanceof Error ? error.message : String(error)}\n\nWindows could not create the game process. Check that the file is still accessible and not blocked by security software.`,
+    )
   }
 })
 
@@ -2784,16 +3100,27 @@ ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
     if (!entry) return { ok: false, error: 'This game is not running.' }
 
     entry.stopRequested = true
-    if (process.platform === 'win32' && entry.child.pid) {
-      await new Promise((resolve) => {
-        const killer = spawn('taskkill', ['/PID', String(entry.child.pid), '/T', '/F'], {
-          windowsHide: true,
-          stdio: 'ignore',
-        })
-        killer.once('error', () => resolve())
-        killer.once('exit', () => resolve())
-      })
-    } else {
+    const pids = new Set()
+    for (const pid of entry.handoffPids ?? []) {
+      if (Number.isInteger(pid) && pid > 0) pids.add(pid)
+    }
+    if (entry.child?.pid) pids.add(entry.child.pid)
+
+    if (process.platform === 'win32' && pids.size > 0) {
+      await Promise.all(
+        [...pids].map(
+          (pid) =>
+            new Promise((resolve) => {
+              const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+                windowsHide: true,
+                stdio: 'ignore',
+              })
+              killer.once('error', () => resolve())
+              killer.once('exit', () => resolve())
+            }),
+        ),
+      )
+    } else if (entry.child?.pid) {
       try {
         entry.child.kill('SIGKILL')
       } catch {
@@ -2814,6 +3141,7 @@ ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
 })
 
 ipcMain.handle('game:running', () => runningGamesSnapshot())
+ipcMain.handle('game:launch-failures', () => [...recentLaunchFailures])
 
 ipcMain.handle('game:backup-status', async () => {
   await loadGameBackupStatuses()

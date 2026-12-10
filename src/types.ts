@@ -169,6 +169,16 @@ export interface RunningGame {
   startedAt: string
 }
 
+export interface LaunchFailure {
+  at: string
+  profileId: string | null
+  gameId: string | null
+  title: string
+  executablePath: string
+  message: string
+  detail: string
+}
+
 export type GameBackupStatusState = 'running' | 'ok' | 'error' | 'skipped'
 
 export type UpdateState =
@@ -224,6 +234,7 @@ export interface LauncherAPI {
   launchGame: (profileId: string, gameId: string, executablePath: string) => Promise<LaunchResult>
   stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
   getRunningGames: () => Promise<RunningGame[]>
+  getLaunchFailures: () => Promise<LaunchFailure[]>
   onGameRunningChanged: (callback: (games: RunningGame[]) => void) => () => void
   getGameBackupStatuses: () => Promise<GameBackupStatus[]>
   onGameBackupStatusChanged: (callback: (statuses: GameBackupStatus[]) => void) => () => void

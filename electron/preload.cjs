@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('launcher', {
     ipcRenderer.invoke('game:launch', profileId, gameId, executablePath),
   stopGame: (profileId, gameId) => ipcRenderer.invoke('game:stop', profileId, gameId),
   getRunningGames: () => ipcRenderer.invoke('game:running'),
+  getLaunchFailures: () => ipcRenderer.invoke('game:launch-failures'),
   onGameRunningChanged: (callback) => {
     const listener = (_event, games) => callback(games)
     ipcRenderer.on('game:running-changed', listener)

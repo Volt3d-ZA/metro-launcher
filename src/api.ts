@@ -1,4 +1,4 @@
-import type { CoverArtResult, Game, GameBackupStatus, GameInfoResult, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
+import type { CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
 
 const STORAGE_KEY = 'metro-launcher-library'
 const PROFILES_KEY = 'metro-launcher-profiles'
@@ -365,6 +365,7 @@ const browserApi: LauncherAPI = {
     error: 'Stopping games is only available in the desktop app.',
   }),
   getRunningGames: async () => [] as RunningGame[],
+  getLaunchFailures: async () => [] as LaunchFailure[],
   onGameRunningChanged: () => () => undefined,
   getGameBackupStatuses: async () => [] as GameBackupStatus[],
   onGameBackupStatusChanged: () => () => undefined,
@@ -375,10 +376,10 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'Desktop shortcuts are only available in the desktop app.',
   }),
-  getVersion: async () => '0.2.2 (browser preview)',
+  getVersion: async () => '0.2.3 (browser preview)',
   getUpdateStatus: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.2 (browser preview)',
+    currentVersion: '0.2.3 (browser preview)',
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',
@@ -386,7 +387,7 @@ const browserApi: LauncherAPI = {
   }),
   checkForUpdates: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.2 (browser preview)',
+    currentVersion: '0.2.3 (browser preview)',
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',
