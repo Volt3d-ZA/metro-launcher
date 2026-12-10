@@ -3,8 +3,10 @@
 // Achievement Watcher-style local achievement watcher.
 //
 // No Steam Web API key is used. Names/descriptions/icons come from the public
-// Steam Community achievements page. Unlock state comes from Steam's local
-// UserGameStats_*.bin change signal or from local Steam emulator save files.
+// Steam Community achievements page, with Steam's local schema file as a
+// fallback. Unlock state is read directly from Steam's local
+// UserGameStats_<account>_<app>.bin files, so it works with private profiles,
+// and from local Steam emulator save files.
 
 const https = require('https')
 const fs = require('fs/promises')
@@ -15,7 +17,7 @@ const { promisify } = require('util')
 
 const execFileAsync = promisify(execFile)
 
-const USER_AGENT = 'Metro Launcher/0.2.0 (local achievement watcher)'
+const USER_AGENT = 'Metro Launcher/0.2.1 (local achievement watcher)'
 const STEAM_ID64_BASE = 76561197960265728n
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20000
@@ -228,6 +230,202 @@ function toUnlockTime(value) {
   return new Date(seconds * 1000).toISOString()
 }
 
+// Steam stores achievements in binary KeyValues files under appcache/stats:
+//   UserGameStatsSchema_<appid>.bin       the achievement list (stat blocks with one bit per achievement)
+//   UserGameStats_<accountid>_<appid>.bin this account's progress (a bitfield plus unlock times)
+// Reading them works offline and does not need a Steam Web API key.
+const KV_MAP = 0
+const KV_STRING = 1
+const KV_INT32 = 2
+const KV_FLOAT32 = 3
+const KV_POINTER = 4
+const KV_WSTRING = 5
+const KV_COLOR = 6
+const KV_UINT64 = 7
+const KV_END = 8
+const KV_INT64 = 10
+const KV_END_ALT = 11
+
+function parseBinaryKv(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 2) throw new Error('Invalid stats file')
+
+  let offset = 0
+
+  function readCString() {
+    const end = buffer.indexOf(0, offset)
+    if (end < 0) throw new Error('Truncated stats string')
+    const value = buffer.toString('utf-8', offset, end)
+    offset = end + 1
+    return value
+  }
+
+  function readMap(depth) {
+    if (depth > 32) throw new Error('Stats file is nested too deeply')
+    const result = {}
+
+    while (offset < buffer.length) {
+      const type = buffer[offset]
+      offset += 1
+      if (type === KV_END || type === KV_END_ALT) return result
+
+      const key = readCString()
+      switch (type) {
+        case KV_MAP:
+          result[key] = readMap(depth + 1)
+          break
+        case KV_STRING:
+          result[key] = readCString()
+          break
+        case KV_INT32:
+        case KV_POINTER:
+        case KV_COLOR:
+          result[key] = buffer.readInt32LE(offset)
+          offset += 4
+          break
+        case KV_FLOAT32:
+          result[key] = buffer.readFloatLE(offset)
+          offset += 4
+          break
+        case KV_WSTRING: {
+          let end = buffer.indexOf('\0\0', offset, 'utf16le')
+          if (end < 0) end = buffer.length
+          result[key] = buffer.toString('utf-16le', offset, end)
+          offset = end + 2
+          break
+        }
+        case KV_UINT64:
+          result[key] = buffer.readBigUInt64LE(offset).toString()
+          offset += 8
+          break
+        case KV_INT64:
+          result[key] = buffer.readBigInt64LE(offset).toString()
+          offset += 8
+          break
+        default:
+          throw new Error(`Unsupported stats value type ${type}`)
+      }
+    }
+    return result
+  }
+
+  let root
+  if (buffer[0] === KV_MAP) {
+    offset = 1
+    readCString()
+    root = readMap(0)
+  } else {
+    root = readMap(0)
+  }
+  return root
+}
+
+function displayText(value) {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object') return value.english ?? Object.values(value)[0] ?? ''
+  return ''
+}
+
+function localSchemaAchievements(root, appId) {
+  const app = root?.[String(appId)] ?? Object.values(root ?? {})[0] ?? {}
+  const stats = app?.stats
+  if (!stats || typeof stats !== 'object') return []
+
+  const achievements = []
+  for (const [statId, stat] of Object.entries(stats)) {
+    const bits = stat?.bits
+    if (!bits || typeof bits !== 'object') continue
+    for (const [bitKey, bit] of Object.entries(bits)) {
+      if (!bit || typeof bit !== 'object' || typeof bit.name !== 'string' || !bit.name) continue
+      const display = bit.display && typeof bit.display === 'object' ? bit.display : {}
+      achievements.push({
+        apiName: bit.name,
+        name: displayText(display.name) || bit.name,
+        description: displayText(display.desc) || '',
+        hidden: display.hidden === 1 || display.hidden === '1' || display.hidden === true,
+        statId,
+        bit: Number(bit.bit ?? bitKey),
+      })
+    }
+  }
+  return achievements.filter((achievement) => Number.isInteger(achievement.bit))
+}
+
+function localUnlockStates(root, achievements) {
+  const stats = root?.cache && typeof root.cache === 'object' ? root.cache : root
+  const states = new Map()
+
+  for (const achievement of achievements) {
+    const stat = stats?.[String(achievement.statId)]
+    if (!stat || typeof stat !== 'object') continue
+    const data = Number(stat.data) >>> 0
+    if (((data >>> achievement.bit) & 1) !== 1) continue
+
+    const times =
+      stat.AchievementTimes ??
+      stat.achievementTimes ??
+      stat.achievementtimes ??
+      stat.AchievementsTimes ??
+      stat.achievement_times
+    states.set(achievement.apiName, {
+      achieved: true,
+      unlockTime: toUnlockTime(Array.isArray(times) ? times[achievement.bit] : times?.[String(achievement.bit)]),
+    })
+  }
+  return states
+}
+
+async function readLocalSteamData(steamPath, appId, accountIds) {
+  const statsDir = path.join(steamPath, 'appcache', 'stats')
+  const schemaFile = path.join(statsDir, `UserGameStatsSchema_${appId}.bin`)
+
+  let schemaStat
+  try {
+    schemaStat = await fs.stat(schemaFile)
+  } catch {
+    return null
+  }
+
+  let achievements
+  try {
+    achievements = localSchemaAchievements(parseBinaryKv(await fs.readFile(schemaFile)), appId)
+  } catch {
+    return null
+  }
+  if (achievements.length === 0) return null
+
+  const unlocked = new Map()
+  let signatureValue = `${Math.round(schemaStat.mtimeMs)}:${achievements.length}`
+
+  for (const accountId of accountIds) {
+    const file = path.join(statsDir, `UserGameStats_${accountId}_${appId}.bin`)
+    try {
+      const stat = await fs.stat(file)
+      signatureValue += `;${accountId}:${Math.round(stat.mtimeMs)}`
+      const states = localUnlockStates(parseBinaryKv(await fs.readFile(file)), achievements)
+      for (const [apiName, state] of states) {
+        const previous = unlocked.get(apiName)
+        unlocked.set(apiName, {
+          achieved: Boolean(previous?.achieved || state.achieved),
+          unlockTime: [previous?.unlockTime, state.unlockTime].filter(Boolean).sort()[0],
+        })
+      }
+    } catch {
+      signatureValue += `;${accountId}:missing`
+    }
+  }
+
+  return { achievements, unlocked, signature: `local:${signatureValue}` }
+}
+
+async function readLocalSteamSchema(steamPath, appId) {
+  const file = path.join(steamPath, 'appcache', 'stats', `UserGameStatsSchema_${appId}.bin`)
+  try {
+    return localSchemaAchievements(parseBinaryKv(await fs.readFile(file)), appId)
+  } catch {
+    return null
+  }
+}
+
 async function fetchUserState(steamId64, appId) {
   const html = await request(
     `https://steamcommunity.com/profiles/${steamId64}/stats/${appId}/achievements/?l=english`,
@@ -282,10 +480,16 @@ async function regList(root, key) {
       windowsHide: true,
       timeout: 4000,
     })
-    return stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => /^\d+$/.test(line))
+    const values = []
+    for (const line of stdout.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      // Subkeys are listed as full registry paths that end with the account id.
+      const match = trimmed.match(/\\(\d+)$/)
+      if (match) values.push(match[1])
+      else if (/^\d+$/.test(trimmed)) values.push(trimmed)
+    }
+    return values
   } catch {
     return []
   }
@@ -339,7 +543,9 @@ async function findSteamUsers(steamPath) {
     }
   }
 
-  return ids.map((id3) => ({ id3, id64: steamId64FromId3(id3) }))
+  return [...new Set(ids)]
+    .filter((id) => id !== '0' && /^\d+$/.test(id))
+    .map((id3) => ({ id3, id64: steamId64FromId3(id3) }))
 }
 
 async function findSteamStatsSources() {
@@ -356,12 +562,25 @@ async function findSteamStatsSources() {
     return result
   }
 
+  const schemaTimes = new Map()
   for (const entry of entries) {
-    const match = entry.name.match(/^UserGameStats_(\d+)_(\d+)\.bin$/)
+    const match = entry.name.match(/^UserGameStatsSchema_(\d+)\.bin$/i)
+    if (!entry.isFile() || !match) continue
+    try {
+      schemaTimes.set(match[1], (await fs.stat(path.join(statsDir, entry.name))).mtimeMs)
+    } catch {
+      /* schema timestamp is optional */
+    }
+  }
+
+  for (const entry of entries) {
+    const match = entry.name.match(/^UserGameStats_(\d+)_(\d+)\.bin$/i)
     if (!entry.isFile() || !match) continue
 
-    const steamId64 = match[1]
+    // The file name holds the 32-bit account id, which is what Steam writes.
+    const accountId = match[1]
     const appId = Number(match[2])
+    const steamId64 = steamId64FromId3(accountId)
     let mtimeMs = 0
     try {
       mtimeMs = (await fs.stat(path.join(statsDir, entry.name))).mtimeMs
@@ -369,16 +588,32 @@ async function findSteamStatsSources() {
       continue
     }
 
-    if (!users.some((user) => user.id64 === steamId64) && users.length > 0) continue
+    if (
+      users.length > 0 &&
+      !users.some((user) => user.id3 === accountId || user.id64 === steamId64)
+    ) {
+      continue
+    }
 
-    const current = result.get(appId) ?? { kind: 'steam', appId, steamIds: [], signatureValue: 0 }
+    const current =
+      result.get(appId) ?? {
+        kind: 'steam',
+        appId,
+        steamPath,
+        accountIds: [],
+        steamIds: [],
+        signatureValue: 0,
+        schemaValue: 0,
+      }
+    if (!current.accountIds.includes(accountId)) current.accountIds.push(accountId)
     if (!current.steamIds.includes(steamId64)) current.steamIds.push(steamId64)
     current.signatureValue = Math.max(current.signatureValue, mtimeMs)
+    current.schemaValue = Math.max(current.schemaValue, schemaTimes.get(match[2]) ?? 0)
     result.set(appId, current)
   }
 
   for (const source of result.values()) {
-    source.signature = `steam:${source.steamIds.join(',')}:${Math.round(source.signatureValue)}`
+    source.signature = `steam:${source.accountIds.join(',')}:${Math.round(source.signatureValue)}:${Math.round(source.schemaValue)}`
     source.label = 'Steam'
   }
   return result
@@ -662,11 +897,33 @@ async function getAchievementData(appId, cacheDir, customDirs = []) {
     return { status: 'error', error: 'This game is not linked to a Steam AppID.' }
   }
 
-  const schema = await getSchema(appIdNumber, cacheDir)
   const { steamSources, emulatorSources } = await scanSources(customDirs)
 
   const emulator = emulatorSources.get(appIdNumber)
   const steam = steamSources.get(appIdNumber)
+  const local = steam
+    ? await readLocalSteamData(steam.steamPath, appIdNumber, steam.accountIds ?? []).catch(() => null)
+    : null
+
+  let schema
+  try {
+    schema = await getSchema(appIdNumber, cacheDir)
+  } catch (error) {
+    const fallback =
+      local?.achievements ??
+      (steam ? await readLocalSteamSchema(steam.steamPath, appIdNumber) : null)
+    if (!fallback || fallback.length === 0) throw error
+    schema = {
+      appId: appIdNumber,
+      achievements: fallback.map(({ apiName, name, description, hidden }) => ({
+        apiName,
+        name,
+        description,
+        hidden,
+      })),
+    }
+  }
+
   let source
   let achievements
 
@@ -674,26 +931,35 @@ async function getAchievementData(appId, cacheDir, customDirs = []) {
     source = { kind: 'emulator', label: emulator.label ?? 'Steam emulator', signature: emulator.signature }
     achievements = buildAchievements(schema, null, emulator.records)
   } else if (steam) {
+    const states = new Map()
+    let signature = steam.signature
+
+    if (local) {
+      // Local Steam stats are authoritative and work with private profiles.
+      for (const [apiName, state] of local.unlocked) states.set(apiName, state)
+      signature += `:${local.signature}`
+    } else {
+      for (const steamId64 of steam.steamIds) {
+        try {
+          const userState = await fetchUserState(steamId64, appIdNumber)
+          for (const [apiName, state] of userState) {
+            const previous = states.get(apiName)
+            states.set(apiName, {
+              achieved: Boolean(previous?.achieved || state.achieved),
+              unlockTime: [previous?.unlockTime, state.unlockTime].filter(Boolean).sort()[0],
+            })
+          }
+        } catch {
+          // A private or unavailable profile simply shows as locked.
+        }
+      }
+    }
+
     source = {
       kind: 'steam',
       label: 'Steam',
       steamIds: steam.steamIds,
-      signature: steam.signature,
-    }
-    const states = new Map()
-    for (const steamId64 of steam.steamIds) {
-      try {
-        const userState = await fetchUserState(steamId64, appIdNumber)
-        for (const [apiName, state] of userState) {
-          const previous = states.get(apiName)
-          states.set(apiName, {
-            achieved: Boolean(previous?.achieved || state.achieved),
-            unlockTime: [previous?.unlockTime, state.unlockTime].filter(Boolean).sort()[0],
-          })
-        }
-      } catch {
-        // A private or unavailable profile simply shows as locked.
-      }
+      signature,
     }
     achievements = buildAchievements(schema, states)
   } else {
@@ -728,4 +994,8 @@ module.exports = {
   findSteamPath,
   findSteamUsers,
   emulatorRoots,
+  // Exposed for diagnostics and local tests.
+  parseBinaryKv,
+  localSchemaAchievements,
+  localUnlockStates,
 }
