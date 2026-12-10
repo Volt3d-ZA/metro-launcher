@@ -8,7 +8,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 
-public static class SailIconMaker
+public static class MetroIconMaker
 {
     public static void Make(string sourcePath, string outputPath)
     {
@@ -75,7 +75,7 @@ public static class SailIconMaker
 '@
 
 $root = Split-Path -Parent $PSScriptRoot
-[SailIconMaker]::Make(
+[MetroIconMaker]::Make(
     (Join-Path $root 'build\icon.png'),
     (Join-Path $root 'build\icon.ico')
 )

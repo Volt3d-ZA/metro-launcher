@@ -45,28 +45,30 @@ module.exports = async function afterPack(context) {
   const iconPath = path.join(__dirname, 'icon.ico')
   const executables = fs.readdirSync(context.appOutDir)
     .filter((name) => name.toLowerCase().endsWith('.exe'))
-  const exeName = executables.find((name) => name.toLowerCase() === 'sail.exe') || executables[0]
+  const exeName = executables.find((name) => name.toLowerCase() === 'metro.exe') || executables[0]
   const exePath = exeName ? path.join(context.appOutDir, exeName) : null
 
   if (!exePath || !fs.existsSync(exePath) || !fs.existsSync(iconPath)) {
-    console.warn('Sail icon: executable or icon file missing; skipping icon update')
+    console.warn('Metro icon: executable or icon file missing; skipping icon update')
     return
   }
 
   const rcedit = findRcedit()
   if (!rcedit) {
-    console.warn('Sail icon: rcedit not found; executable icon was not updated')
+    console.warn('Metro icon: rcedit not found; executable icon was not updated')
     return
   }
 
+  const productVersion = String(require('../package.json').version)
+  const fileVersion = `${productVersion}.0`
   const result = spawnSync(rcedit, [
     exePath,
     '--set-icon', iconPath,
-    '--set-version-string', 'FileDescription', 'Sail',
-    '--set-version-string', 'ProductName', 'Sail',
-    '--set-version-string', 'CompanyName', 'Sail',
-    '--set-version-string', 'FileVersion', '0.1.0.0',
-    '--set-version-string', 'ProductVersion', '0.1.0.0',
+    '--set-version-string', 'FileDescription', 'Metro',
+    '--set-version-string', 'ProductName', 'Metro',
+    '--set-version-string', 'CompanyName', 'Metro',
+    '--set-version-string', 'FileVersion', fileVersion,
+    '--set-version-string', 'ProductVersion', fileVersion,
   ], {
     windowsHide: true,
     encoding: 'utf8',
@@ -76,9 +78,9 @@ module.exports = async function afterPack(context) {
     const detail = result.error
       ? result.error.message
       : (result.stderr || result.stdout || '').trim()
-    console.warn(`Sail icon: rcedit failed: ${detail || 'unknown error'}`)
+    console.warn(`Metro icon: rcedit failed: ${detail || 'unknown error'}`)
     return
   }
 
-  console.log('Sail icon: executable icon updated')
+  console.log('Metro icon: executable icon updated')
 }

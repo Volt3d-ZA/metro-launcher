@@ -94,7 +94,7 @@
   </head>
   <body>
     <div class="toast">
-      <div class="icon-wrap" id="icon-wrap"><span class="glyph" id="glyph">SA</span></div>
+      <div class="icon-wrap" id="icon-wrap"><span class="glyph" id="glyph">M</span></div>
       <div class="copy">
         <div class="label">LAUNCHED</div>
         <div class="title" id="title">Your game</div>
@@ -119,7 +119,7 @@
         const title = String((data && data.title) || params.get('title') || 'Your game')
         titleElement.textContent = title
         document.title = `Launched — ${title}`
-        glyphElement.textContent = initials(title) || 'SA'
+        glyphElement.textContent = initials(title) || 'M'
 
         const coverUrl = data && data.coverUrl
         if (!coverUrl) return

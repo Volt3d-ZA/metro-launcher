@@ -8,6 +8,7 @@ const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-ar
 const { lookupSteamGame, getAchievementData, getScanStatus, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 
 const isDev = !app.isPackaged
+if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
 const profilesPath = path.join(userDataPath, 'profiles.json')
 const legacyLibraryPath = path.join(userDataPath, 'library.json')
@@ -109,6 +110,48 @@ async function readLibraryFile(profileId) {
 async function readWishlistFile(profileId) {
   const items = await readJsonFile(wishlistPathFor(profileId), [])
   return Array.isArray(items) ? items : []
+}
+
+// Sail was the previous name of this launcher. On the first Metro launch,
+// copy the user's profiles, libraries, wishlists and achievement cache from the
+// old userData folder so the rename does not lose their setup.
+async function migrateLegacyUserData() {
+  const legacyDir = path.join(app.getPath('appData'), 'sail-launcher')
+  if (legacyDir.toLowerCase() === userDataPath.toLowerCase()) return
+  if (await pathExists(profilesPath)) return
+
+  let entries = []
+  try {
+    entries = await fs.readdir(legacyDir, { withFileTypes: true })
+  } catch {
+    return
+  }
+
+  const dataFilePattern = /^(profiles\.json|library(?:-[^.]+)?\.json|wishlist(?:-[^.]+)?\.json)$/i
+  let copied = 0
+  await fs.mkdir(userDataPath, { recursive: true })
+
+  for (const entry of entries) {
+    try {
+      if (entry.isFile() && dataFilePattern.test(entry.name)) {
+        const destination = path.join(userDataPath, entry.name)
+        if (await pathExists(destination)) continue
+        await fs.copyFile(path.join(legacyDir, entry.name), destination)
+        copied += 1
+      } else if (entry.isDirectory() && entry.name === 'achievement-cache') {
+        const destination = path.join(userDataPath, entry.name)
+        if (await pathExists(destination)) continue
+        await fs.cp(path.join(legacyDir, entry.name), destination, { recursive: true, force: false })
+        copied += 1
+      }
+    } catch {
+      /* keep starting even if one legacy file is unreadable */
+    }
+  }
+
+  if (copied > 0) {
+    console.log(`Metro: migrated ${copied} data item${copied === 1 ? '' : 's'} from Sail.`)
+  }
 }
 
 function parseSaveBackupSettings(text) {
@@ -231,7 +274,7 @@ async function probeSaveBackupDestination(destination) {
   // Some drives allow folders at the root but not files directly in the root.
   const probeDir = path.join(
     destination,
-    `.sail-write-test-${process.pid}-${Date.now().toString(36)}`,
+    `.metro-write-test-${process.pid}-${Date.now().toString(36)}`,
   )
   try {
     await withFsRetry(() => fs.mkdir(probeDir, { recursive: false }))
@@ -842,8 +885,8 @@ async function runSaveBackup(input, options = {}) {
     ? safeName(options.gameTitle || scan.targets[0]?.gameTitle || 'Game')
     : ''
   const backupName = gameLabel
-    ? `Sail Backup - ${safeName(profile.name)} - ${gameLabel} - ${stamp}`
-    : `Sail Backup - ${safeName(profile.name)} - ${stamp}`
+    ? `Metro Backup - ${safeName(profile.name)} - ${gameLabel} - ${stamp}`
+    : `Metro Backup - ${safeName(profile.name)} - ${stamp}`
   const staging = path.join(
     destination,
     `${backupName}.${Math.random().toString(36).slice(2, 8)}.partial`,
@@ -909,7 +952,7 @@ async function runSaveBackup(input, options = {}) {
     }
 
     const manifestText = [
-      'Sail Save Backup',
+      'Metro Save Backup',
       `Profile: ${profile.name}`,
       ...(options.gameId ? [`Trigger: game exit`] : []),
       `Created: ${new Date().toISOString()}`,
@@ -1156,7 +1199,7 @@ async function getSaveBackupSettings() {
     try {
       const entries = await fs.readdir(destination, { withFileTypes: true })
       for (const entry of entries) {
-        if (!/^(Backup_|SaveState 2\.0 x Volt3d_Backup_|Sail Backup - )/i.test(entry.name)) continue
+        if (!/^(Backup_|SaveState 2\.0 x Volt3d_Backup_|(?:Metro|Sail) Backup - )/i.test(entry.name)) continue
         backupCount += 1
         try {
           const stats = await fs.stat(path.join(destination, entry.name))
@@ -1498,6 +1541,19 @@ function resolveAppIconPath() {
   return null
 }
 
+function resolveTrayIconPath() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'tray.png') : null,
+    path.join(__dirname, '..', 'build', 'tray.png'),
+  ].filter(Boolean)
+
+  for (const candidate of candidates) {
+    const image = nativeImage.createFromPath(candidate)
+    if (!image.isEmpty()) return candidate
+  }
+  return resolveAppIconPath()
+}
+
 function showClosingToast() {
   if (closingToast && !closingToast.isDestroyed()) return closingToast
 
@@ -1650,7 +1706,7 @@ async function checkForUpdates(manual = false) {
   if (!app.isPackaged) {
     setUpdateStatus({
       state: 'disabled',
-      message: 'Updates are available in the installed version of Sail.',
+      message: 'Updates are available in the installed version of Metro.',
       checkedAt: new Date().toISOString(),
     })
     return currentUpdateStatus()
@@ -1698,15 +1754,15 @@ async function promptInstallUpdate(info) {
         defaultId: 0,
         cancelId: 1,
         noLink: true,
-        title: 'Sail update ready',
-        message: `Sail ${info?.version ?? updateStatus.availableVersion ?? ''} is ready to install.`,
+        title: 'Metro update ready',
+        message: `Metro ${info?.version ?? updateStatus.availableVersion ?? ''} is ready to install.`,
         detail:
-          'Restart Sail to finish updating. If you choose Later, the update installs automatically the next time Sail closes.',
+          'Restart Metro to finish updating. If you choose Later, the update installs automatically the next time Metro closes.',
       },
     )
     if (result.response === 0) installUpdate()
   } catch {
-    /* the dialog can be dismissed while Sail is shutting down */
+    /* the dialog can be dismissed while Metro is shutting down */
   } finally {
     updateDialogOpen = false
   }
@@ -1717,7 +1773,7 @@ function setupAutoUpdater() {
     updateStatus = {
       ...updateStatus,
       state: 'disabled',
-      message: 'Updates are available in the installed version of Sail.',
+      message: 'Updates are available in the installed version of Metro.',
     }
     return
   }
@@ -1740,7 +1796,7 @@ function setupAutoUpdater() {
       state: 'downloading',
       availableVersion: info?.version ?? null,
       percent: 0,
-      message: `Downloading Sail ${info?.version ?? ''}…`.replace('  ', ' '),
+      message: `Downloading Metro ${info?.version ?? ''}…`.replace('  ', ' '),
     })
   })
 
@@ -1749,7 +1805,7 @@ function setupAutoUpdater() {
       state: 'up-to-date',
       availableVersion: null,
       percent: 0,
-      message: 'Sail is up to date.',
+      message: 'Metro is up to date.',
       checkedAt: new Date().toISOString(),
     })
   })
@@ -1769,7 +1825,7 @@ function setupAutoUpdater() {
       state: 'downloaded',
       availableVersion: info?.version ?? null,
       percent: 100,
-      message: `Sail ${info?.version ?? ''} is ready. Restart to install.`.replace('  ', ' '),
+      message: `Metro ${info?.version ?? ''} is ready. Restart to install.`.replace('  ', ' '),
       checkedAt: new Date().toISOString(),
     })
     promptInstallUpdate(info)
@@ -1799,13 +1855,13 @@ function setupAutoUpdater() {
 
 function createTray() {
   try {
-    const iconPath = resolveAppIconPath()
+    const iconPath = resolveTrayIconPath()
     if (!iconPath) throw new Error('Tray icon not found')
 
-    // No GUID here: Sail is unsigned, and a GUID left behind by a killed
+    // No GUID here: Metro is unsigned, and a GUID left behind by a killed
     // process can stop the next launch from creating its tray icon.
     tray = new Tray(nativeImage.createFromPath(iconPath))
-    tray.setToolTip('Sail — local game launcher')
+    tray.setToolTip('Metro — local game launcher')
     tray.setContextMenu(
       Menu.buildFromTemplate([
         {
@@ -1815,7 +1871,7 @@ function createTray() {
           },
         },
         { type: 'separator' },
-        { label: 'Exit Sail', click: () => requestQuit() },
+        { label: 'Exit Metro', click: () => requestQuit() },
       ]),
     )
     tray.on('double-click', () => showMainWindow())
@@ -1832,7 +1888,7 @@ function setStartupProgress(fraction) {
   value = Math.max(startupProgress, value)
   startupProgress = value
   startupToast.webContents
-    .executeJavaScript(`window.sailSetProgress && window.sailSetProgress(${value});`, true)
+    .executeJavaScript(`window.metroSetProgress && window.metroSetProgress(${value});`, true)
     .catch(() => {
       /* the toast may still be loading */
     })
@@ -2113,6 +2169,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 640,
     backgroundColor: '#171a21',
+    icon: resolveAppIconPath() || undefined,
     frame: false,
     titleBarStyle: 'hidden',
     show: false,
@@ -2141,7 +2198,7 @@ function createWindow() {
     maybeFinishStartup()
   })
 
-  // Closing the window keeps Sail running in the tray. Exit from the tray menu.
+  // Closing the window keeps Metro running in the tray. Exit from the tray menu.
   mainWindow.on('close', (event) => {
     if (isQuitting) return
     event.preventDefault()
@@ -2162,7 +2219,7 @@ function createWindow() {
 const isPrimaryInstance = app.requestSingleInstanceLock()
 
 if (!isPrimaryInstance) {
-  // Another Sail is already running. Hand control back to it and exit quietly
+  // Another Metro is already running. Hand control back to it and exit quietly
   // so a second tray icon is never created.
   app.quit()
 } else {
@@ -2170,7 +2227,8 @@ if (!isPrimaryInstance) {
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow()
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    await migrateLegacyUserData()
     Menu.setApplicationMenu(null)
     beginStartup()
     createTray()
@@ -2189,7 +2247,7 @@ if (!isPrimaryInstance) {
   })
 
   app.on('window-all-closed', () => {
-    // Sail stays alive in the tray; requestQuit() owns the shutdown sequence.
+    // Metro stays alive in the tray; requestQuit() owns the shutdown sequence.
   })
 
   app.on('will-quit', () => {
@@ -2647,7 +2705,7 @@ ipcMain.handle('game:create-shortcut', async (_event, title, executablePath) => 
     const created = shell.writeShortcutLink(shortcutPath, 'create', {
       target,
       cwd: path.dirname(target),
-      description: `Play ${gameTitle} — added by Sail`,
+      description: `Play ${gameTitle} — added by Metro`,
       icon: target,
       iconIndex: 0,
     })

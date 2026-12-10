@@ -1,12 +1,12 @@
 {
-  "name": "sail-launcher",
-  "version": "0.1.25",
+  "name": "metro-launcher",
+  "version": "0.2.0",
   "private": true,
-  "description": "Sail — a local game library launcher with a Steam-inspired interface",
-  "author": "Sail",
+  "description": "Metro — a local game library launcher with a Steam-inspired interface",
+  "author": "Metro",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Volt3d-ZA/sail-launcher.git"
+    "url": "https://github.com/Volt3d-ZA/metro-launcher.git"
   },
   "main": "electron/main.cjs",
   "scripts": {
@@ -36,8 +36,8 @@
     "wait-on": "^7.2.0"
   },
   "build": {
-    "appId": "com.local.saillauncher",
-    "productName": "Sail",
+    "appId": "com.local.metro",
+    "productName": "Metro",
     "artifactName": "${productName}-Setup-${version}.${ext}",
     "icon": "build/icon.ico",
     "afterPack": "build/afterPack.cjs",
@@ -48,7 +48,7 @@
       {
         "provider": "github",
         "owner": "Volt3d-ZA",
-        "repo": "sail-launcher",
+        "repo": "metro-launcher",
         "releaseType": "release"
       }
     ],
@@ -60,6 +60,10 @@
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "build/tray.png",
+        "to": "tray.png"
       },
       {
         "from": "vendor/SaveState.exe",

@@ -174,7 +174,8 @@ export default function App() {
   const [page, setPage] = useState<Page>('library')
   const [theme, setTheme] = useState<ThemeId>(() => {
     try {
-      return localStorage.getItem('sail-theme') === 'umbra' ? 'umbra' : 'classic'
+      const saved = localStorage.getItem('metro-theme') ?? localStorage.getItem('sail-theme')
+      return saved === 'umbra' ? 'umbra' : 'classic'
     } catch {
       return 'classic'
     }
@@ -183,7 +184,8 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     try {
-      localStorage.setItem('sail-theme', theme)
+      localStorage.setItem('metro-theme', theme)
+      localStorage.removeItem('sail-theme')
     } catch {
       /* theme preference stays in memory */
     }
@@ -686,16 +688,23 @@ export default function App() {
           <div className="brand">
             <svg className="brand-mark-svg" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
               <defs>
-                <linearGradient id="sailGrad" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#9fd4ff" />
+                <linearGradient id="metroGrad" x1="12" y1="14" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#a8e8ff" />
                   <stop offset="100%" stopColor="#66c0f4" />
                 </linearGradient>
               </defs>
-              <path d="M11 39 C19 44 45 44 53 39 L54 45 C45 50 19 50 11 45 Z" fill="url(#sailGrad)" />
-              <path d="M32 8 L32 39" stroke="#8fd0ff" strokeWidth="3" strokeLinecap="round" fill="none" />
-              <polygon points="32,11 13,39 51,39" fill="#66c0f4" opacity="0.92" />
+              <path
+                d="M14 48V20L32 38L50 20V48"
+                fill="none"
+                stroke="url(#metroGrad)"
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="14" cy="20" r="4.2" fill="#f5fbff" stroke="#9fe3ff" strokeWidth="2.6" />
+              <circle cx="50" cy="20" r="4.2" fill="#f5fbff" stroke="#9fe3ff" strokeWidth="2.6" />
             </svg>
-            <span className="brand-name">SAIL</span>
+            <span className="brand-name">METRO</span>
             <button
               className={`brand-settings ${page === 'settings' ? 'active' : ''}`}
               onClick={() => setPage('settings')}
@@ -1513,7 +1522,7 @@ function SettingsPage({
     <div className="settings-page">
       <div className="settings-heading">
         <h1>SETTINGS</h1>
-        <p className="muted-copy">Set up how Sail behaves on this computer.</p>
+        <p className="muted-copy">Set up how Metro behaves on this computer.</p>
       </div>
 
       <div className="settings-layout">
@@ -1540,14 +1549,14 @@ function SettingsPage({
         {activeTab === 'system' && (
           <section className="settings-card">
             <h2>SYSTEM</h2>
-            <p className="muted-copy settings-copy">Run Sail automatically when you sign in to Windows.</p>
+            <p className="muted-copy settings-copy">Run Metro automatically when you sign in to Windows.</p>
             <div className="settings-actions">
               <button className={runOnStartup ? 'primary-button' : 'secondary-button'} onClick={toggleRunOnStartup}>
                 {runOnStartup ? 'RUN ON STARTUP: ON' : 'RUN ON STARTUP: OFF'}
               </button>
             </div>
             <h2 className="settings-section-title">THEMES</h2>
-            <p className="muted-copy settings-copy">Choose the Sail interface theme.</p>
+            <p className="muted-copy settings-copy">Choose the Metro interface theme.</p>
             <div className="settings-theme-options">
               {THEMES.map((option) => (
                 <button
@@ -1563,7 +1572,7 @@ function SettingsPage({
             </div>
             <h2 className="settings-section-title">UPDATES</h2>
             <p className="muted-copy settings-copy">
-              Sail updates itself from GitHub releases and checks automatically.
+              Metro updates itself from GitHub releases and checks automatically.
             </p>
             <div className="update-panel">
               <div className="update-version">
@@ -1599,10 +1608,10 @@ function SettingsPage({
         {activeTab === 'storage' && (
           <section className="settings-card">
             <h2>STORAGE</h2>
-            <p className="muted-copy settings-copy">See how much space Sail uses on this computer.</p>
+            <p className="muted-copy settings-copy">See how much space Metro uses on this computer.</p>
             <div className="storage-summary">
               <div>
-                <span>SAIL DATA</span>
+                <span>METRO DATA</span>
                 <strong>{storage ? formatBytes(storage.totalBytes) : '—'}</strong>
               </div>
               <div>
@@ -1645,7 +1654,7 @@ function SettingsPage({
           <section className="settings-card">
             <h2>SAVE BACKUP</h2>
             <p className="muted-copy settings-copy">
-              Back up save files for games in your Sail library. Sail only scans locations that
+              Back up save files for games in your Metro library. Metro only scans locations that
               match the selected profile&apos;s library games, and backs up each game automatically
               when it exits.
             </p>
@@ -1763,7 +1772,7 @@ function SettingsPage({
 
             {saveBackupMessage && <p className="settings-storage-note">{saveBackupMessage}</p>}
             <p className="savebackup-note">
-              Sail backs up save folders/files that match games in the selected profile&apos;s library. Each
+              Metro backs up save folders/files that match games in the selected profile&apos;s library. Each
               game gets its own backup after it exits; games without detectable saves are skipped.
             </p>
           </section>

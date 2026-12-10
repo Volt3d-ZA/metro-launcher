@@ -15,7 +15,7 @@ const { promisify } = require('util')
 
 const execFileAsync = promisify(execFile)
 
-const USER_AGENT = 'Sail Launcher/0.1.25 (local achievement watcher)'
+const USER_AGENT = 'Metro Launcher/0.2.0 (local achievement watcher)'
 const STEAM_ID64_BASE = 76561197960265728n
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20000

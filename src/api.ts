@@ -1,15 +1,15 @@
 import type { CoverArtResult, Game, GameBackupStatus, GameInfoResult, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
 
-const STORAGE_KEY = 'sail-launcher-library'
-const PROFILES_KEY = 'sail-launcher-profiles'
+const STORAGE_KEY = 'metro-launcher-library'
+const PROFILES_KEY = 'metro-launcher-profiles'
 const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '#4dd0e1']
 
 function libraryKey(profileId: string) {
-  return `sail-launcher-library-${profileId}`
+  return `metro-launcher-library-${profileId}`
 }
 
 function wishlistKey(profileId: string) {
-  return `sail-launcher-wishlist-${profileId}`
+  return `metro-launcher-wishlist-${profileId}`
 }
 
 function readBrowserLibrary() {
@@ -57,7 +57,7 @@ function makeId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-const SAVE_BACKUP_KEY = 'sail-save-backup-settings'
+const SAVE_BACKUP_KEY = 'metro-save-backup-settings'
 
 function readBrowserSaveBackupInput(): SaveBackupSettingsInput {
   try {
@@ -375,26 +375,26 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'Desktop shortcuts are only available in the desktop app.',
   }),
-  getVersion: async () => '0.1.25 (browser preview)',
+  getVersion: async () => '0.2.0 (browser preview)',
   getUpdateStatus: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.1.19 (browser preview)',
+    currentVersion: '0.2.0 (browser preview)',
     availableVersion: null,
     percent: 0,
-    message: 'Updates are available in the installed version of Sail.',
+    message: 'Updates are available in the installed version of Metro.',
     checkedAt: null,
   }),
   checkForUpdates: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.1.19 (browser preview)',
+    currentVersion: '0.2.0 (browser preview)',
     availableVersion: null,
     percent: 0,
-    message: 'Updates are available in the installed version of Sail.',
+    message: 'Updates are available in the installed version of Metro.',
     checkedAt: new Date().toISOString(),
   }),
   installUpdate: async () => ({
     ok: false,
-    error: 'Updates are only available in the installed version of Sail.',
+    error: 'Updates are only available in the installed version of Metro.',
   }),
   onUpdateStatus: () => () => undefined,
   getUserDataPath: async () => 'Browser localStorage',
@@ -403,7 +403,7 @@ const browserApi: LauncherAPI = {
     try {
       for (let index = 0; index < localStorage.length; index += 1) {
         const key = localStorage.key(index)
-        if (!key || !key.startsWith('sail-launcher')) continue
+        if (!key || !key.startsWith('metro-launcher')) continue
         totalBytes += new Blob([localStorage.getItem(key) ?? '']).size
       }
     } catch {
