@@ -25,6 +25,12 @@ let watcherTimer = null
 let tray = null
 let launchToast = null
 let launchToastTimer = null
+let achievementToast = null
+let achievementToastTimer = null
+let achievementToastActive = false
+const achievementToastQueue = []
+const ACHIEVEMENT_TOAST_MS = 5600
+const ACHIEVEMENT_SUMMARY_TOAST_MS = 6400
 let startupToast = null
 let startupRevealTimer = null
 let startupMaxTimer = null
@@ -1344,11 +1350,168 @@ async function ensureAutoAchievements(profileId) {
 }
 
 function emitAchievementUnlocks(events) {
+  // Only the active profile should raise an on-screen popup; background
+  // profiles still get their library updated silently.
+  const activeEvents = events.filter((event) => event.active !== false)
+
+  if (activeEvents.length > 4) {
+    // A first sync after an update can unlock a whole list at once. Collapse
+    // that into one summary instead of a stack of dozens of popups.
+    const titles = new Set(activeEvents.map((event) => event.gameTitle))
+    showAchievementToast({
+      summary: true,
+      count: activeEvents.length,
+      gameTitle: titles.size === 1 ? activeEvents[0].gameTitle : 'Your library',
+      coverUrl: titles.size === 1 ? activeEvents[0].coverUrl : '',
+    })
+  } else {
+    for (const event of activeEvents) showAchievementToast(event)
+  }
+
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
       for (const event of events) window.webContents.send('achievement:unlocked', event)
     }
   }
+}
+
+function showAchievementToast(event) {
+  if (!event) return
+  achievementToastQueue.push(event)
+  drainAchievementToastQueue()
+}
+
+async function drainAchievementToastQueue() {
+  if (achievementToastActive) return
+  const next = achievementToastQueue.shift()
+  if (!next) return
+
+  achievementToastActive = true
+  try {
+    await presentAchievementToast(next)
+  } catch (error) {
+    console.warn('Achievement popup unavailable:', error instanceof Error ? error.message : error)
+  } finally {
+    achievementToastActive = false
+    if (achievementToastQueue.length > 0) {
+      setTimeout(() => drainAchievementToastQueue(), 480)
+    }
+  }
+}
+
+function presentAchievementToast(event) {
+  return new Promise((resolve) => {
+    let settled = false
+    let topmostTimer = null
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (topmostTimer) {
+        clearInterval(topmostTimer)
+        topmostTimer = null
+      }
+      if (achievementToastTimer) {
+        clearTimeout(achievementToastTimer)
+        achievementToastTimer = null
+      }
+      resolve()
+    }
+
+    try {
+      const toastUrl = pathToFileURL(path.join(__dirname, 'achievement-toast.html'))
+      // Show on whichever monitor the player is using (cursor as the proxy).
+      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      const { workArea } = display
+      const width = 404
+      const height = 118
+      const margin = 16
+      const launchVisible =
+        launchToast && !launchToast.isDestroyed() && launchToast.isVisible()
+      const stackOffset = launchVisible ? 104 : 0
+
+      const toast = new BrowserWindow({
+        width,
+        height,
+        x: Math.round(workArea.x + workArea.width - width - margin),
+        y: Math.round(workArea.y + workArea.height - height - margin - stackOffset),
+        frame: false,
+        transparent: true,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        focusable: false,
+        hasShadow: false,
+        show: false,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      })
+
+      achievementToast = toast
+      toast.setAlwaysOnTop(true, 'screen-saver')
+      toast.setMenuBarVisibility(false)
+      toast.setIgnoreMouseEvents(true)
+      try {
+        toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      } catch {
+        /* not supported on every platform */
+      }
+      toast.loadURL(toastUrl.href)
+
+      toast.webContents.once('did-finish-load', () => {
+        if (toast.isDestroyed()) return
+        const safeCover =
+          typeof event.coverUrl === 'string' && /^(data:image\/|https?:\/\/)/i.test(event.coverUrl)
+            ? event.coverUrl
+            : ''
+        const payload = JSON.stringify({
+          summary: Boolean(event.summary),
+          count: Number(event.count) || 1,
+          name: String(event.name || 'Achievement unlocked'),
+          gameTitle: String(event.gameTitle || 'Your game'),
+          description: String(event.description || ''),
+          coverUrl: safeCover,
+        })
+        toast.webContents.executeJavaScript(`window.showAchievement(${payload})`).catch(() => {})
+      })
+
+      toast.once('ready-to-show', () => {
+        if (toast.isDestroyed()) return
+        toast.showInactive()
+        toast.moveTop()
+        topmostTimer = setInterval(() => {
+          if (toast.isDestroyed()) {
+            if (topmostTimer) clearInterval(topmostTimer)
+            topmostTimer = null
+            return
+          }
+          toast.setAlwaysOnTop(true, 'screen-saver')
+          toast.moveTop()
+        }, 500)
+      })
+
+      const life = event.summary ? ACHIEVEMENT_SUMMARY_TOAST_MS : ACHIEVEMENT_TOAST_MS
+      achievementToastTimer = setTimeout(() => {
+        achievementToastTimer = null
+        if (!toast.isDestroyed()) toast.close()
+      }, life + 250)
+
+      toast.on('closed', () => {
+        if (achievementToast === toast) achievementToast = null
+        finish()
+      })
+    } catch (error) {
+      console.warn('Achievement popup unavailable:', error instanceof Error ? error.message : error)
+      finish()
+    }
+  })
 }
 
 async function achievementSearchDirs() {
@@ -1430,8 +1593,11 @@ async function syncAchievements(profileId, gameId) {
           if (unlockedAt && old && !old.unlockedAt) {
             unlockEvents.push({
               profileId: profile.id,
+              active: profile.id === state.activeId,
               gameTitle: game.title,
               name: achievement.name,
+              description: achievement.description || '',
+              coverUrl: game.coverUrl,
               unlockedAt,
             })
           }
@@ -1569,6 +1735,12 @@ function showClosingToast() {
     if (launchToastTimer) {
       clearTimeout(launchToastTimer)
       launchToastTimer = null
+    }
+    achievementToastQueue.length = 0
+    if (achievementToast && !achievementToast.isDestroyed()) achievementToast.close()
+    if (achievementToastTimer) {
+      clearTimeout(achievementToastTimer)
+      achievementToastTimer = null
     }
 
     const { workArea } = screen.getPrimaryDisplay()
@@ -2255,6 +2427,11 @@ if (!isPrimaryInstance) {
     if (updateCheckTimer) clearInterval(updateCheckTimer)
     updateFirstCheckTimer = null
     updateCheckTimer = null
+    if (achievementToast && !achievementToast.isDestroyed()) achievementToast.close()
+    if (achievementToastTimer) {
+      clearTimeout(achievementToastTimer)
+      achievementToastTimer = null
+    }
     destroyTray()
   })
 }

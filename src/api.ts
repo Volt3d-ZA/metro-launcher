@@ -375,10 +375,10 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'Desktop shortcuts are only available in the desktop app.',
   }),
-  getVersion: async () => '0.2.1 (browser preview)',
+  getVersion: async () => '0.2.2 (browser preview)',
   getUpdateStatus: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.1 (browser preview)',
+    currentVersion: '0.2.2 (browser preview)',
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',
@@ -386,7 +386,7 @@ const browserApi: LauncherAPI = {
   }),
   checkForUpdates: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.1 (browser preview)',
+    currentVersion: '0.2.2 (browser preview)',
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',

@@ -17,7 +17,7 @@ const { promisify } = require('util')
 
 const execFileAsync = promisify(execFile)
 
-const USER_AGENT = 'Metro Launcher/0.2.1 (local achievement watcher)'
+const USER_AGENT = 'Metro Launcher/0.2.2 (local achievement watcher)'
 const STEAM_ID64_BASE = 76561197960265728n
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20000

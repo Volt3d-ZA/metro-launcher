@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src file: data: https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Achievement unlocked</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+
+      body {
+        display: flex;
+        padding: 9px;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+
+      .toast {
+        --accent: #f5c542;
+        position: relative;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        padding: 13px 16px 15px;
+        border: 1px solid rgba(245, 197, 66, 0.5);
+        border-radius: 12px;
+        background:
+          radial-gradient(120% 140% at 0% 0%, rgba(245, 197, 66, 0.14), transparent 52%),
+          linear-gradient(135deg, rgba(24, 27, 24, 0.98), rgba(9, 13, 12, 0.98));
+        box-shadow:
+          0 14px 38px rgba(0, 0, 0, 0.6),
+          inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        overflow: hidden;
+        opacity: 0;
+        transform: translateX(26px) scale(0.98);
+        animation: toast-in 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      @keyframes toast-in {
+        to {
+          opacity: 1;
+          transform: translateX(0) scale(1);
+        }
+      }
+
+      .toast::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -60%;
+        width: 45%;
+        height: 100%;
+        background: linear-gradient(100deg, transparent, rgba(255, 236, 170, 0.22), transparent);
+        transform: skewX(-18deg);
+        animation: sheen 900ms 260ms ease-out forwards;
+        pointer-events: none;
+      }
+
+      @keyframes sheen {
+        to {
+          left: 130%;
+        }
+      }
+
+      .art {
+        position: relative;
+        width: 48px;
+        height: 48px;
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 11px;
+        color: #1a1503;
+        background: linear-gradient(150deg, #ffe89a, #f5c542 46%, #b8860b);
+        box-shadow:
+          0 6px 16px rgba(245, 197, 66, 0.28),
+          inset 0 1px 0 rgba(255, 255, 255, 0.55);
+        overflow: hidden;
+        animation: badge-pop 520ms 90ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+      }
+
+      @keyframes badge-pop {
+        from {
+          transform: scale(0.55) rotate(-9deg);
+          opacity: 0;
+        }
+        to {
+          transform: scale(1) rotate(0deg);
+          opacity: 1;
+        }
+      }
+
+      .art img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 10px;
+      }
+
+      .art svg {
+        width: 27px;
+        height: 27px;
+      }
+
+      .crown {
+        position: absolute;
+        right: -5px;
+        bottom: -5px;
+        width: 19px;
+        height: 19px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        color: #1a1503;
+        background: linear-gradient(150deg, #ffe89a, #f5c542 60%, #c99a12);
+        border: 2px solid #12160f;
+      }
+
+      .crown svg {
+        width: 11px;
+        height: 11px;
+      }
+
+      .copy {
+        min-width: 0;
+        padding-right: 2px;
+      }
+
+      .label {
+        color: var(--accent);
+        font-size: 8.5px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+      }
+
+      .title {
+        margin-top: 3px;
+        color: #fff;
+        font-size: 14.5px;
+        font-weight: 700;
+        line-height: 1.22;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+
+      .subtitle {
+        margin-top: 2px;
+        color: rgba(226, 232, 219, 0.66);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .bar {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: 100%;
+        background: linear-gradient(90deg, #ffe89a, #f5c542);
+        transform-origin: left center;
+        animation: drain var(--life, 5600ms) linear forwards;
+        opacity: 0.7;
+      }
+
+      @keyframes drain {
+        to {
+          transform: scaleX(0);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toast" id="toast">
+      <div class="art" id="art">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 21h8" />
+          <path d="M12 17v4" />
+          <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" />
+          <path d="M7 6H4a3 3 0 0 0 3 3" />
+          <path d="M17 6h3a3 3 0 0 1-3 3" />
+        </svg>
+      </div>
+      <div class="copy">
+        <div class="label" id="label">Achievement unlocked</div>
+        <div class="title" id="title">Achievement</div>
+        <div class="subtitle" id="subtitle">Game</div>
+      </div>
+      <div class="bar" id="bar"></div>
+    </div>
+    <script>
+      const toastElement = document.getElementById('toast')
+      const artElement = document.getElementById('art')
+      const labelElement = document.getElementById('label')
+      const titleElement = document.getElementById('title')
+      const subtitleElement = document.getElementById('subtitle')
+      const barElement = document.getElementById('bar')
+
+      const trophySvg =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 3"/><path d="M17 6h3a3 3 0 0 1-3 3"/></svg>'
+
+      let audioContext = null
+
+      function playChime() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext
+          if (!AudioCtx) return
+          if (!audioContext) audioContext = new AudioCtx()
+          const context = audioContext
+          if (context.state === 'suspended') context.resume().catch(() => {})
+
+          const start = context.currentTime + 0.04
+          // A soft rising bell (C6, E6, G6) with a faint octave sparkle.
+          const notes = [
+            { frequency: 1046.5, at: 0, gain: 0.16 },
+            { frequency: 1318.51, at: 0.09, gain: 0.15 },
+            { frequency: 1567.98, at: 0.18, gain: 0.19 },
+            { frequency: 2093.0, at: 0.18, gain: 0.05 },
+          ]
+
+          for (const note of notes) {
+            const oscillator = context.createOscillator()
+            const envelope = context.createGain()
+            oscillator.type = 'sine'
+            oscillator.frequency.value = note.frequency
+            const at = start + note.at
+            envelope.gain.setValueAtTime(0.0001, at)
+            envelope.gain.exponentialRampToValueAtTime(note.gain, at + 0.014)
+            envelope.gain.exponentialRampToValueAtTime(0.0001, at + 1.05)
+            oscillator.connect(envelope)
+            envelope.connect(context.destination)
+            oscillator.start(at)
+            oscillator.stop(at + 1.1)
+          }
+        } catch {
+          /* Sound is a bonus; never block the popup. */
+        }
+      }
+
+      function addCover(coverUrl) {
+        const image = new Image()
+        image.alt = ''
+        image.onload = () => {
+          artElement.textContent = ''
+          artElement.appendChild(image)
+          const crown = document.createElement('span')
+          crown.className = 'crown'
+          crown.innerHTML =
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 3"/><path d="M17 6h3a3 3 0 0 1-3 3"/></svg>'
+          artElement.appendChild(crown)
+        }
+        image.src = coverUrl
+      }
+
+      window.showAchievement = (data) => {
+        const payload = data || {}
+        const isSummary = Boolean(payload.summary)
+        const count = Number(payload.count) || 0
+        const gameTitle = String(payload.gameTitle || 'Your game')
+        const name = String(payload.name || 'Achievement unlocked')
+
+        labelElement.textContent = isSummary ? 'Achievements unlocked' : 'Achievement unlocked'
+        titleElement.textContent = isSummary ? `${count} achievements unlocked` : name
+        subtitleElement.textContent = isSummary ? gameTitle : `${gameTitle}${payload.description ? ' — ' + payload.description : ''}`
+        document.title = `${titleElement.textContent} — ${gameTitle}`
+
+        const life = isSummary ? 6400 : 5600
+        barElement.style.setProperty('--life', `${life}ms`)
+
+        if (payload.coverUrl) addCover(payload.coverUrl)
+        playChime()
+      }
+
+      // Keep the trophy art when no cover is available.
+      if (!artElement.querySelector('svg')) artElement.innerHTML = trophySvg
+    </script>
+  </body>
+</html>
