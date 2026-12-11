@@ -12,8 +12,60 @@
 !define SAIL_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${SAIL_GUID}"
 !define SAIL_INSTALL_KEY "Software\${SAIL_GUID}"
 
+; Metro 0.2.6 required administrator rights, so it could not use the HKCU Run
+; key and registered a scheduled task instead. Version 0.2.7 goes back to a
+; normal, non-elevated app, so the installer (which is elevated for one more
+; release to be able to stop the old process and change the protected task)
+; migrates that choice to the classic Run value and removes the task.
+;
+; The installer and uninstaller must also be elevated to reliably stop a
+; running Metro before replacing its files.
+!macro customHeader
+  RequestExecutionLevel admin
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+  Var MetroHadStartupTask
+!endif
+
+; Metro's window close button only hides it to the tray, and
+; electron-builder's default per-user process check cannot launch its cmd.exe
+; pipeline on every machine (nsExec does not expand %SYSTEMROOT%), which
+; leaves Metro running while the installer tries to replace its files.
+!macro customCheckAppRunning
+  ReadEnvStr $R8 "USERNAME"
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}" /FI "USERNAME eq $R8"'
+  Pop $R8
+  Sleep 500
+!macroend
+
 !macro customInit
+  !insertmacro detectMetroStartupTask
   !insertmacro removeLegacySail
+!macroend
+
+; Remember whether startup was enabled before the old version is uninstalled.
+; The 0.2.6 uninstaller deletes both the task and the Run value, so the Run
+; value has to be restored in customInstall, after uninstallOldVersion ran.
+; Ask schtasks instead of testing the task file path: this is a 32-bit
+; installer, so the file system redirector maps System32 to SysWOW64 and the
+; real task file would be invisible.
+!macro detectMetroStartupTask
+  StrCpy $MetroHadStartupTask "0"
+  nsExec::ExecToStack '"$SYSDIR\schtasks.exe" /query /tn "com.local.metro"'
+  Pop $R9
+  Pop $R8
+  StrCmp $R9 "0" 0 metroStartupChecked
+    StrCpy $MetroHadStartupTask "1"
+  metroStartupChecked:
+!macroend
+
+!macro customInstall
+  StrCmp $MetroHadStartupTask "1" 0 metroStartupInstalled
+    WriteRegStr HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
+    Pop $R9
+  metroStartupInstalled:
 !macroend
 
 !macro removeLegacySail
@@ -59,6 +111,11 @@
 !macroend
 
 !macro customUnInstall
+  ; Remove the startup task that Metro 0.2.6 registered, in case the app was
+  ; not started since the installer migrated it back to the Run value.
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
+  Pop $R9
+
   ; Metro registers itself for Windows sign-in through HKCU\...\Run.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.local.metro"
