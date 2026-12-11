@@ -20,6 +20,7 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 ## Requirements
 
 - Windows 10 or 11
+- An administrator account. Metro requests administrator rights every time it starts, because it needs them to back up saves to other drives and to start games that require elevation.
 - [Node.js](https://nodejs.org) 20 or newer (includes npm)
 
 The original development workspace also contains a portable Node runtime in `.tools\node-v22.14.0-win-x64`. That folder is ignored by Git, so you only need it if you want the bundled runtime; a normal Node.js installation works too.
@@ -62,7 +63,7 @@ npm run dist
 
 This produces the Windows NSIS installer at `release\Metro-Setup-<version>.exe`. You can also run `npm run build` for a web-only production bundle in `dist/`.
 
-Packaging sets `signAndEditExecutable: false` so electron-builder does not need the macOS symlinks in its signing-tools archive; this matters on machines without Developer Mode / symlink privileges. It does not affect launching or installing the app.
+Packaging sets `signAndEditExecutable: false` so electron-builder does not need the macOS symlinks in its signing-tools archive; this matters on machines without Developer Mode / symlink privileges. The `build/afterPack.cjs` hook then applies the Metro icon, version strings, and the `requireAdministrator` manifest to `Metro.exe`. The NSIS installer and uninstaller also request administrator rights.
 
 ### Publish a release
 
@@ -139,4 +140,5 @@ Save Backup is fully local and offline. It does not modify or delete save files 
 - Metro is an independent project. It uses a Steam-like layout and color palette but does not include Steam's logo or other proprietary assets. It does not connect to your Steam account or use a Steam Web API key. It reads public Steam Store/Community metadata and the achievement files that Steam or a Steam emulator writes locally.
 - Launching a game uses the executable path you provide. If a game needs launch options or a working directory other than its own folder, that can be added in a later version.
 - Closing the window hides Metro to the notification area. Double-click the tray icon to reopen it, or right-click and choose **Exit Metro**. The tray icon is removed before the process finishes shutting down.
+- **Run on startup** uses a Task Scheduler task with a logon trigger and *Run with highest privileges*. Windows does not start elevated programs from the `Run` registry key, so a task is the only way to start Metro at sign-in without a UAC prompt every time. Turning the option off removes the task.
 - The UI can also be opened in a normal browser at `http://localhost:5173` for design work; in that mode it stores the library in `localStorage` and simulates launching.

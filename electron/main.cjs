@@ -2909,7 +2909,7 @@ async function handleChildExit(key, entry, info) {
     void reportGameLaunchFailure(
       entry,
       `${entry.title} could not be started.`,
-      `${reasons[spawnCode] || info.error.message || 'Windows could not start the game executable.'}\n\nThis is often caused by security software blocking the file or a required dependency being missing. Try running Metro as administrator or allow the game in your antivirus.`,
+      `${reasons[spawnCode] || info.error.message || 'Windows could not start the game executable.'}\n\nThis is often caused by security software blocking the file or a required dependency being missing. Allow the game in your antivirus, then try again.`,
     )
     void finishGameSession(key, entry, { failed: true })
     return

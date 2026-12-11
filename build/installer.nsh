@@ -12,6 +12,29 @@
 !define SAIL_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${SAIL_GUID}"
 !define SAIL_INSTALL_KEY "Software\${SAIL_GUID}"
 
+; Metro always runs elevated, so the installer and uninstaller must request
+; administrator rights too. Otherwise a non-elevated installer could not stop
+; a running Metro or replace its files during an update, and the uninstaller
+; could not remove an elevated process.
+;
+; This macro is expanded after electron-builder's own RequestExecutionLevel
+; line, so NSIS applies this one (the last declaration wins).
+!macro customHeader
+  RequestExecutionLevel admin
+!macroend
+
+; Metro's window close button only hides the window to the tray, so a graceful
+; close request never ends the process. electron-builder's default per-user
+; process check also cannot launch its cmd.exe pipeline on every machine
+; (nsExec does not expand %SYSTEMROOT%), which leaves Metro running while the
+; installer tries to replace its files. Stop Metro directly instead.
+!macro customCheckAppRunning
+  ReadEnvStr $R8 "USERNAME"
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}" /FI "USERNAME eq $R8"'
+  Pop $R8
+  Sleep 500
+!macroend
+
 !macro customInit
   !insertmacro removeLegacySail
 !macroend
@@ -59,7 +82,12 @@
 !macroend
 
 !macro customUnInstall
-  ; Metro registers itself for Windows sign-in through HKCU\...\Run.
+  ; Metro registers itself for Windows sign-in as a scheduled task (elevated
+  ; programs cannot be started from the HKCU Run key).
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
+  Pop $R8
+
+  ; Older versions used the HKCU Run value; remove it if it is still around.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.local.metro"
 
