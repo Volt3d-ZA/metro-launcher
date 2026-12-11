@@ -12,6 +12,7 @@ const {
   unsignedExitCode,
 } = require('./game-launch.cjs')
 const { listProcessesUnder } = require('./process-tracker.cjs')
+const { getLoginItemState, setLoginItemState, migrateLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
@@ -2408,6 +2409,11 @@ if (!isPrimaryInstance) {
 
   app.whenReady().then(async () => {
     await migrateLegacyUserData()
+    try {
+      await migrateLoginItem()
+    } catch (error) {
+      console.warn('Startup item migration failed:', error instanceof Error ? error.message : error)
+    }
     Menu.setApplicationMenu(null)
     beginStartup()
     createTray()
@@ -2445,12 +2451,11 @@ if (!isPrimaryInstance) {
 
 // ---------------------------------------------------------------- system
 
-ipcMain.handle('app:get-login-settings', () => app.getLoginItemSettings())
+ipcMain.handle('app:get-login-settings', () => getLoginItemState())
 
-ipcMain.handle('app:set-login-settings', (_event, openAtLogin) => {
-  app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) })
-  return app.getLoginItemSettings()
-})
+ipcMain.handle('app:set-login-settings', (_event, openAtLogin) =>
+  setLoginItemState(Boolean(openAtLogin)),
+)
 
 // -------------------------------------------------------------- save backup
 

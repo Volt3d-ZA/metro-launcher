@@ -1,6 +1,6 @@
 {
   "name": "metro-launcher",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Metro — a local game library launcher with a Steam-inspired interface",
   "author": "Metro",

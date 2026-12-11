@@ -1348,7 +1348,8 @@ function SettingsPage({
     const next = !runOnStartup
     setRunOnStartup(next)
     try {
-      await api.setLoginSettings(next)
+      const settings = await api.setLoginSettings(next)
+      setRunOnStartup(Boolean(settings?.openAtLogin))
     } catch {
       setRunOnStartup(!next)
     }

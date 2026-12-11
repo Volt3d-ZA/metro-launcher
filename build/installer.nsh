@@ -57,3 +57,21 @@
     IntCmp $R8 8 sailDirRemoved sailRemoveDir sailDirRemoved
   sailDirRemoved:
 !macroend
+
+!macro customUnInstall
+  ; Metro registers itself for Windows sign-in through HKCU\...\Run.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.local.metro"
+
+  ; Remove any stale Sail startup values left behind by an older version.
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.saillauncher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.Sail"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.sail-launcher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "sail-launcher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Sail"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.local.saillauncher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.Sail"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "electron.app.sail-launcher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "sail-launcher"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Sail"
+!macroend
