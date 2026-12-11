@@ -49,13 +49,13 @@ module.exports = async function afterPack(context) {
   const exePath = exeName ? path.join(context.appOutDir, exeName) : null
 
   if (!exePath || !fs.existsSync(exePath) || !fs.existsSync(iconPath)) {
-    console.warn('Metro executable: executable or icon file missing; skipping update')
+    console.warn('Metro icon: executable or icon file missing; skipping icon update')
     return
   }
 
   const rcedit = findRcedit()
   if (!rcedit) {
-    console.warn('Metro executable: rcedit not found; icon and manifest were not updated')
+    console.warn('Metro icon: rcedit not found; executable icon was not updated')
     return
   }
 
@@ -69,9 +69,6 @@ module.exports = async function afterPack(context) {
     '--set-version-string', 'CompanyName', 'Metro',
     '--set-version-string', 'FileVersion', fileVersion,
     '--set-version-string', 'ProductVersion', fileVersion,
-    // Metro always runs elevated. electron-builder's own manifest editing is
-    // disabled (signAndEditExecutable: false), so request the elevation here.
-    '--set-requested-execution-level', 'requireAdministrator',
   ], {
     windowsHide: true,
     encoding: 'utf8',
@@ -81,9 +78,9 @@ module.exports = async function afterPack(context) {
     const detail = result.error
       ? result.error.message
       : (result.stderr || result.stdout || '').trim()
-    console.warn(`Metro executable: rcedit failed: ${detail || 'unknown error'}`)
+    console.warn(`Metro icon: rcedit failed: ${detail || 'unknown error'}`)
     return
   }
 
-  console.log('Metro executable: icon and admin manifest updated')
+  console.log('Metro icon: executable icon updated')
 }
