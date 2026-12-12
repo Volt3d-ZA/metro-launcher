@@ -1281,6 +1281,7 @@ function SettingsPage({
 }) {
   const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup'>('system')
   const [runOnStartup, setRunOnStartup] = useState(false)
+  const [startMinimized, setStartMinimized] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [storageBusy, setStorageBusy] = useState(false)
   const [storageMessage, setStorageMessage] = useState('')
@@ -1361,6 +1362,32 @@ function SettingsPage({
       setRunOnStartup(Boolean(settings?.openAtLogin))
     } catch {
       setRunOnStartup(!next)
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getPreferences()
+      .then((preferences) => {
+        if (!cancelled) setStartMinimized(Boolean(preferences?.startMinimized))
+      })
+      .catch(() => {
+        /* keep default off */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const toggleStartMinimized = async () => {
+    const next = !startMinimized
+    setStartMinimized(next)
+    try {
+      const preferences = await api.setStartMinimized(next)
+      setStartMinimized(Boolean(preferences?.startMinimized))
+    } catch {
+      setStartMinimized(!next)
     }
   }
 
@@ -1563,6 +1590,17 @@ function SettingsPage({
             <div className="settings-actions">
               <button className={runOnStartup ? 'primary-button' : 'secondary-button'} onClick={toggleRunOnStartup}>
                 {runOnStartup ? 'RUN ON STARTUP: ON' : 'RUN ON STARTUP: OFF'}
+              </button>
+            </div>
+            <p className="muted-copy settings-copy">
+              Start Metro in the notification area instead of showing the main window.
+            </p>
+            <div className="settings-actions">
+              <button
+                className={startMinimized ? 'primary-button' : 'secondary-button'}
+                onClick={toggleStartMinimized}
+              >
+                {startMinimized ? 'START MINIMIZED: ON' : 'START MINIMIZED: OFF'}
               </button>
             </div>
             <h2 className="settings-section-title">THEMES</h2>

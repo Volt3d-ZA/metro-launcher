@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('launcher', {
   openSaveBackupFolder: () => ipcRenderer.invoke('savebackup:open-folder'),
   getLoginSettings: () => ipcRenderer.invoke('app:get-login-settings'),
   setLoginSettings: (openAtLogin) => ipcRenderer.invoke('app:set-login-settings', openAtLogin),
+  getPreferences: () => ipcRenderer.invoke('app:get-preferences'),
+  setStartMinimized: (startMinimized) => ipcRenderer.invoke('app:set-start-minimized', startMinimized),
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

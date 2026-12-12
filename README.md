@@ -141,4 +141,5 @@ Save Backup is fully local and offline. It does not modify or delete save files 
 - Closing the window hides Metro to the notification area. Double-click the tray icon to reopen it, or right-click and choose **Exit Metro**. The tray icon is removed before the process finishes shutting down.
 - Metro runs as a normal user. The installer asks for administrator rights so it can stop a running copy and, when upgrading from 0.2.6, remove that version's startup task and move the **Run on startup** choice back to the standard `HKCU\...\Run` entry.
 - **Run on startup** registers Metro under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with a quoted path, so it also works for Windows profiles whose folder name contains spaces.
+- **Start minimized**, directly below it, skips the startup popup and main window so Metro opens in the notification area.
 - The UI can also be opened in a normal browser at `http://localhost:5173` for design work; in that mode it stores the library in `localStorage` and simulates launching.

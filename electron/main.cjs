@@ -18,6 +18,7 @@ const isDev = !app.isPackaged
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
 const profilesPath = path.join(userDataPath, 'profiles.json')
+const preferencesPath = path.join(userDataPath, 'preferences.json')
 const legacyLibraryPath = path.join(userDataPath, 'library.json')
 const achievementCachePath = path.join(userDataPath, 'achievement-cache')
 const localAppData = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
@@ -28,6 +29,9 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 
 let mainWindow = null
 let profilesCache = null
+let preferencesCache = null
+let startHidden = false
+let showRequested = false
 let watcherTimer = null
 let tray = null
 let launchToast = null
@@ -95,6 +99,30 @@ async function readJsonFile(filePath, fallback) {
   } catch {
     return fallback
   }
+}
+
+const DEFAULT_PREFERENCES = { startMinimized: false }
+
+function normalizePreferences(value) {
+  return {
+    startMinimized: Boolean(value && typeof value === 'object' && value.startMinimized),
+  }
+}
+
+async function readPreferences() {
+  if (preferencesCache) return preferencesCache
+  const stored = await readJsonFile(preferencesPath, DEFAULT_PREFERENCES)
+  preferencesCache = normalizePreferences(stored)
+  return preferencesCache
+}
+
+async function savePreferences(patch) {
+  const current = await readPreferences()
+  const next = normalizePreferences({ ...current, ...patch })
+  await fs.mkdir(userDataPath, { recursive: true })
+  await fs.writeFile(preferencesPath, JSON.stringify(next, null, 2), 'utf-8')
+  preferencesCache = next
+  return next
 }
 
 async function pathSize(targetPath) {
@@ -2172,10 +2200,11 @@ function finishStartup() {
   const reveal = () => {
     startupComplete = true
     if (isQuitting) return
-    if (launcherReady && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show()
-      mainWindow.focus()
-    }
+    if (!launcherReady || !mainWindow || mainWindow.isDestroyed()) return
+    if (startHidden && !showRequested) return
+    showRequested = false
+    mainWindow.show()
+    mainWindow.focus()
   }
 
   const toast = startupToast
@@ -2219,7 +2248,9 @@ function beginStartup() {
 
   // Load the launcher while the loading popup is visible.
   createWindow()
-  showStartupToast()
+  // Starting minimized means no splash and no main window until the tray icon
+  // is used.
+  if (!startHidden) showStartupToast()
 
   startupMaxTimer = setTimeout(() => {
     startupMaxTimer = null
@@ -2287,6 +2318,8 @@ function showLaunchToast(gameTitle, coverUrl) {
 }
 
 function showMainWindow() {
+  // An explicit request wins over the "start minimized" preference.
+  showRequested = true
   if (!startupComplete) {
     // Startup is still in progress. Reveal early only once the launcher is
     // actually ready; otherwise the startup sequence will show it.
@@ -2297,6 +2330,7 @@ function showMainWindow() {
     if (app.isReady()) createWindow()
     return
   }
+  showRequested = false
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
@@ -2327,7 +2361,10 @@ function createWindow() {
     launcherReady = true
     setStartupProgress(0.92)
     if (startupComplete) {
-      if (!isQuitting) mainWindow?.show()
+      if (!isQuitting && (!startHidden || showRequested)) {
+        showRequested = false
+        mainWindow?.show()
+      }
     } else {
       maybeFinishStartup()
     }
@@ -2375,6 +2412,11 @@ if (!isPrimaryInstance) {
     } catch (error) {
       console.warn('Startup item migration failed:', error instanceof Error ? error.message : error)
     }
+    try {
+      startHidden = (await readPreferences()).startMinimized
+    } catch (error) {
+      console.warn('Reading preferences failed:', error instanceof Error ? error.message : error)
+    }
     Menu.setApplicationMenu(null)
     beginStartup()
     createTray()
@@ -2416,6 +2458,12 @@ ipcMain.handle('app:get-login-settings', () => getLoginItemState())
 
 ipcMain.handle('app:set-login-settings', (_event, openAtLogin) =>
   setLoginItemState(Boolean(openAtLogin)),
+)
+
+ipcMain.handle('app:get-preferences', () => readPreferences())
+
+ipcMain.handle('app:set-start-minimized', (_event, startMinimized) =>
+  savePreferences({ startMinimized: Boolean(startMinimized) }),
 )
 
 // -------------------------------------------------------------- save backup

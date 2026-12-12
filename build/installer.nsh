@@ -26,6 +26,7 @@
 
 !ifndef BUILD_UNINSTALLER
   Var MetroHadStartupTask
+  Var MetroHadStartupValue
 !endif
 
 ; Metro's window close button only hides it to the tray, and
@@ -41,18 +42,25 @@
 !macroend
 
 !macro customInit
+  StrCpy $MetroHadStartupValue "0"
   !insertmacro detectMetroStartupTask
   !insertmacro removeLegacySail
 !macroend
 
 ; Remember whether startup was enabled before the old version is uninstalled.
-; The 0.2.6 uninstaller deletes both the task and the Run value, so the Run
-; value has to be restored in customInstall, after uninstallOldVersion ran.
+; The uninstaller deletes both the task and the Run value, so the Run value has
+; to be restored in customInstall, after uninstallOldVersion ran. This covers
+; normal upgrades as well as the 0.2.6 task migration.
 ; Ask schtasks instead of testing the task file path: this is a 32-bit
 ; installer, so the file system redirector maps System32 to SysWOW64 and the
 ; real task file would be invisible.
 !macro detectMetroStartupTask
   StrCpy $MetroHadStartupTask "0"
+  ReadRegStr $R8 HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro"
+  StrCmp $R8 "" metroStartupValueChecked
+    StrCpy $MetroHadStartupValue "1"
+  metroStartupValueChecked:
+
   nsExec::ExecToStack '"$SYSDIR\schtasks.exe" /query /tn "com.local.metro"'
   Pop $R9
   Pop $R8
@@ -62,7 +70,9 @@
 !macroend
 
 !macro customInstall
+  StrCmp $MetroHadStartupValue "1" metroRestoreStartup
   StrCmp $MetroHadStartupTask "1" 0 metroStartupInstalled
+  metroRestoreStartup:
     WriteRegStr HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
     nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
     Pop $R9

@@ -190,6 +190,10 @@ export type UpdateState =
   | 'error'
   | 'disabled'
 
+export interface AppPreferences {
+  startMinimized: boolean
+}
+
 export interface UpdateStatus {
   state: UpdateState
   currentVersion: string
@@ -268,6 +272,8 @@ export interface LauncherAPI {
   openSaveBackupFolder: () => Promise<boolean>
   getLoginSettings: () => Promise<{ openAtLogin: boolean; launchItems?: unknown[] }>
   setLoginSettings: (openAtLogin: boolean) => Promise<{ openAtLogin: boolean; launchItems?: unknown[] }>
+  getPreferences: () => Promise<AppPreferences>
+  setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   window: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>

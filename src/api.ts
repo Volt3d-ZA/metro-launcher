@@ -1,4 +1,4 @@
-import type { CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
+import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
 
 const STORAGE_KEY = 'metro-launcher-library'
 const PROFILES_KEY = 'metro-launcher-profiles'
@@ -59,6 +59,16 @@ function makeId() {
 }
 
 const SAVE_BACKUP_KEY = 'metro-save-backup-settings'
+const PREFERENCES_KEY = 'metro-preferences'
+
+function browserPreferences(): AppPreferences {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? '{}')
+    return { startMinimized: Boolean(parsed.startMinimized) }
+  } catch {
+    return { startMinimized: false }
+  }
+}
 
 function readBrowserSaveBackupInput(): SaveBackupSettingsInput {
   try {
@@ -441,6 +451,12 @@ const browserApi: LauncherAPI = {
   openSaveBackupFolder: async () => false,
   getLoginSettings: async () => ({ openAtLogin: false, launchItems: [] }),
   setLoginSettings: async (openAtLogin) => ({ openAtLogin: Boolean(openAtLogin), launchItems: [] }),
+  getPreferences: async () => browserPreferences(),
+  setStartMinimized: async (startMinimized) => {
+    const next = { ...browserPreferences(), startMinimized: Boolean(startMinimized) }
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
+    return next
+  },
   window: {
     minimize: async () => undefined,
     toggleMaximize: async () => undefined,
