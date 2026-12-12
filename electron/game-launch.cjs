@@ -40,7 +40,7 @@ const KNOWN_EXIT_CODES = new Map([
     0xc0000022,
     {
       reason: 'Windows denied access to the game or one of its files.',
-      hint: 'Check that antivirus or ransomware protection did not quarantine files. Running Metro as administrator can also help.',
+      hint: 'Check that antivirus or ransomware protection did not quarantine files, and that your Windows account can read the game folder.',
     },
   ],
   [
@@ -120,30 +120,8 @@ function describeGameExit(code, signal) {
   }
 }
 
-function isEarlyLaunchFailure({
-  code,
-  signal,
-  error,
-  stopRequested = false,
-  elapsedMs = 0,
-  earlyWindowMs = EARLY_EXIT_WINDOW_MS,
-}) {
-  if (stopRequested) return false
-  // A spawn error (file locked, access denied, invalid executable) is always a
-  // launch failure, even if it takes a moment to surface.
-  if (error) return true
-  if (code === null || code === undefined) return false
-
-  // A launcher that hands off to another process and exits cleanly is normal.
-  // Only a non-zero exit inside the early window is treated as a failure.
-  if (unsignedExitCode(code) === 0) return false
-  return elapsedMs < earlyWindowMs
-}
-
 module.exports = {
   EARLY_EXIT_WINDOW_MS,
   describeGameExit,
-  isEarlyLaunchFailure,
-  formatExitCode,
   unsignedExitCode,
 }

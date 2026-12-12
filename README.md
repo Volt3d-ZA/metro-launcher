@@ -14,8 +14,8 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 - Automatic updates from GitHub Releases, with in-app progress and restart prompt
 - Track last played date and total play time automatically
 - Automatic local save data backups to external drives
-- Game Achievements 
-- Multiple local profiles 
+- Game achievements
+- Multiple local profiles
 
 ## Requirements
 
@@ -112,7 +112,7 @@ Metro can show the real achievement list for a game by using the same local-file
 - Achievement names, descriptions, and hidden flags come from the game's public Steam Community achievements page. Metro uses one static trophy icon and never downloads or displays per-achievement artwork.
 - Unlock state comes from Steam's local `UserGameStats_*.bin` change signal, or from local emulator save files in the standard Achievement Watcher locations (Goldberg, CODEX, EMPRESS, SKIDROW, SmartSteamEmu, CreamAPI, Reloaded, and the game's own folder).
 - Games are matched to a Steam AppID automatically by title. The AppID is stored on the game and can also be entered manually in the Add Game dialog.
-- Metro checks for changes every 15 seconds, and **SYNC ACHIEVEMENTS** forces an immediate check. New unlocks show a toast.
+- Metro checks for changes every 15 seconds while a game is running, and every few minutes otherwise. **SYNC ACHIEVEMENTS** forces an immediate check. New unlocks show a toast.
 - `achievement-cache\schema-<appid>.json` stores the public achievement definitions for seven days so Metro does not re-download them constantly.
 
 Until a local unlock file exists, Metro shows the full achievement list from Steam Community with every achievement locked. Once the game writes its achievement file, Metro updates the unlock state and removes the local play-time milestones. Private Steam profiles still show the achievement list, but their unlock state cannot be read from Steam Community.

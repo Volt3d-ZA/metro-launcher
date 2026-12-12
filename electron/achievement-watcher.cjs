@@ -17,10 +17,20 @@ const { promisify } = require('util')
 
 const execFileAsync = promisify(execFile)
 
-const USER_AGENT = 'Metro Launcher/0.2.3 (local achievement watcher)'
+const APP_VERSION = (() => {
+  try {
+    return require('../package.json').version
+  } catch {
+    return '0.0.0'
+  }
+})()
+
+const USER_AGENT = `Metro Launcher/${APP_VERSION} (local achievement watcher)`
 const STEAM_ID64_BASE = 76561197960265728n
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20000
+const SCHEMA_FAILURE_TTL_MS = 30 * 60 * 1000
+const STEAM_PATH_TTL_MS = 60 * 1000
 
 const EMULATOR_FILES = [
   'achievements.json',
@@ -36,9 +46,12 @@ const EMULATOR_FILES = [
 ]
 
 const schemaCache = new Map()
+const schemaFailureCache = new Map()
+const schemaInFlight = new Map()
 const sourceCache = new Map()
 let sourceScanCache = null
 let scanCount = 0
+let steamPathCache = { at: 0, value: null }
 
 function request(url, { redirects = 0, accept = 'text/html,application/json' } = {}) {
   return new Promise((resolve, reject) => {
@@ -204,7 +217,17 @@ async function fetchSchemaFromCommunity(appId, cacheDir) {
 
 async function getSchema(appId, cacheDir) {
   const memory = await readSchemaCache(appId)
-  if (memory) return memory
+  if (memory) {
+    schemaFailureCache.delete(appId)
+    return memory
+  }
+
+  // Games without a Steam Community achievement page would otherwise be
+  // requested again on every watcher tick. Back off for a few minutes instead.
+  const failure = schemaFailureCache.get(appId)
+  if (failure && Date.now() - failure.at < SCHEMA_FAILURE_TTL_MS) {
+    throw new Error(failure.message)
+  }
 
   try {
     const file = path.join(cacheDir, `schema-${appId}.json`)
@@ -213,6 +236,7 @@ async function getSchema(appId, cacheDir) {
       const schema = JSON.parse(await fs.readFile(file, 'utf-8'))
       if (Array.isArray(schema?.achievements) && schema.achievements.length > 0) {
         schemaCache.set(appId, { at: Date.now(), schema })
+        schemaFailureCache.delete(appId)
         return schema
       }
     }
@@ -220,7 +244,27 @@ async function getSchema(appId, cacheDir) {
     // Fetch from Steam Community below.
   }
 
-  return fetchSchemaFromCommunity(appId, cacheDir)
+  const pending = schemaInFlight.get(appId)
+  if (pending) return pending
+
+  const task = fetchSchemaFromCommunity(appId, cacheDir)
+    .then((schema) => {
+      schemaFailureCache.delete(appId)
+      return schema
+    })
+    .catch((error) => {
+      schemaFailureCache.set(appId, {
+        at: Date.now(),
+        message: error instanceof Error ? error.message : String(error),
+      })
+      throw error
+    })
+    .finally(() => {
+      if (schemaInFlight.get(appId) === task) schemaInFlight.delete(appId)
+    })
+
+  schemaInFlight.set(appId, task)
+  return task
 }
 
 function toUnlockTime(value) {
@@ -287,10 +331,15 @@ function parseBinaryKv(buffer) {
           offset += 4
           break
         case KV_WSTRING: {
-          let end = buffer.indexOf('\0\0', offset, 'utf16le')
-          if (end < 0) end = buffer.length
-          result[key] = buffer.toString('utf-16le', offset, end)
-          offset = end + 2
+          // UTF-16LE strings end with a single 16-bit null, i.e. two zero
+          // bytes at a 2-byte-aligned offset (relative to the string start).
+          let end = offset
+          while (end + 1 < buffer.length && !(buffer[end] === 0 && buffer[end + 1] === 0)) {
+            end += 2
+          }
+          const stop = Math.min(end, buffer.length - ((buffer.length - offset) % 2))
+          result[key] = buffer.toString('utf-16le', offset, stop)
+          offset = Math.min(end + 2, buffer.length)
           break
         }
         case KV_UINT64:
@@ -496,6 +545,10 @@ async function regList(root, key) {
 }
 
 async function findSteamPath() {
+  if (steamPathCache.at && Date.now() - steamPathCache.at < STEAM_PATH_TTL_MS) {
+    return steamPathCache.value
+  }
+
   const candidates = [
     await regQuery('HKCU', 'Software\\Valve\\Steam', 'SteamPath'),
     await regQuery('HKLM', 'SOFTWARE\\WOW6432Node\\Valve\\Steam', 'InstallPath'),
@@ -506,11 +559,13 @@ async function findSteamPath() {
   for (const candidate of candidates) {
     try {
       await fs.access(path.join(candidate, 'steam.exe'))
+      steamPathCache = { at: Date.now(), value: candidate }
       return candidate
     } catch {
       // Try the next candidate.
     }
   }
+  steamPathCache = { at: Date.now(), value: null }
   return null
 }
 
@@ -647,10 +702,8 @@ function parseSse(buffer) {
   const length = 24
   const expected = buffer.readInt32LE(0)
   const chunks = []
-  for (let i = 4; i + length <= buffer.length + length; i += length) {
-    const chunk = buffer.subarray(i, i + length)
-    if (chunk.length < length) break
-    chunks.push(chunk)
+  for (let i = 4; i + length <= buffer.length; i += length) {
+    chunks.push(buffer.subarray(i, i + length))
   }
   if (chunks.length !== expected) throw new Error('Unexpected stats.bin entry count')
 
@@ -736,7 +789,9 @@ function normalizeLocalRecords(local) {
     .filter(([key]) => !['SteamAchievements', 'Steam64', 'Steam'].includes(key))
     .map(([key, value]) => {
       const record = typeof value === 'object' && value !== null ? { ...value } : { Achieved: value }
-      const state = decodeHexNumber(record.State)
+      // SmartSteamEmu writes "0101" for an unlocked achievement, while other
+      // emulators store a little-endian hex number (e.g. "01000000").
+      const state = record.State === '0101' ? 1 : decodeHexNumber(record.State)
       if (state) {
         record.State = state
         if (record.CurProgress) record.CurProgress = decodeHexNumber(record.CurProgress)
@@ -987,10 +1042,20 @@ async function getScanStatus(customDirs = []) {
   }
 }
 
+function clearCaches() {
+  schemaCache.clear()
+  schemaFailureCache.clear()
+  schemaInFlight.clear()
+  sourceCache.clear()
+  sourceScanCache = null
+  steamPathCache = { at: 0, value: null }
+}
+
 module.exports = {
   lookupSteamGame,
   getAchievementData,
   getScanStatus,
+  clearCaches,
   findSteamPath,
   findSteamUsers,
   emulatorRoots,

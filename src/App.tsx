@@ -88,6 +88,7 @@ function startOfMonth(date = new Date()) {
 function normalizeGame(game: Game): Game {
   return {
     ...game,
+    executablePath: game.executablePath ?? '',
     totalPlaySeconds: game.totalPlaySeconds ?? 0,
     achievements: game.achievements ?? [],
   }
@@ -503,22 +504,30 @@ export default function App() {
       setToast(`${game.title} is already running.`)
       return
     }
-    const result = await api.launchGame(profileState.activeId, game.id, game.executablePath)
-    if (!result.ok) {
-      setToast(result.error ?? 'Could not launch this game.')
-      return
+    try {
+      const result = await api.launchGame(profileState.activeId, game.id, game.executablePath)
+      if (!result.ok) {
+        setToast(result.error ?? 'Could not launch this game.')
+        return
+      }
+      setToast(`Launching ${game.title} — play time is being tracked`)
+    } catch {
+      setToast('Could not launch this game.')
     }
-    setToast(`Launching ${game.title} — play time is being tracked`)
   }
 
   const handleStop = async (game: Game) => {
     if (!profileState) return
-    const result = await api.stopGame(profileState.activeId, game.id)
-    if (!result.ok) {
-      setToast(result.error ?? 'Could not stop this game.')
-      return
+    try {
+      const result = await api.stopGame(profileState.activeId, game.id)
+      if (!result.ok) {
+        setToast(result.error ?? 'Could not stop this game.')
+        return
+      }
+      setToast(`Stopping ${game.title}…`)
+    } catch {
+      setToast('Could not stop this game.')
     }
-    setToast(`Stopping ${game.title}…`)
   }
 
   const handleCreateShortcut = async (game: Game) => {

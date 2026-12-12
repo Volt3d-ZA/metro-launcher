@@ -1,6 +1,14 @@
 const https = require('https')
 
-const USER_AGENT = 'Metro Launcher/0.2.3 (local game library)'
+const APP_VERSION = (() => {
+  try {
+    return require('../package.json').version
+  } catch {
+    return '0.0.0'
+  }
+})()
+
+const USER_AGENT = `Metro Launcher/${APP_VERSION} (local game library)`
 const TIMEOUT_MS = 12000
 
 function request(url, { redirects = 0, binary = false, accept } = {}) {

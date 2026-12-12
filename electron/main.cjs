@@ -5,7 +5,7 @@ const path = require('path')
 const { pathToFileURL } = require('url')
 const { spawn } = require('child_process')
 const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
-const { lookupSteamGame, getAchievementData, getScanStatus, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
+const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 const {
   EARLY_EXIT_WINDOW_MS,
   describeGameExit,
@@ -53,6 +53,12 @@ let launchErrorDialogOpen = false
 const STARTUP_MIN_MS = 750
 const STARTUP_MAX_MS = 15000
 const STARTUP_PROGRESS_MS = 240
+const WATCHER_ACTIVE_MS = 15000
+const WATCHER_IDLE_MS = 5 * 60 * 1000
+const STEAM_LOOKUP_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000
+const STEAM_LOOKUP_FAILURE_TTL_MS = 30 * 60 * 1000
+const steamLookupCache = new Map()
+let lastWatcherSyncAt = 0
 let closingTimer = null
 const runningGames = new Map()
 let gameBackupStatuses = new Map()
@@ -1410,15 +1416,10 @@ async function drainAchievementToastQueue() {
 function presentAchievementToast(event) {
   return new Promise((resolve) => {
     let settled = false
-    let topmostTimer = null
 
     const finish = () => {
       if (settled) return
       settled = true
-      if (topmostTimer) {
-        clearInterval(topmostTimer)
-        topmostTimer = null
-      }
       if (achievementToastTimer) {
         clearTimeout(achievementToastTimer)
         achievementToastTimer = null
@@ -1438,40 +1439,15 @@ function presentAchievementToast(event) {
         launchToast && !launchToast.isDestroyed() && launchToast.isVisible()
       const stackOffset = launchVisible ? 104 : 0
 
-      const toast = new BrowserWindow({
+      const toast = createToastWindow({
         width,
         height,
         x: Math.round(workArea.x + workArea.width - width - margin),
         y: Math.round(workArea.y + workArea.height - height - margin - stackOffset),
-        frame: false,
-        transparent: true,
-        resizable: false,
-        movable: false,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        skipTaskbar: true,
-        alwaysOnTop: true,
-        focusable: false,
-        hasShadow: false,
-        show: false,
-        webPreferences: {
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-        },
+        url: toastUrl.href,
       })
 
       achievementToast = toast
-      toast.setAlwaysOnTop(true, 'screen-saver')
-      toast.setMenuBarVisibility(false)
-      toast.setIgnoreMouseEvents(true)
-      try {
-        toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-      } catch {
-        /* not supported on every platform */
-      }
-      toast.loadURL(toastUrl.href)
 
       toast.webContents.once('did-finish-load', () => {
         if (toast.isDestroyed()) return
@@ -1488,21 +1464,6 @@ function presentAchievementToast(event) {
           coverUrl: safeCover,
         })
         toast.webContents.executeJavaScript(`window.showAchievement(${payload})`).catch(() => {})
-      })
-
-      toast.once('ready-to-show', () => {
-        if (toast.isDestroyed()) return
-        toast.showInactive()
-        toast.moveTop()
-        topmostTimer = setInterval(() => {
-          if (toast.isDestroyed()) {
-            if (topmostTimer) clearInterval(topmostTimer)
-            topmostTimer = null
-            return
-          }
-          toast.setAlwaysOnTop(true, 'screen-saver')
-          toast.moveTop()
-        }, 500)
       })
 
       const life = event.summary ? ACHIEVEMENT_SUMMARY_TOAST_MS : ACHIEVEMENT_TOAST_MS
@@ -1529,7 +1490,7 @@ async function achievementSearchDirs() {
   for (const profile of state.profiles) {
     const games = await readLibraryFile(profile.id)
     for (const game of games) {
-      if (game.executablePath) dirs.push(path.dirname(game.executablePath))
+      if (typeof game?.executablePath === 'string') dirs.push(path.dirname(game.executablePath))
     }
   }
 
@@ -1540,22 +1501,50 @@ async function resolveSteamAppId(game) {
   const existing = Number(game.steamAppId)
   if (Number.isInteger(existing) && existing > 0) return existing
 
-  const match = await lookupSteamGame(game.title)
+  const title = String(game.title ?? '').trim()
+  if (!title) return null
+
+  const key = title.toLowerCase()
+  const cached = steamLookupCache.get(key)
+  if (cached) {
+    const ttl = cached.appId ? STEAM_LOOKUP_SUCCESS_TTL_MS : STEAM_LOOKUP_FAILURE_TTL_MS
+    if (Date.now() - cached.at < ttl) return cached.appId
+  }
+
+  const match = await lookupSteamGame(title)
   const appId = Number(match.appId)
-  return Number.isInteger(appId) && appId > 0 ? appId : null
+  const resolved = Number.isInteger(appId) && appId > 0 ? appId : null
+  steamLookupCache.set(key, { at: Date.now(), appId: resolved })
+  return resolved
 }
 
 async function syncAchievements(profileId, gameId) {
   const state = await getProfileState()
   const profiles = profileId ? state.profiles.filter((profile) => profile.id === profileId) : state.profiles
-  const customDirs = await achievementSearchDirs()
+  const libraries = new Map()
+
+  // Read each profile's library once. The game folders double as search
+  // locations for emulator saves, and the sync needs the same games below.
+  for (const profile of state.profiles) {
+    libraries.set(profile.id, await readLibraryFile(profile.id))
+  }
+
+  const customDirs = [
+    ...new Set(
+      [...libraries.values()]
+        .flat()
+        .map((game) => (typeof game?.executablePath === 'string' ? path.dirname(game.executablePath) : ''))
+        .filter(Boolean),
+    ),
+  ]
+
   const errors = []
   let synced = 0
   let unlocked = 0
   let unchanged = 0
 
   for (const profile of profiles) {
-    const games = await readLibraryFile(profile.id)
+    const games = libraries.get(profile.id) ?? []
     const targets = games.filter((game) => !gameId || game.id === gameId)
     if (targets.length === 0) continue
 
@@ -1621,7 +1610,7 @@ async function syncAchievements(profileId, gameId) {
           }
         })
 
-        const updated = {
+        const updated = withAutoAchievements({
           ...game,
           steamAppId: appId,
           achievementSource: result.source?.kind ?? 'steam',
@@ -1629,7 +1618,7 @@ async function syncAchievements(profileId, gameId) {
           achievements: [...manual, ...imported],
           steamLinked: true,
           lastAchievementSync: new Date().toISOString(),
-        }
+        })
 
         // Ignore timestamp-only changes so the watcher does not rewrite the library every tick.
         const comparable = { ...updated, lastAchievementSync: game.lastAchievementSync }
@@ -1662,14 +1651,38 @@ async function syncAchievements(profileId, gameId) {
 }
 
 let watcherRunning = false
-async function runWatcher() {
+let achievementSyncChain = Promise.resolve()
+
+// Serialize achievement scans. The game watcher, the exit handler and the
+// manual "sync" button all read-modify-write the same library files, so running
+// them at the same time could drop one of the updates.
+function queueAchievementSync(profileId, gameId) {
+  const run = () => syncAchievements(profileId, gameId)
+  const next = achievementSyncChain.then(run, run)
+  achievementSyncChain = next.catch(() => {})
+  return next
+}
+
+async function runWatcher(force = false) {
   if (watcherRunning) return
+  const activeGames = [...runningGames.values()]
+  if (activeGames.length === 0 && !force && Date.now() - lastWatcherSyncAt < WATCHER_IDLE_MS) return
+
   watcherRunning = true
   try {
-    await syncAchievements()
+    if (activeGames.length > 0) {
+      // While a game is running only that game's stats can change, so skip the
+      // full-library sweep and keep each tick cheap.
+      for (const entry of activeGames) {
+        await queueAchievementSync(entry.profileId, entry.gameId)
+      }
+    } else {
+      await queueAchievementSync()
+    }
   } catch {
     // The watcher retries on the next interval.
   } finally {
+    lastWatcherSyncAt = Date.now()
     watcherRunning = false
   }
 }
@@ -1680,7 +1693,7 @@ function restartWatcher() {
     watcherTimer = null
   }
 
-  watcherTimer = setInterval(runWatcher, 15000)
+  watcherTimer = setInterval(runWatcher, WATCHER_ACTIVE_MS)
   watcherTimer.unref?.()
   setTimeout(runWatcher, 4000).unref?.()
 }
@@ -1728,6 +1741,83 @@ function resolveTrayIconPath() {
   return resolveAppIconPath()
 }
 
+// Shared setup for the small frameless notification windows (startup, launch,
+// closing and achievement popups). Each caller only handles its own content and
+// lifetime; keeping the always-on-top and workspace flags in one place avoids
+// the popups drifting apart.
+function createToastWindow({
+  width,
+  height,
+  x,
+  y,
+  focusable = false,
+  topmostInterval = 500,
+  file,
+  url,
+}) {
+  const toast = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  let topmostTimer = null
+
+  toast.setAlwaysOnTop(true, 'screen-saver')
+  toast.setMenuBarVisibility(false)
+  toast.setIgnoreMouseEvents(true)
+  try {
+    toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  } catch {
+    /* not supported on every platform */
+  }
+
+  if (url) toast.loadURL(url)
+  else toast.loadFile(file)
+
+  toast.once('ready-to-show', () => {
+    if (toast.isDestroyed()) return
+    toast.showInactive()
+    toast.moveTop()
+    topmostTimer = setInterval(() => {
+      if (toast.isDestroyed()) {
+        if (topmostTimer) clearInterval(topmostTimer)
+        topmostTimer = null
+        return
+      }
+      toast.setAlwaysOnTop(true, 'screen-saver')
+      toast.moveTop()
+    }, topmostInterval)
+  })
+
+  toast.on('closed', () => {
+    if (topmostTimer) {
+      clearInterval(topmostTimer)
+      topmostTimer = null
+    }
+  })
+
+  return toast
+}
+
 function showClosingToast() {
   if (closingToast && !closingToast.isDestroyed()) return closingToast
 
@@ -1756,62 +1846,18 @@ function showClosingToast() {
     const height = 84
     const margin = 16
 
-    const toast = new BrowserWindow({
+    const toast = createToastWindow({
       width,
       height,
       x: Math.round(workArea.x + workArea.width - width - margin),
       y: Math.round(workArea.y + workArea.height - height - margin),
-      frame: false,
-      transparent: true,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
-      focusable: false,
-      hasShadow: false,
-      show: false,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
+      topmostInterval: 300,
+      file: path.join(__dirname, 'closing-toast.html'),
     })
 
     closingToast = toast
-    toast.setAlwaysOnTop(true, 'screen-saver')
-    toast.setMenuBarVisibility(false)
-    toast.setIgnoreMouseEvents(true)
-    try {
-      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    } catch {
-      /* not supported on every platform */
-    }
-    toast.loadFile(path.join(__dirname, 'closing-toast.html'))
-
-    let topmostTimer = null
-    toast.once('ready-to-show', () => {
-      if (toast.isDestroyed()) return
-      toast.showInactive()
-      toast.moveTop()
-      topmostTimer = setInterval(() => {
-        if (toast.isDestroyed()) {
-          if (topmostTimer) clearInterval(topmostTimer)
-          topmostTimer = null
-          return
-        }
-        toast.setAlwaysOnTop(true, 'screen-saver')
-        toast.moveTop()
-      }, 300)
-    })
 
     toast.on('closed', () => {
-      if (topmostTimer) {
-        clearInterval(topmostTimer)
-        topmostTimer = null
-      }
       if (closingToast === toast) closingToast = null
     })
 
@@ -2082,63 +2128,21 @@ function showStartupToast() {
     const width = 420
     const height = 116
 
-    const toast = new BrowserWindow({
+    const toast = createToastWindow({
       width,
       height,
       x: Math.round(workArea.x + (workArea.width - width) / 2),
       y: Math.round(workArea.y + (workArea.height - height) / 2),
-      frame: false,
-      transparent: true,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
-      focusable: false,
-      hasShadow: false,
-      show: false,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
+      file: path.join(__dirname, 'startup-toast.html'),
     })
 
     startupToast = toast
-    toast.setAlwaysOnTop(true, 'screen-saver')
-    toast.setMenuBarVisibility(false)
-    toast.setIgnoreMouseEvents(true)
-    try {
-      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    } catch {
-      /* not supported on every platform */
-    }
-    toast.loadFile(path.join(__dirname, 'startup-toast.html'))
 
-    let topmostTimer = null
     toast.once('ready-to-show', () => {
-      if (toast.isDestroyed()) return
-      toast.showInactive()
-      toast.moveTop()
-      setStartupProgress(0.15)
-      topmostTimer = setInterval(() => {
-        if (toast.isDestroyed()) {
-          if (topmostTimer) clearInterval(topmostTimer)
-          topmostTimer = null
-          return
-        }
-        toast.setAlwaysOnTop(true, 'screen-saver')
-        toast.moveTop()
-      }, 500)
+      if (!toast.isDestroyed()) setStartupProgress(0.15)
     })
 
     toast.on('closed', () => {
-      if (topmostTimer) {
-        clearInterval(topmostTimer)
-        topmostTimer = null
-      }
       if (startupToast === toast) startupToast = null
       if (startupRevealTimer) {
         clearTimeout(startupRevealTimer)
@@ -2243,40 +2247,16 @@ function showLaunchToast(gameTitle, coverUrl) {
     const height = 96
     const margin = 16
 
-    const toast = new BrowserWindow({
+    const toast = createToastWindow({
       width,
       height,
       x: Math.round(workArea.x + workArea.width - width - margin),
       y: Math.round(workArea.y + workArea.height - height - margin),
-      frame: false,
-      transparent: true,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
       focusable: true,
-      hasShadow: false,
-      show: false,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
+      url: toastUrl.href,
     })
 
     launchToast = toast
-    toast.setAlwaysOnTop(true, 'screen-saver')
-    toast.setMenuBarVisibility(false)
-    toast.setIgnoreMouseEvents(true)
-    try {
-      toast.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    } catch {
-      /* not supported on every platform */
-    }
-    toast.loadURL(toastUrl.href)
 
     toast.webContents.once('did-finish-load', () => {
       if (toast.isDestroyed()) return
@@ -2289,32 +2269,12 @@ function showLaunchToast(gameTitle, coverUrl) {
       toast.webContents.executeJavaScript(`window.setToastData(${payload})`).catch(() => {})
     })
 
-    let topmostTimer = null
-    toast.once('ready-to-show', () => {
-      if (toast.isDestroyed()) return
-      toast.showInactive()
-      toast.moveTop()
-      topmostTimer = setInterval(() => {
-        if (toast.isDestroyed()) {
-          if (topmostTimer) clearInterval(topmostTimer)
-          topmostTimer = null
-          return
-        }
-        toast.setAlwaysOnTop(true, 'screen-saver')
-        toast.moveTop()
-      }, 500)
-    })
-
     const timer = setTimeout(() => {
       if (!toast.isDestroyed()) toast.close()
     }, 7000)
     launchToastTimer = timer
 
     toast.on('closed', () => {
-      if (topmostTimer) {
-        clearInterval(topmostTimer)
-        topmostTimer = null
-      }
       if (launchToast === toast) launchToast = null
       if (launchToastTimer === timer) {
         clearTimeout(timer)
@@ -2390,10 +2350,11 @@ function createWindow() {
     return { action: 'deny' }
   })
 
-  const url = isDev
-    ? 'http://localhost:5173'
-    : `file://${path.join(__dirname, '..', 'dist', 'index.html').replace(/\\/g, '/')}`
-  mainWindow.loadURL(url)
+  if (isDev) {
+    mainWindow.loadURL('http://localhost:5173')
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+  }
 }
 
 const isPrimaryInstance = app.requestSingleInstanceLock()
@@ -2666,7 +2627,7 @@ ipcMain.handle('steam:search', async (_event, term) => searchSteamCatalog(term))
 // ------------------------------------------------------------------ steam
 
 ipcMain.handle('steam:lookup', async (_event, title) => lookupSteamGame(title))
-ipcMain.handle('achievements:sync', async (_event, profileId, gameId) => syncAchievements(profileId, gameId))
+ipcMain.handle('achievements:sync', async (_event, profileId, gameId) => queueAchievementSync(profileId, gameId))
 ipcMain.handle('achievements:status', async () => {
   const customDirs = await achievementSearchDirs()
   return { ...(await getScanStatus(customDirs)), cachePath: achievementCachePath }
@@ -2909,7 +2870,7 @@ async function handleChildExit(key, entry, info) {
     void reportGameLaunchFailure(
       entry,
       `${entry.title} could not be started.`,
-      `${reasons[spawnCode] || info.error.message || 'Windows could not start the game executable.'}\n\nThis is often caused by security software blocking the file or a required dependency being missing. Try running Metro as administrator or allow the game in your antivirus.`,
+      `${reasons[spawnCode] || info.error.message || 'Windows could not start the game executable.'}\n\nThis is often caused by security software blocking the file or a required dependency being missing. Try starting the game directly from its folder to see whether Windows asks for elevated rights, and allow the game in your antivirus.`,
     )
     void finishGameSession(key, entry, { failed: true })
     return
@@ -2968,9 +2929,14 @@ async function finishGameSession(key, entry, options = {}) {
     }
   }
 
-  // Give the game a moment to flush its save files before scanning.
+  // Give the game a moment to flush its save files before scanning. Steam
+  // updates its achievement stats at the same time, so refresh this game's
+  // achievements while the save scan runs.
   await new Promise((resolve) => setTimeout(resolve, 2500))
-  await runGameExitSaveBackup(entry.profileId, entry.gameId, entry.title)
+  await Promise.all([
+    queueAchievementSync(entry.profileId, entry.gameId).catch(() => {}),
+    runGameExitSaveBackup(entry.profileId, entry.gameId, entry.title),
+  ])
 }
 
 ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) => {
@@ -3298,6 +3264,9 @@ ipcMain.handle('app:clear-achievement-cache', async () => {
   try {
     await fs.rm(achievementCachePath, { recursive: true, force: true })
     await fs.mkdir(achievementCachePath, { recursive: true })
+    // Drop the in-memory copies too, otherwise the next sync keeps using the
+    // definitions that were just deleted until Metro restarts.
+    clearCaches()
     return { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

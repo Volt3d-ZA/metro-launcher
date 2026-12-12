@@ -33,8 +33,9 @@
 ; pipeline on every machine (nsExec does not expand %SYSTEMROOT%), which
 ; leaves Metro running while the installer tries to replace its files.
 !macro customCheckAppRunning
-  ReadEnvStr $R8 "USERNAME"
-  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}" /FI "USERNAME eq $R8"'
+  ; Kill any running copy for every account so an elevated installer can
+  ; replace the files even when Metro was started by a standard user.
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}"'
   Pop $R8
   Sleep 500
 !macroend

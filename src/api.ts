@@ -3,6 +3,7 @@ import type { CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFail
 const STORAGE_KEY = 'metro-launcher-library'
 const PROFILES_KEY = 'metro-launcher-profiles'
 const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '#4dd0e1']
+const BROWSER_VERSION = `${__APP_VERSION__} (browser preview)`
 
 function libraryKey(profileId: string) {
   return `metro-launcher-library-${profileId}`
@@ -376,10 +377,10 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'Desktop shortcuts are only available in the desktop app.',
   }),
-  getVersion: async () => '0.2.3 (browser preview)',
+  getVersion: async () => BROWSER_VERSION,
   getUpdateStatus: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.3 (browser preview)',
+    currentVersion: BROWSER_VERSION,
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',
@@ -387,7 +388,7 @@ const browserApi: LauncherAPI = {
   }),
   checkForUpdates: async (): Promise<UpdateStatus> => ({
     state: 'disabled',
-    currentVersion: '0.2.3 (browser preview)',
+    currentVersion: BROWSER_VERSION,
     availableVersion: null,
     percent: 0,
     message: 'Updates are available in the installed version of Metro.',
