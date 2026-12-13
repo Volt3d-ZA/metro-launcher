@@ -3,7 +3,7 @@ const { autoUpdater } = require('electron-updater')
 const fs = require('fs/promises')
 const path = require('path')
 const { pathToFileURL } = require('url')
-const { spawn } = require('child_process')
+const { spawn, execFile } = require('child_process')
 const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 const {
@@ -30,6 +30,7 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 let mainWindow = null
 let profilesCache = null
 let preferencesCache = null
+const fileVersionCache = new Map()
 let startHidden = false
 let showRequested = false
 let watcherTimer = null
@@ -148,6 +149,66 @@ async function pathSize(targetPath) {
     total += await pathSize(path.join(targetPath, entry.name))
   }
   return total
+}
+
+// Read the executable's Windows version resource. ProductVersion is what
+// vendors usually show as the game version; FileVersion is the fallback.
+async function readExecutableVersion(executablePath) {
+  if (process.platform !== 'win32') return null
+  const target = String(executablePath || '').trim()
+  if (!target) return null
+
+  let stats
+  try {
+    stats = await fs.stat(target)
+  } catch {
+    return null
+  }
+  if (!stats.isFile()) return null
+
+  // Re-read when the file is replaced, but keep repeated selections instant.
+  const cacheKey = `${target.toLowerCase()}:${stats.mtimeMs}:${stats.size}`
+  if (fileVersionCache.has(cacheKey)) return fileVersionCache.get(cacheKey)
+
+  const script =
+    '$info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:METRO_VERSION_FILE); ' +
+    '$value = $info.ProductVersion; ' +
+    'if (-not $value) { $value = $info.FileVersion }; ' +
+    '[Console]::Out.Write($value)'
+
+  const powershell = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  )
+
+  const version = await new Promise((resolve) => {
+    execFile(
+      powershell,
+      ['-NoProfile', '-NonInteractive', '-NoLogo', '-Command', script],
+      {
+        windowsHide: true,
+        timeout: 5000,
+        env: { ...process.env, METRO_VERSION_FILE: target },
+      },
+      (error, stdout) => {
+        if (error) {
+          resolve(null)
+          return
+        }
+        // Some version resources surface as "1, 0, 7, 1".
+        const value = String(stdout || '')
+          .replace(/,\s*/g, '.')
+          .trim()
+        resolve(value || null)
+      },
+    )
+  })
+
+  fileVersionCache.set(cacheKey, version)
+  return version
 }
 
 async function readLibraryFile(profileId) {
@@ -2670,6 +2731,9 @@ ipcMain.handle('image:to-data-url', async (_event, filePath) => {
 
 ipcMain.handle('cover:fetch', async (_event, title, appId) => fetchCoverArt(title, appId))
 ipcMain.handle('game:info', async (_event, title, appId) => fetchGameInfo(title, appId))
+ipcMain.handle('game:version', async (_event, executablePath) =>
+  readExecutableVersion(executablePath),
+)
 ipcMain.handle('steam:search', async (_event, term) => searchSteamCatalog(term))
 
 // ------------------------------------------------------------------ steam

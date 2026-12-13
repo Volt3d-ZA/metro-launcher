@@ -11,6 +11,7 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 ## Features (v1)
 
 - Automatic cover art.
+- Automatic game version detection in the details panel
 - Automatic updates from GitHub Releases, with in-app progress and restart prompt
 - Track last played date and total play time automatically
 - Automatic local save data backups to external drives

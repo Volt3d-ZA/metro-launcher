@@ -205,8 +205,14 @@ export default function App() {
   const [peekModal, setPeekModal] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
   const [version, setVersion] = useState('')
   const [libraryPath, setLibraryPath] = useState('')
+  const [gameVersion, setGameVersion] = useState<{
+    path: string
+    value: string | null
+    loading: boolean
+  } | null>(null)
   const infoAttempted = useRef<Set<string>>(new Set())
   const infoInFlight = useRef<Set<string>>(new Set())
+  const versionCache = useRef<Map<string, string | null>>(new Map())
   const [infoState, setInfoState] = useState<{
     gameId: string
     status: 'loading' | 'error'
@@ -462,6 +468,47 @@ export default function App() {
 
   const selected = games.find((game) => game.id === selectedId) ?? filtered[0] ?? games[0] ?? null
   const infoForSelected = selected && infoState?.gameId === selected.id ? infoState : null
+
+  useEffect(() => {
+    const executablePath = selected?.executablePath?.trim() ?? ''
+    if (!executablePath) {
+      setGameVersion(null)
+      return
+    }
+    let cancelled = false
+    if (versionCache.current.has(executablePath)) {
+      setGameVersion({
+        path: executablePath,
+        value: versionCache.current.get(executablePath) ?? null,
+        loading: false,
+      })
+      return
+    }
+    setGameVersion({ path: executablePath, value: null, loading: true })
+    api
+      .getGameVersion(executablePath)
+      .then((value) => {
+        const resolved = value || null
+        versionCache.current.set(executablePath, resolved)
+        if (!cancelled) setGameVersion({ path: executablePath, value: resolved, loading: false })
+      })
+      .catch(() => {
+        versionCache.current.set(executablePath, null)
+        if (!cancelled) setGameVersion({ path: executablePath, value: null, loading: false })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selected?.executablePath])
+
+  const selectedVersion =
+    gameVersion && gameVersion.path === selected?.executablePath?.trim()
+      ? gameVersion.loading
+        ? 'Detecting…'
+        : gameVersion.value ?? 'Unknown'
+      : selected?.executablePath
+        ? 'Detecting…'
+        : 'Unknown'
 
   useEffect(() => {
     if (loading || !profileState || !selected || hasGameInfo(selected)) return
@@ -1090,6 +1137,7 @@ export default function App() {
               <h3>GAME DETAILS</h3>
               <dl>
                 <div><dt>Title</dt><dd>{selected.title}</dd></div>
+                <div><dt>Version</dt><dd>{selectedVersion}</dd></div>
                 <div><dt>Added</dt><dd>{formatDate(selected.addedAt)}</dd></div>
                 <div><dt>Last played</dt><dd>{formatDate(selected.lastPlayed)}</dd></div>
                 <div><dt>Favorite</dt><dd>{selected.favorite ? 'Yes' : 'No'}</dd></div>

@@ -347,6 +347,7 @@ const browserApi: LauncherAPI = {
   fetchGameInfo: async (): Promise<GameInfoResult> => ({
     error: 'Game details are only available in the desktop app.',
   }),
+  getGameVersion: async () => null,
   searchSteamGames: async (term) => browserSearchSteamGames(term),
   lookupSteamGame: async (title) => {
     const result = await browserFetchCoverArt(title)

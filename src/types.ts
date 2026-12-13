@@ -230,6 +230,7 @@ export interface LauncherAPI {
   readImageAsDataUrl: (filePath: string) => Promise<string>
   fetchCoverArt: (title: string, appId?: number) => Promise<CoverArtResult>
   fetchGameInfo: (title: string, appId?: number) => Promise<GameInfoResult>
+  getGameVersion: (executablePath: string) => Promise<string | null>
   searchSteamGames: (term: string) => Promise<SteamSearchResult[]>
   lookupSteamGame: (title: string) => Promise<CoverArtResult>
   syncAchievements: (profileId?: string, gameId?: string) => Promise<AchievementSyncResult>
