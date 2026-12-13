@@ -7,13 +7,20 @@
 // setting as off. Metro therefore manages the registry value itself, always
 // storing a quoted path, and keeps the old Sail entry from lingering after an
 // upgrade (carrying the user's preference over to Metro).
+//
+// The Run value can disappear during an upgrade (the old uninstaller removes
+// it) or be changed by another tool. Metro stores the real preference in
+// preferences.json and calls syncLoginItem() on every launch, so a missing or
+// corrupted entry is rebuilt from the user's choice.
 
 const { execFile } = require('child_process')
 const path = require('path')
 
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
-const STARTUP_APPROVED_KEY =
-  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run'
+const STARTUP_APPROVED_KEYS = [
+  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run',
+  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run32',
+]
 const VALUE_NAME = 'com.local.metro'
 const LEGACY_METRO_NAMES = ['Metro', 'metro-launcher']
 const REG_EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
@@ -60,12 +67,20 @@ function commandExecutable(data) {
   return end > 0 ? value.slice(1, end) : value
 }
 
+function isCurrentExecutable(data) {
+  return commandExecutable(data).toLowerCase() === process.execPath.toLowerCase()
+}
+
+function isCurrentCommand(data) {
+  return String(data || '').trim() === quotedExecutable()
+}
+
 function isSailEntry(data) {
   return /sail-launcher/i.test(data) && /sail\.exe/i.test(data)
 }
 
 function isMetroEntry(data) {
-  return /metro-launcher/i.test(data) || commandExecutable(data).toLowerCase() === process.execPath.toLowerCase()
+  return /metro-launcher/i.test(data) || isCurrentExecutable(data)
 }
 
 // Windows stores a 12-byte flag blob per startup item. The low bit of the
@@ -77,43 +92,53 @@ function isStartupApprovedDisabled(values, name) {
   return Number.isFinite(firstByte) ? (firstByte & 1) === 1 : false
 }
 
+async function clearStartupApproved(name) {
+  await Promise.all(STARTUP_APPROVED_KEYS.map((key) => deleteValue(key, name)))
+}
+
 async function removeLegacyEntries(runValues) {
   for (const value of runValues) {
     if (value.name === VALUE_NAME) continue
     const legacyMetro = LEGACY_METRO_NAMES.includes(value.name) && isMetroEntry(value.data)
     if (!legacyMetro && !isSailEntry(value.data)) continue
     await deleteValue(RUN_KEY, value.name)
-    await deleteValue(STARTUP_APPROVED_KEY, value.name)
+    await clearStartupApproved(value.name)
   }
 }
 
+function launchItemsFor(entry, enabled) {
+  if (!entry) return []
+  return [
+    {
+      name: VALUE_NAME,
+      path: commandExecutable(entry.data),
+      args: [],
+      scope: 'user',
+      enabled,
+    },
+  ]
+}
+
 async function getLoginItemState() {
-  const [runValues, approvedValues] = await Promise.all([
+  const [runValues, ...approvedGroups] = await Promise.all([
     readValues(RUN_KEY),
-    readValues(STARTUP_APPROVED_KEY),
+    ...STARTUP_APPROVED_KEYS.map((key) => readValues(key)),
   ])
+  const approvedValues = approvedGroups.flat()
   const entry = runValues.find((value) => value.name === VALUE_NAME)
-  const enabled = Boolean(entry) && !isStartupApprovedDisabled(approvedValues, VALUE_NAME)
+  const blocked = Boolean(entry) && isStartupApprovedDisabled(approvedValues, VALUE_NAME)
+  const enabled = Boolean(entry) && !blocked
   return {
     openAtLogin: enabled,
-    launchItems: entry
-      ? [
-          {
-            name: VALUE_NAME,
-            path: commandExecutable(entry.data),
-            args: [],
-            scope: 'user',
-            enabled,
-          },
-        ]
-      : [],
+    blocked,
+    launchItems: launchItemsFor(entry, enabled),
   }
 }
 
 async function setLoginItemState(openAtLogin) {
   // Re-enabling must also clear a Task Manager "disabled" flag, otherwise
   // Windows keeps ignoring the Run entry even after it is written again.
-  await deleteValue(STARTUP_APPROVED_KEY, VALUE_NAME)
+  await clearStartupApproved(VALUE_NAME)
 
   if (openAtLogin) {
     await writeValue(RUN_KEY, VALUE_NAME, quotedExecutable())
@@ -126,29 +151,62 @@ async function setLoginItemState(openAtLogin) {
   return getLoginItemState()
 }
 
-async function migrateLoginItem() {
-  const runValues = await readValues(RUN_KEY)
+// Reconcile the Run entry with the stored preference. Pass undefined on the
+// first launch of an older install to infer the choice from any existing
+// Metro or Sail startup entry.
+async function syncLoginItem(preference) {
+  const [runValues, ...approvedGroups] = await Promise.all([
+    readValues(RUN_KEY),
+    ...STARTUP_APPROVED_KEYS.map((key) => readValues(key)),
+  ])
+  const approvedValues = approvedGroups.flat()
   const ours = runValues.find((value) => value.name === VALUE_NAME)
-  const sailEntries = runValues.filter((value) => isSailEntry(value.data))
-
-  // Drop the stale entry that pointed at Sail.exe, and keep the user's prior
-  // "run at startup" choice by registering Metro instead.
-  for (const entry of sailEntries) {
-    await deleteValue(RUN_KEY, entry.name)
-    await deleteValue(STARTUP_APPROVED_KEY, entry.name)
-  }
-  if (sailEntries.length > 0 && !ours) {
-    await writeValue(RUN_KEY, VALUE_NAME, quotedExecutable())
-  } else if (ours && ours.data.trim() !== quotedExecutable()) {
-    // Repair paths written unquoted by older Metro versions.
-    await writeValue(RUN_KEY, VALUE_NAME, quotedExecutable())
-  }
+  const previous = ours?.data ?? null
+  const priorMetro = runValues.some(
+    (value) =>
+      value.name !== VALUE_NAME &&
+      LEGACY_METRO_NAMES.includes(value.name) &&
+      isMetroEntry(value.data),
+  )
+  const priorSail = runValues.some((value) => isSailEntry(value.data))
+  const desired =
+    typeof preference === 'boolean' ? preference : Boolean(ours || priorMetro || priorSail)
 
   await removeLegacyEntries(runValues)
+
+  const disabledInWindows = isStartupApprovedDisabled(approvedValues, VALUE_NAME)
+  let changed = false
+  if (desired) {
+    if (!ours || !isCurrentCommand(ours.data)) {
+      // Rebuild a missing, unquoted or foreign value. Keep a Task Manager
+      // "disabled" flag: that is an explicit Windows choice, and clearing it
+      // would silently re-enable startup. Settings shows a hint instead.
+      if (!disabledInWindows) {
+        await clearStartupApproved(VALUE_NAME)
+      }
+      await writeValue(RUN_KEY, VALUE_NAME, quotedExecutable())
+      changed = true
+    }
+  } else if (ours) {
+    await deleteValue(RUN_KEY, VALUE_NAME)
+    await clearStartupApproved(VALUE_NAME)
+    changed = true
+  }
+
+  let state
+  if (!changed) {
+    const entry = runValues.find((value) => value.name === VALUE_NAME)
+    const blocked = Boolean(entry) && isStartupApprovedDisabled(approvedValues, VALUE_NAME)
+    const enabled = Boolean(entry) && !blocked
+    state = { openAtLogin: enabled, blocked, launchItems: launchItemsFor(entry, enabled) }
+  } else {
+    state = await getLoginItemState()
+  }
+  return { ...state, preference: desired, changed, previous }
 }
 
 module.exports = {
   getLoginItemState,
   setLoginItemState,
-  migrateLoginItem,
+  syncLoginItem,
 }

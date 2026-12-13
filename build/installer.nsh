@@ -70,8 +70,21 @@
 !macroend
 
 !macro customInstall
-  StrCmp $MetroHadStartupValue "1" metroRestoreStartup
-  StrCmp $MetroHadStartupTask "1" 0 metroStartupInstalled
+  ; The app stores its effective startup choice outside the install folder.
+  ; "enabled" lets an upgrade restore the Run value even when the old
+  ; uninstaller removed it; "disabled" keeps a Task Manager disable intact.
+  ; An older install has no marker, so fall back to the Run value/task.
+  IfFileExists "$APPDATA\metro-launcher\startup-enabled" 0 metroStartupMarkerMissing
+    FileOpen $R7 "$APPDATA\metro-launcher\startup-enabled" r
+    FileRead $R7 $R8
+    FileClose $R7
+    StrCmp $R8 "disabled" metroStartupInstalled metroRestoreStartup
+
+  metroStartupMarkerMissing:
+    StrCmp $MetroHadStartupValue "1" metroRestoreStartup
+    StrCmp $MetroHadStartupTask "1" metroRestoreStartup
+    Goto metroStartupInstalled
+
   metroRestoreStartup:
     WriteRegStr HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
     nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'

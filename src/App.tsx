@@ -1329,6 +1329,7 @@ function SettingsPage({
 }) {
   const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup'>('system')
   const [runOnStartup, setRunOnStartup] = useState(false)
+  const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [storageBusy, setStorageBusy] = useState(false)
@@ -1392,7 +1393,10 @@ function SettingsPage({
     api
       .getLoginSettings()
       .then((settings) => {
-        if (!cancelled) setRunOnStartup(Boolean(settings?.openAtLogin))
+        if (!cancelled) {
+          setRunOnStartup(Boolean(settings?.openAtLogin))
+          setStartupBlocked(Boolean(settings?.blocked))
+        }
       })
       .catch(() => {
         /* keep default off */
@@ -1404,12 +1408,16 @@ function SettingsPage({
 
   const toggleRunOnStartup = async () => {
     const next = !runOnStartup
+    const previousBlocked = startupBlocked
     setRunOnStartup(next)
+    setStartupBlocked(false)
     try {
       const settings = await api.setLoginSettings(next)
       setRunOnStartup(Boolean(settings?.openAtLogin))
+      setStartupBlocked(Boolean(settings?.blocked))
     } catch {
       setRunOnStartup(!next)
+      setStartupBlocked(previousBlocked)
     }
   }
 
@@ -1640,6 +1648,12 @@ function SettingsPage({
                 {runOnStartup ? 'RUN ON STARTUP: ON' : 'RUN ON STARTUP: OFF'}
               </button>
             </div>
+            {startupBlocked && (
+              <p className="muted-copy settings-copy startup-blocked">
+                Windows has this startup item disabled in Task Manager. Turn Run on startup off and on
+                again to re-enable it.
+              </p>
+            )}
             <p className="muted-copy settings-copy">
               Start Metro in the notification area instead of showing the main window.
             </p>

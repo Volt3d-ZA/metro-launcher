@@ -12,7 +12,7 @@ const {
   unsignedExitCode,
 } = require('./game-launch.cjs')
 const { listProcessesUnder } = require('./process-tracker.cjs')
-const { getLoginItemState, setLoginItemState, migrateLoginItem } = require('./login-item.cjs')
+const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
@@ -105,9 +105,12 @@ async function readJsonFile(filePath, fallback) {
 const DEFAULT_PREFERENCES = { startMinimized: false }
 
 function normalizePreferences(value) {
-  return {
-    startMinimized: Boolean(value && typeof value === 'object' && value.startMinimized),
-  }
+  const source = value && typeof value === 'object' ? value : {}
+  const preferences = { startMinimized: Boolean(source.startMinimized) }
+  // Keep "not chosen yet" distinct from an explicit off so the first launch
+  // can adopt an existing Run entry.
+  if (typeof source.runOnStartup === 'boolean') preferences.runOnStartup = source.runOnStartup
+  return preferences
 }
 
 async function readPreferences() {
@@ -124,6 +127,40 @@ async function savePreferences(patch) {
   await fs.writeFile(preferencesPath, JSON.stringify(next, null, 2), 'utf-8')
   preferencesCache = next
   return next
+}
+
+const startupMarkerPath = path.join(userDataPath, 'startup-enabled')
+const startupLogPath = path.join(userDataPath, 'startup.log')
+
+// The installer cannot parse preferences.json, so it reads this marker when
+// restoring the Run entry after removing the old version. It stores the
+// effective choice, including a Windows Task Manager disable.
+async function setStartupMarker(enabled) {
+  try {
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(startupMarkerPath, enabled ? 'enabled' : 'disabled', 'utf-8')
+  } catch {
+    /* the app repairs the Run entry on its next launch */
+  }
+}
+
+async function logStartup(message) {
+  try {
+    const line = `${new Date().toISOString()} ${message}\n`
+    await fs.mkdir(userDataPath, { recursive: true })
+    try {
+      const stats = await fs.stat(startupLogPath)
+      if (stats.size > 64 * 1024) {
+        await fs.writeFile(startupLogPath, line, 'utf-8')
+        return
+      }
+    } catch {
+      /* first write */
+    }
+    await fs.appendFile(startupLogPath, line, 'utf-8')
+  } catch {
+    /* diagnostics must never block startup */
+  }
 }
 
 async function pathSize(targetPath) {
@@ -2467,17 +2504,46 @@ if (!isPrimaryInstance) {
   })
 
   app.whenReady().then(async () => {
-    await migrateLegacyUserData()
     try {
-      await migrateLoginItem()
+      await migrateLegacyUserData()
     } catch (error) {
-      console.warn('Startup item migration failed:', error instanceof Error ? error.message : error)
+      // A failed migration must never keep the tray and window from opening.
+      console.warn('Legacy data migration failed:', error instanceof Error ? error.message : error)
     }
+    let preferences = null
     try {
-      startHidden = (await readPreferences()).startMinimized
+      preferences = await readPreferences()
     } catch (error) {
       console.warn('Reading preferences failed:', error instanceof Error ? error.message : error)
     }
+    startHidden = Boolean(preferences?.startMinimized)
+
+    await logStartup(
+      `Launch ${app.getVersion()} from ${process.execPath}; argv=${JSON.stringify(process.argv.slice(1))}`,
+    )
+    try {
+      const desired =
+        preferences && typeof preferences.runOnStartup === 'boolean'
+          ? preferences.runOnStartup
+          : undefined
+      const login = await syncLoginItem(desired)
+      if (!preferences || preferences.runOnStartup !== login.preference) {
+        await savePreferences({ runOnStartup: login.preference })
+      }
+      await setStartupMarker(login.openAtLogin)
+      await logStartup(
+        `Startup preference=${login.preference}; effective=${login.openAtLogin}; ` +
+          `blocked=${login.blocked}; changed=${login.changed}; ` +
+          `previous=${login.previous ?? 'none'}; ` +
+          `entry=${login.launchItems?.[0]?.path ?? 'none'}`,
+      )
+    } catch (error) {
+      await logStartup(
+        `Startup sync failed: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      console.warn('Startup item sync failed:', error instanceof Error ? error.message : error)
+    }
+
     Menu.setApplicationMenu(null)
     beginStartup()
     createTray()
@@ -2517,9 +2583,22 @@ if (!isPrimaryInstance) {
 
 ipcMain.handle('app:get-login-settings', () => getLoginItemState())
 
-ipcMain.handle('app:set-login-settings', (_event, openAtLogin) =>
-  setLoginItemState(Boolean(openAtLogin)),
-)
+ipcMain.handle('app:set-login-settings', async (_event, openAtLogin) => {
+  const requested = Boolean(openAtLogin)
+  const state = await setLoginItemState(requested)
+  try {
+    await savePreferences({ runOnStartup: requested })
+    await setStartupMarker(state.openAtLogin)
+    await logStartup(
+      `User set startup=${requested}; effective=${state.openAtLogin}; blocked=${state.blocked}`,
+    )
+  } catch (error) {
+    await logStartup(
+      `Saving startup preference failed: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  return state
+})
 
 ipcMain.handle('app:get-preferences', () => readPreferences())
 

@@ -1932,6 +1932,11 @@ input:focus-visible {
   margin-bottom: 16px;
 }
 
+.startup-blocked {
+  margin-top: -6px;
+  color: var(--accent);
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;
