@@ -110,6 +110,13 @@ function normalizePreferences(value) {
   // Keep "not chosen yet" distinct from an explicit off so the first launch
   // can adopt an existing Run entry.
   if (typeof source.runOnStartup === 'boolean') preferences.runOnStartup = source.runOnStartup
+  if (
+    source.runOnStartupSource === 'user' ||
+    source.runOnStartupSource === 'migrated' ||
+    source.runOnStartupSource === 'default'
+  ) {
+    preferences.runOnStartupSource = source.runOnStartupSource
+  }
   return preferences
 }
 
@@ -160,6 +167,20 @@ async function logStartup(message) {
     await fs.appendFile(startupLogPath, line, 'utf-8')
   } catch {
     /* diagnostics must never block startup */
+  }
+}
+
+// 0.2.11 stored an inferred "off" when an upgrade had already removed the Run
+// entry, which made the loss permanent. The log records explicit Settings
+// toggles, so it can tell a deliberate off from that inferred value.
+async function readLastStartupToggle() {
+  try {
+    const text = await fs.readFile(startupLogPath, 'utf-8')
+    const matches = [...text.matchAll(/User set startup=(true|false)/g)]
+    const last = matches[matches.length - 1]
+    return last ? last[1] === 'true' : null
+  } catch {
+    return null
   }
 }
 
@@ -2522,18 +2543,44 @@ if (!isPrimaryInstance) {
       `Launch ${app.getVersion()} from ${process.execPath}; argv=${JSON.stringify(process.argv.slice(1))}`,
     )
     try {
-      const desired =
+      let desired =
         preferences && typeof preferences.runOnStartup === 'boolean'
           ? preferences.runOnStartup
           : undefined
+      let source = preferences?.runOnStartupSource
+      if (!source) {
+        if (await pathExists(profilesPath)) {
+          // An existing install that never recorded a choice: 0.2.11 may have
+          // saved an inferred "off" after an upgrade removed the Run entry.
+          const lastToggle = await readLastStartupToggle()
+          if (lastToggle === null) {
+            desired = true
+            source = 'migrated'
+            await logStartup(
+              'Legacy install without an explicit startup choice: enabling startup once',
+            )
+          } else {
+            desired = lastToggle
+            source = 'user'
+            await logStartup(`Adopting the last explicit startup choice=${lastToggle}`)
+          }
+        } else {
+          source = 'default'
+        }
+      }
+
       const login = await syncLoginItem(desired)
-      if (!preferences || preferences.runOnStartup !== login.preference) {
-        await savePreferences({ runOnStartup: login.preference })
+      if (
+        !preferences ||
+        preferences.runOnStartup !== login.preference ||
+        preferences.runOnStartupSource !== source
+      ) {
+        await savePreferences({ runOnStartup: login.preference, runOnStartupSource: source })
       }
       await setStartupMarker(login.openAtLogin)
       await logStartup(
         `Startup preference=${login.preference}; effective=${login.openAtLogin}; ` +
-          `blocked=${login.blocked}; changed=${login.changed}; ` +
+          `blocked=${login.blocked}; changed=${login.changed}; source=${source}; ` +
           `previous=${login.previous ?? 'none'}; ` +
           `entry=${login.launchItems?.[0]?.path ?? 'none'}`,
       )
@@ -2587,7 +2634,7 @@ ipcMain.handle('app:set-login-settings', async (_event, openAtLogin) => {
   const requested = Boolean(openAtLogin)
   const state = await setLoginItemState(requested)
   try {
-    await savePreferences({ runOnStartup: requested })
+    await savePreferences({ runOnStartup: requested, runOnStartupSource: 'user' })
     await setStartupMarker(state.openAtLogin)
     await logStartup(
       `User set startup=${requested}; effective=${state.openAtLogin}; blocked=${state.blocked}`,
