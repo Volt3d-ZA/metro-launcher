@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, screen } = require('electron')
 const { autoUpdater } = require('electron-updater')
 const fs = require('fs/promises')
+const fsSync = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
 const { spawn, execFile } = require('child_process')
@@ -169,6 +170,42 @@ async function logStartup(message) {
     /* diagnostics must never block startup */
   }
 }
+
+// Record the process start synchronously, before any window or async startup
+// work, so a login launch that crashes early still leaves evidence.
+function logStartupSync(message) {
+  try {
+    const line = `${new Date().toISOString()} ${message}\n`
+    fsSync.mkdirSync(userDataPath, { recursive: true })
+    let size = 0
+    try {
+      size = fsSync.statSync(startupLogPath).size
+    } catch {
+      /* first write */
+    }
+    if (size > 64 * 1024) fsSync.writeFileSync(startupLogPath, line, 'utf-8')
+    else fsSync.appendFileSync(startupLogPath, line, 'utf-8')
+  } catch {
+    /* diagnostics must never block startup */
+  }
+}
+
+logStartupSync(
+  `Process start ${app.getVersion()} pid=${process.pid} from ${process.execPath}; ` +
+    `argv=${JSON.stringify(process.argv.slice(1))}`,
+)
+
+// uncaughtExceptionMonitor observes a main-process crash without changing
+// Electron's normal error handling. Together with the exit line it shows how
+// far a sign-in launch got even when the window never appears.
+process.on('uncaughtExceptionMonitor', (error) => {
+  logStartupSync(
+    `Uncaught exception: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+  )
+})
+process.on('exit', (code) => {
+  logStartupSync(`Process exit code=${code}`)
+})
 
 // 0.2.11 stored an inferred "off" when an upgrade had already removed the Run
 // entry, which made the loss permanent. The log records explicit Settings
@@ -2249,7 +2286,9 @@ function createTray() {
     )
     tray.on('double-click', () => showMainWindow())
   } catch (error) {
-    console.warn('Tray icon unavailable:', error instanceof Error ? error.message : error)
+    const message = error instanceof Error ? error.message : String(error)
+    console.warn('Tray icon unavailable:', message)
+    void logStartup(`Tray failed: ${message}`)
   }
 }
 
@@ -2520,7 +2559,16 @@ if (!isPrimaryInstance) {
   // so a second tray icon is never created.
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine) => {
+    // Both startup mechanisms pass --startup. If they race at sign-in, keep
+    // the first instance quiet instead of popping its window open twice.
+    const startupLaunch = Array.isArray(commandLine) && commandLine.includes('--startup')
+    logStartup(
+      `Second instance ignored; startup=${startupLaunch}; argv=${JSON.stringify(
+        Array.isArray(commandLine) ? commandLine.slice(1) : [],
+      )}`,
+    )
+    if (startupLaunch) return
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow()
   })
 
@@ -2539,9 +2587,6 @@ if (!isPrimaryInstance) {
     }
     startHidden = Boolean(preferences?.startMinimized)
 
-    await logStartup(
-      `Launch ${app.getVersion()} from ${process.execPath}; argv=${JSON.stringify(process.argv.slice(1))}`,
-    )
     try {
       let desired =
         preferences && typeof preferences.runOnStartup === 'boolean'
@@ -2581,6 +2626,7 @@ if (!isPrimaryInstance) {
       await logStartup(
         `Startup preference=${login.preference}; effective=${login.openAtLogin}; ` +
           `blocked=${login.blocked}; changed=${login.changed}; source=${source}; ` +
+          `mechanism=${login.mechanism ?? 'none'}; ` +
           `previous=${login.previous ?? 'none'}; ` +
           `entry=${login.launchItems?.[0]?.path ?? 'none'}`,
       )
@@ -2596,6 +2642,9 @@ if (!isPrimaryInstance) {
     createTray()
     restartWatcher()
     setupAutoUpdater()
+    await logStartup(
+      `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}`,
+    )
 
     app.on('activate', () => {
       showMainWindow()

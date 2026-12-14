@@ -271,8 +271,18 @@ export interface LauncherAPI {
     settings: SaveBackupSettingsInput,
   ) => Promise<SaveBackupRunResult & { settings?: SaveBackupSettings }>
   openSaveBackupFolder: () => Promise<boolean>
-  getLoginSettings: () => Promise<{ openAtLogin: boolean; blocked?: boolean; launchItems?: unknown[] }>
-  setLoginSettings: (openAtLogin: boolean) => Promise<{ openAtLogin: boolean; blocked?: boolean; launchItems?: unknown[] }>
+  getLoginSettings: () => Promise<{
+    openAtLogin: boolean
+    blocked?: boolean
+    launchItems?: unknown[]
+    mechanism?: 'run' | 'startup-folder' | 'run+startup-folder' | null
+  }>
+  setLoginSettings: (openAtLogin: boolean) => Promise<{
+    openAtLogin: boolean
+    blocked?: boolean
+    launchItems?: unknown[]
+    mechanism?: 'run' | 'startup-folder' | 'run+startup-folder' | null
+  }>
   getPreferences: () => Promise<AppPreferences>
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   window: {

@@ -86,9 +86,15 @@
     Goto metroStartupInstalled
 
   metroRestoreStartup:
-    WriteRegStr HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    WriteRegStr HKEY_CURRENT_USER "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --startup'
     nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
     Pop $R9
+    ; Register both mechanisms before the next sign-in. Some PCs ignore the
+    ; legacy Run list even without the DisableCurrentUserRun policy, and the
+    ; Startup folder shortcut is Explorer's other, independent startup path.
+    ; Both pass --startup; the app ignores the duplicate launch.
+    CreateDirectory "$APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"
+    CreateShortcut "$APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Metro.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--startup"
   metroStartupInstalled:
 !macroend
 
@@ -140,9 +146,13 @@
   nsExec::Exec '"$SYSDIR\schtasks.exe" /delete /tn "com.local.metro" /f'
   Pop $R9
 
-  ; Metro registers itself for Windows sign-in through HKCU\...\Run.
+  ; Metro registers itself for Windows sign-in through HKCU\...\Run and a
+  ; Startup folder shortcut (two independent Explorer startup paths).
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.metro"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.local.metro"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32" "com.local.metro"
+  Delete "$APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Metro.lnk"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder" "Metro.lnk"
 
   ; Remove any stale Sail startup values left behind by an older version.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.local.saillauncher"

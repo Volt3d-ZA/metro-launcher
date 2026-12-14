@@ -450,11 +450,17 @@ const browserApi: LauncherAPI = {
     error: 'Save backup is only available in the desktop app.',
   }),
   openSaveBackupFolder: async () => false,
-  getLoginSettings: async () => ({ openAtLogin: false, blocked: false, launchItems: [] }),
+  getLoginSettings: async () => ({
+    openAtLogin: false,
+    blocked: false,
+    launchItems: [],
+    mechanism: null,
+  }),
   setLoginSettings: async (openAtLogin) => ({
     openAtLogin: Boolean(openAtLogin),
     blocked: false,
     launchItems: [],
+    mechanism: Boolean(openAtLogin) ? 'run' : null,
   }),
   getPreferences: async () => browserPreferences(),
   setStartMinimized: async (startMinimized) => {
