@@ -472,6 +472,19 @@ const browserApi: LauncherAPI = {
     minimize: async () => undefined,
     toggleMaximize: async () => undefined,
     close: async () => undefined,
+    setFullScreen: async (fullscreen) => {
+      try {
+        if (fullscreen) {
+          if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
+        } else if (document.fullscreenElement) {
+          await document.exitFullscreen()
+        }
+      } catch {
+        /* the browser can refuse fullscreen without a gesture */
+      }
+      return Boolean(document.fullscreenElement)
+    },
+    isFullScreen: async () => Boolean(document.fullscreenElement),
   },
 }
 

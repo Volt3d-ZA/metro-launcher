@@ -1,0 +1,530 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { api } from './api'
+import type { Game, RunningGame } from './types'
+
+type MetroXFilter = 'all' | 'favorites' | 'recent'
+
+const FILTERS: { key: MetroXFilter; label: string }[] = [
+  { key: 'all', label: 'ALL GAMES' },
+  { key: 'favorites', label: 'FAVORITES' },
+  { key: 'recent', label: 'RECENT' },
+]
+
+const versionCache = new Map<string, string | null>()
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? '')
+    .join('')
+}
+
+function hueFor(title: string) {
+  return [...title].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
+}
+
+function formatDate(value?: string) {
+  if (!value) return 'Never'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Unknown'
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function formatPlayTime(seconds?: number) {
+  const total = Math.max(0, Math.round(seconds ?? 0))
+  if (total < 60) return total === 1 ? '1 minute' : `${total} minutes`
+  const minutes = Math.round(total / 60)
+  if (minutes < 60) return minutes === 1 ? '1 hour' : `${minutes} hours`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
+}
+
+function artStyle(game: Game, wide: boolean): CSSProperties {
+  const shot = game.screenshots?.[0]
+  if (shot) {
+    return {
+      backgroundImage: `url("${shot}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  if (game.coverUrl) {
+    return {
+      backgroundImage: `url("${game.coverUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: wide ? 'center 28%' : 'center',
+    }
+  }
+  const hue = hueFor(game.title)
+  return {
+    backgroundImage: `linear-gradient(${wide ? 100 : 150}deg, hsl(${hue} 42% 28%), hsl(${(hue + 40) % 360} 42% 9%))`,
+  }
+}
+
+function cardArtStyle(game: Game): CSSProperties {
+  if (game.screenshots?.[0]) {
+    return {
+      backgroundImage: `url("${game.screenshots[0]}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  return artStyle(game, false)
+}
+
+interface MetroXProps {
+  games: Game[]
+  appVersion: string
+  profileName: string
+  profileColor: string
+  activeProfileId: string
+  runningGames: RunningGame[]
+  initialGameId: string | null
+  onLaunch: (game: Game) => void
+  onStop: (game: Game) => void
+  onToggleFavorite: (game: Game) => void
+  onOpenLibrary: (game: Game) => void
+  onAddGame: () => void
+  onRequestInfo: (game: Game) => void
+  onExit: () => void
+}
+
+export default function MetroX({
+  games,
+  appVersion,
+  profileName,
+  profileColor,
+  activeProfileId,
+  runningGames,
+  initialGameId,
+  onLaunch,
+  onStop,
+  onToggleFavorite,
+  onOpenLibrary,
+  onAddGame,
+  onRequestInfo,
+  onExit,
+}: MetroXProps) {
+  const [filter, setFilter] = useState<MetroXFilter>('all')
+  const [activeId, setActiveId] = useState<string | null>(initialGameId)
+  const [clock, setClock] = useState(() =>
+    new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+  )
+  const [gameVersion, setGameVersion] = useState<{
+    path: string
+    value: string | null
+    loading: boolean
+  } | null>(null)
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>())
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    rootRef.current?.focus()
+  }, [])
+
+  const items = useMemo(() => {
+    const result = games.filter((game) => {
+      if (filter === 'favorites') return game.favorite
+      if (filter === 'recent') return Boolean(game.lastPlayed)
+      return true
+    })
+    return filter === 'recent'
+      ? [...result].sort((a, b) => (b.lastPlayed ?? '').localeCompare(a.lastPlayed ?? ''))
+      : [...result].sort((a, b) => a.title.localeCompare(b.title))
+  }, [games, filter])
+
+  useEffect(() => {
+    setActiveId((current) =>
+      current && items.some((game) => game.id === current) ? current : items[0]?.id ?? null,
+    )
+  }, [filter])
+
+  const activeIndex = Math.max(
+    0,
+    items.findIndex((game) => game.id === activeId),
+  )
+  const active = items[activeIndex] ?? null
+  const activeIsRunning = Boolean(
+    active &&
+      runningGames.some(
+        (entry) => entry.profileId === activeProfileId && entry.gameId === active.id,
+      ),
+  )
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setClock(new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))
+    }, 20000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!active) return
+    const node = cardRefs.current.get(active.id)
+    node?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+  }, [active?.id])
+
+  useEffect(() => {
+    if (!active) {
+      setGameVersion(null)
+      return
+    }
+    const path = active.executablePath?.trim() ?? ''
+    if (!path) {
+      setGameVersion(null)
+      return
+    }
+    if (versionCache.has(path)) {
+      setGameVersion({ path, value: versionCache.get(path) ?? null, loading: false })
+      return
+    }
+    let cancelled = false
+    setGameVersion({ path, value: null, loading: true })
+    api
+      .getGameVersion(path)
+      .then((value) => {
+        versionCache.set(path, value)
+        if (!cancelled) setGameVersion({ path, value, loading: false })
+      })
+      .catch(() => {
+        versionCache.set(path, null)
+        if (!cancelled) setGameVersion({ path, value: null, loading: false })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [active?.executablePath])
+
+  useEffect(() => {
+    if (!active) return
+    if (active.description || active.genres?.length || active.screenshots?.length) return
+    onRequestInfo(active)
+    // Only ask once per focused game; the library update flows back in as props.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onExit()
+        return
+      }
+      if (!items.length) return
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault()
+        const direction = event.key === 'ArrowRight' ? 1 : -1
+        const next = (activeIndex + direction + items.length) % items.length
+        setActiveId(items[next].id)
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const current = FILTERS.findIndex((entry) => entry.key === filter)
+        const direction = event.key === 'ArrowDown' ? 1 : -1
+        const next = (current + direction + FILTERS.length) % FILTERS.length
+        setFilter(FILTERS[next].key)
+        return
+      }
+      if (event.key === 'Enter') {
+        if (target?.closest('.metrox-tabs, .metrox-home, .metrox-exit')) return
+        event.preventDefault()
+        if (!active) return
+        if (activeIsRunning) onStop(active)
+        else onLaunch(active)
+        return
+      }
+      if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (!active) return
+        event.preventDefault()
+        onToggleFavorite(active)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite])
+
+  const unlockedCount = active
+    ? active.achievements.filter((achievement) => achievement.unlockedAt).length
+    : 0
+  const achievementTotal = active?.achievements.length ?? 0
+  const description = active?.description?.trim()
+  const genres = active?.genres?.filter(Boolean) ?? []
+  const backgroundGame = active ?? items[0] ?? null
+  const ambientImage =
+    backgroundGame?.screenshots?.[0] || backgroundGame?.coverUrl || ''
+
+  return (
+    <div
+      ref={rootRef}
+      className="metrox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="MetroX fullscreen mode"
+      tabIndex={-1}
+    >
+      {ambientImage && (
+        <div
+          className="metrox-ambient"
+          style={{ backgroundImage: `url("${ambientImage}")` }}
+          aria-hidden="true"
+        />
+      )}
+      <div className="metrox-shade" aria-hidden="true" />
+
+      {active && (active.screenshots?.length || !active.coverUrl) && (
+        <div className="metrox-art" style={artStyle(active, true)} aria-hidden="true" />
+      )}
+      {active && !active.screenshots?.length && active.coverUrl && (
+        <div
+          className="metrox-portrait"
+          style={{ backgroundImage: `url("${active.coverUrl}")` }}
+          aria-hidden="true"
+        />
+      )}
+
+      <header className="metrox-bar">
+        <div className="metrox-brand">
+          <button className="metrox-home" onClick={onExit} title="Back to Metro" aria-label="Back to Metro">
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 10.4 12 3l9 7.4" />
+              <path d="M5.5 9.2V21h13V9.2" />
+              <path d="M9.8 21v-6.2h4.4V21" />
+            </svg>
+          </button>
+          <span className="metrox-wordmark">
+            METRO<span>X</span>
+          </span>
+        </div>
+
+        <nav className="metrox-tabs" aria-label="MetroX library filters">
+          {FILTERS.map((entry) => (
+            <button
+              key={entry.key}
+              className={`metrox-tab ${filter === entry.key ? 'active' : ''}`}
+              onClick={() => setFilter(entry.key)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="metrox-bar-right">
+          <span className="metrox-clock">{clock}</span>
+          <span
+            className="metrox-profile"
+            style={{ background: profileColor }}
+            title={`Profile: ${profileName}`}
+          >
+            {initials(profileName)}
+          </span>
+          <button className="metrox-exit" onClick={onExit}>
+            <span className="metrox-key">ESC</span>
+            EXIT
+          </button>
+        </div>
+      </header>
+
+      <main className="metrox-stage">
+        {active ? (
+          <div className="metrox-hero" key={active.id}>
+            <div className="metrox-copy">
+              <div className="metrox-eyebrow">
+                {activeIsRunning ? 'Running now' : 'Ready to play'}
+              </div>
+              <h1 className="metrox-title">{active.title}</h1>
+
+              <div className="metrox-meta">
+                <span>
+                  {gameVersion?.loading
+                    ? 'Version detecting…'
+                    : gameVersion?.value
+                      ? `v${gameVersion.value}`
+                      : 'Version unknown'}
+                </span>
+                <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
+                <span>Last played {formatDate(active.lastPlayed)}</span>
+                {achievementTotal > 0 && (
+                  <span>
+                    {unlockedCount}/{achievementTotal} trophies
+                  </span>
+                )}
+              </div>
+
+              {description ? (
+                <p className="metrox-desc">{description}</p>
+              ) : (
+                <p className="metrox-desc is-empty">
+                  {active.genres?.length
+                    ? 'No description saved for this game yet.'
+                    : 'Collecting artwork and details for this game…'}
+                </p>
+              )}
+
+              {genres.length > 0 && (
+                <div className="metrox-genres">
+                  {genres.slice(0, 4).map((genre) => (
+                    <span key={genre} className="metrox-genre">
+                      {genre}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="metrox-actions">
+                {activeIsRunning ? (
+                  <button className="metrox-play stop" onClick={() => onStop(active)}>
+                    <span className="metrox-play-glyph">■</span>
+                    STOP
+                  </button>
+                ) : (
+                  <button className="metrox-play" onClick={() => onLaunch(active)}>
+                    <span className="metrox-play-glyph">▶</span>
+                    PLAY
+                  </button>
+                )}
+                <button
+                  className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
+                  onClick={() => onToggleFavorite(active)}
+                  title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="19"
+                    height="19"
+                    fill={active.favorite ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
+                  </svg>
+                </button>
+                <button className="metrox-view" onClick={() => onOpenLibrary(active)}>
+                  VIEW IN LIBRARY
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="metrox-empty">
+            <span className="metrox-empty-mark">◉</span>
+            <h1>{filter === 'all' ? 'YOUR LIBRARY IS EMPTY' : 'NOTHING HERE YET'}</h1>
+            <p>
+              {filter === 'all'
+                ? 'Add an installed game to start playing from MetroX.'
+                : filter === 'favorites'
+                  ? 'Mark a game as a favorite in your library and it will show up here.'
+                  : 'Play a game once and it will show up here.'}
+            </p>
+            <div className="metrox-empty-actions">
+              {filter === 'all' ? (
+                <button className="metrox-play" onClick={onAddGame}>
+                  <span className="metrox-play-glyph">+</span>
+                  ADD A GAME
+                </button>
+              ) : (
+                <button className="metrox-play" onClick={() => setFilter('all')}>
+                  <span className="metrox-play-glyph">↺</span>
+                  SHOW ALL GAMES
+                </button>
+              )}
+              <button className="metrox-view" onClick={onExit}>
+                BACK TO METRO
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {items.length > 0 && (
+        <section className="metrox-shelf" aria-label="Your library">
+          <div className="metrox-shelf-head">
+            <span>
+              YOUR LIBRARY<b>{items.length}</b>
+            </span>
+            <span>
+              {activeIndex + 1} / {items.length}
+            </span>
+          </div>
+          <div className="metrox-row">
+            {items.map((game) => {
+              const running = runningGames.some(
+                (entry) => entry.profileId === activeProfileId && entry.gameId === game.id,
+              )
+              return (
+                <button
+                  key={game.id}
+                  ref={(node) => {
+                    if (node) cardRefs.current.set(game.id, node)
+                    else cardRefs.current.delete(game.id)
+                  }}
+                  className={`metrox-card ${active?.id === game.id ? 'active' : ''}`}
+                  onClick={() => setActiveId(game.id)}
+                  onDoubleClick={() => (running ? onStop(game) : onLaunch(game))}
+                  title={game.title}
+                >
+                  <span className="metrox-card-art" style={cardArtStyle(game)} />
+                  <span className="metrox-card-shade" />
+                  {running && <span className="metrox-card-running">● RUNNING</span>}
+                  {game.favorite && (
+                    <span className="metrox-card-star" aria-hidden="true">
+                      ★
+                    </span>
+                  )}
+                  <span className="metrox-card-name">{game.title}</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      <aside className="metrox-hints" aria-hidden="true">
+        <div className="metrox-hint">
+          <kbd>◀</kbd>
+          <kbd>▶</kbd>
+          <span>BROWSE</span>
+        </div>
+        <div className="metrox-hint">
+          <kbd>▲</kbd>
+          <kbd>▼</kbd>
+          <span>FILTER</span>
+        </div>
+        <div className="metrox-hint">
+          <kbd>↵</kbd>
+          <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
+        </div>
+        <div className="metrox-hint">
+          <kbd>F</kbd>
+          <span>FAVORITE</span>
+        </div>
+        <div className="metrox-console">
+          <span>METROX · v{appVersion}</span>
+          <strong>{active?.title ?? '—'}</strong>
+        </div>
+      </aside>
+    </div>
+  )
+}

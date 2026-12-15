@@ -10,6 +10,7 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 
 ## Features (v1)
 
+- MetroX: a fullscreen big-picture mode with keyboard navigation, opened from the METROX button in the top center of the launcher
 - Automatic cover art.
 - Automatic game version detection in the details panel
 - Automatic updates from GitHub Releases, with in-app progress and restart prompt
@@ -17,6 +18,15 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 - Automatic local save data backups to external drives
 - Game achievements
 - Multiple local profiles
+
+## MetroX
+
+The **METROX** button in the top center of the launcher opens MetroX, a fullscreen big-picture view built for couch play.
+
+- The screen shows full-bleed key art, the game description, version, play time, and achievement progress for the selected game.
+- **← →** browse the shelf, **↑ ↓** switch between all games, favorites, and recent, **Enter** plays or stops the selected game, **F** toggles a favorite, and **Esc** (or the home / exit button) returns to the launcher.
+- Double-click a shelf tile to launch it, or use **VIEW IN LIBRARY** to close MetroX on that game's details page.
+- MetroX uses the same local library, profiles, achievements, and play-time tracking as the rest of Metro, and restores the window's previous fullscreen state when you leave.
 
 ## Requirements
 

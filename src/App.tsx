@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
+import MetroX from './MetroX'
 import type {
   Achievement,
   Game,
@@ -173,6 +174,8 @@ export default function App() {
   const [wishlistModal, setWishlistModal] = useState(false)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState<Page>('library')
+  const [metroX, setMetroX] = useState(false)
+  const metroXWasFullscreen = useRef(false)
   const [theme, setTheme] = useState<ThemeId>(() => {
     try {
       const saved = localStorage.getItem('metro-theme') ?? localStorage.getItem('sail-theme')
@@ -577,6 +580,31 @@ export default function App() {
     }
   }
 
+  const enterMetroX = async () => {
+    try {
+      metroXWasFullscreen.current = await api.window.isFullScreen()
+    } catch {
+      metroXWasFullscreen.current = false
+    }
+    setMetroX(true)
+    try {
+      await api.window.setFullScreen(true)
+    } catch {
+      /* fullscreen is best effort; MetroX still fills the window */
+    }
+  }
+
+  const exitMetroX = () => {
+    setMetroX(false)
+    void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
+  }
+
+  const openGameFromMetroX = (game: Game) => {
+    setSelectedId(game.id)
+    setPage('library')
+    exitMetroX()
+  }
+
   const handleCreateShortcut = async (game: Game) => {
     setContextMenu(null)
     try {
@@ -805,6 +833,33 @@ export default function App() {
               </button>
             ))}
           </nav>
+
+          <button
+            className="metrox-launch"
+            onClick={() => void enterMetroX()}
+            title="Open MetroX fullscreen mode"
+            aria-label="Open MetroX fullscreen mode"
+          >
+            <span className="metrox-launch-icon" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="11"
+                height="11"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 9V4h5" />
+                <path d="M20 15v5h-5" />
+                <path d="M20 9V4h-5" />
+                <path d="M4 15v5h5" />
+              </svg>
+            </span>
+            METRO<span className="metrox-launch-x">X</span>
+            <small>FULLSCREEN</small>
+          </button>
 
           <div className="titlebar-right">
           {page === 'library' && (
@@ -1309,6 +1364,28 @@ export default function App() {
             ×
           </button>
         </div>
+      )}
+
+      {metroX && (
+        <MetroX
+          games={games}
+          appVersion={version}
+          profileName={activeProfile?.name ?? 'Metro'}
+          profileColor={activeProfile?.color ?? '#66c0f4'}
+          activeProfileId={profileState?.activeId ?? ''}
+          runningGames={runningGames}
+          initialGameId={selected?.id ?? null}
+          onLaunch={handleLaunch}
+          onStop={handleStop}
+          onToggleFavorite={handleToggleFavorite}
+          onOpenLibrary={openGameFromMetroX}
+          onAddGame={() => {
+            exitMetroX()
+            setModal({ open: true })
+          }}
+          onRequestInfo={fetchInfoForGame}
+          onExit={exitMetroX}
+        />
       )}
 
       {toast && <div className="toast">{toast}</div>}

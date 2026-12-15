@@ -135,6 +135,7 @@ input:focus-visible {
 }
 
 .titlebar-row {
+  position: relative;
   display: flex;
   align-items: center;
   height: 52px;
@@ -1827,7 +1828,7 @@ input:focus-visible {
   position: fixed;
   bottom: 42px;
   left: 50%;
-  z-index: 60;
+  z-index: 100;
   transform: translateX(-50%);
   padding: 11px 22px;
   border: 1px solid var(--line-strong);
@@ -3009,4 +3010,831 @@ input:focus-visible {
 [data-theme='umbra'] .settings-select {
   border-radius: 0;
   background: #111;
+}
+
+/* --------------------------------------------------------- MetroX launch */
+
+.metrox-launch {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02));
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  white-space: nowrap;
+  box-shadow: inset 0 0 16px var(--line), 0 0 18px rgba(0, 0, 0, 0.25);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, color 0.15s ease;
+}
+
+.metrox-launch:hover {
+  border-color: var(--accent);
+  color: #fff;
+  transform: translate(-50%, -50%) translateY(-1px);
+  box-shadow: inset 0 0 18px var(--line-strong), 0 0 22px rgba(0, 0, 0, 0.35);
+}
+
+.metrox-launch .metrox-launch-x {
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.metrox-launch .metrox-launch-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--accent);
+}
+
+.metrox-launch small {
+  color: var(--faint);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+
+@media (max-width: 1180px) {
+  .metrox-launch small {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------- MetroX mode */
+
+.metrox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(1100px 680px at 74% 16%, var(--line-strong), transparent 70%),
+    radial-gradient(900px 600px at 20% 90%, rgba(255, 255, 255, 0.04), transparent 70%),
+    #04070b;
+  color: #fff;
+  animation: metrox-in 0.28s ease both;
+}
+
+.metrox:focus {
+  outline: none;
+}
+
+@keyframes metrox-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.metrox-ambient {
+  position: absolute;
+  inset: -8%;
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  filter: blur(48px) saturate(1.2) brightness(0.34);
+  transform: scale(1.08);
+}
+
+.metrox-art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-position: center 22%;
+  background-size: cover;
+  filter: saturate(1.04) brightness(0.78);
+  animation: metrox-art-in 0.55s ease both;
+}
+
+@keyframes metrox-art-in {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.metrox-portrait {
+  position: absolute;
+  top: 50%;
+  right: 7.5%;
+  z-index: 1;
+  width: min(24vw, 330px);
+  aspect-ratio: 2 / 3;
+  border-radius: 16px;
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 44px 110px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transform: translateY(-50%);
+  animation: metrox-art-in 0.55s ease both;
+}
+
+.metrox-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(4, 7, 11, 0.82) 0%, rgba(4, 7, 11, 0) 20%),
+    linear-gradient(90deg, rgba(4, 7, 11, 0.96) 0%, rgba(4, 7, 11, 0.68) 40%, rgba(4, 7, 11, 0.1) 78%),
+    linear-gradient(0deg, #04070b 4%, rgba(4, 7, 11, 0.72) 18%, rgba(4, 7, 11, 0) 52%);
+}
+
+.metrox-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 40px 10px;
+}
+
+.metrox-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.metrox-home {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #07111a;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.metrox-home:hover {
+  background: #fff;
+  transform: translateY(-1px);
+}
+
+.metrox-wordmark {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 3.4px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.metrox-wordmark span {
+  color: var(--accent);
+}
+
+.metrox-tabs {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(6, 10, 15, 0.52);
+  backdrop-filter: blur(16px);
+}
+
+.metrox-tab {
+  height: 32px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.metrox-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.metrox-tab.active {
+  background: #fff;
+  color: #07111a;
+}
+
+.metrox-bar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.metrox-clock {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrox-profile {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #061018;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 0 6px rgba(255, 255, 255, 0.1);
+}
+
+.metrox-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 15px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.metrox-exit:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.metrox-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 5px;
+  color: #fff;
+  font-size: 8px;
+  letter-spacing: 0.6px;
+}
+
+.metrox-stage {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  padding: 0 64px;
+}
+
+.metrox-hero {
+  width: 100%;
+}
+
+.metrox-copy {
+  max-width: 660px;
+  padding-bottom: 2vh;
+  animation: metrox-copy-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes metrox-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.metrox-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.metrox-eyebrow::before {
+  content: '';
+  width: 36px;
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+}
+
+.metrox-title {
+  max-width: 15ch;
+  margin: 16px 0 0;
+  color: #fff;
+  font-size: clamp(46px, 6.2vw, 96px);
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -2px;
+  text-transform: uppercase;
+  text-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  overflow-wrap: break-word;
+}
+
+.metrox-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  margin-top: 20px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.metrox-meta span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.metrox-meta span + span::before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  margin: 0 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.metrox-desc {
+  display: -webkit-box;
+  max-width: 60ch;
+  margin: 18px 0 0;
+  overflow: hidden;
+  color: rgba(230, 238, 245, 0.76);
+  font-size: 13.5px;
+  line-height: 1.62;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.metrox-desc.is-empty {
+  color: rgba(230, 238, 245, 0.5);
+  font-style: italic;
+}
+
+.metrox-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.metrox-genre {
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.metrox-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 28px;
+}
+
+.metrox-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 32px;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: #07111a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.metrox-play:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), 0 0 0 6px rgba(255, 255, 255, 0.08);
+}
+
+.metrox-play.stop {
+  background: #d84b4b;
+  color: #fff;
+}
+
+.metrox-play-glyph {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.metrox-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: rgba(8, 14, 20, 0.46);
+  color: #fff;
+  backdrop-filter: blur(10px);
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.metrox-icon-btn:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.metrox-icon-btn.star.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.metrox-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 4px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.66);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+  transition: color 0.15s ease;
+}
+
+.metrox-view:hover {
+  color: #fff;
+}
+
+.metrox-empty {
+  max-width: 560px;
+}
+
+.metrox-empty-mark {
+  color: var(--accent);
+  font-size: 34px;
+  text-shadow: 0 0 26px var(--accent);
+}
+
+.metrox-empty h1 {
+  margin: 14px 0 0;
+  font-size: clamp(38px, 4.4vw, 62px);
+  line-height: 0.95;
+  letter-spacing: -1px;
+}
+
+.metrox-empty p {
+  margin: 16px 0 0;
+  color: rgba(230, 238, 245, 0.68);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.metrox-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 26px;
+}
+
+.metrox-shelf {
+  position: relative;
+  z-index: 5;
+  flex: 0 0 auto;
+  padding: 18px 64px 30px;
+  background: linear-gradient(180deg, rgba(4, 7, 11, 0), rgba(4, 7, 11, 0.72) 34%, #04070b 100%);
+}
+
+.metrox-shelf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 11px;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+}
+
+.metrox-shelf-head b {
+  margin-left: 9px;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
+}
+
+.metrox-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 6px 4px 10px;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+}
+
+.metrox-row::-webkit-scrollbar {
+  display: none;
+}
+
+.metrox-card {
+  position: relative;
+  flex: 0 0 clamp(210px, 19vw, 292px);
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: #0a121a;
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.metrox-card:hover {
+  border-color: rgba(255, 255, 255, 0.42);
+  transform: translateY(-3px);
+}
+
+.metrox-card.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 18px 44px rgba(0, 0, 0, 0.6);
+  transform: translateY(-4px);
+}
+
+.metrox-card-art {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+  transition: transform 0.45s ease;
+}
+
+.metrox-card:hover .metrox-card-art {
+  transform: scale(1.04);
+}
+
+.metrox-card-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(4, 8, 12, 0) 32%, rgba(4, 8, 12, 0.9) 100%);
+}
+
+.metrox-card.active .metrox-card-shade {
+  background: linear-gradient(180deg, rgba(4, 8, 12, 0) 24%, rgba(4, 8, 12, 0.78) 100%);
+}
+
+.metrox-card-name {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1.3;
+  text-align: left;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.metrox-card-running {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  padding: 4px 8px;
+  border: 1px solid rgba(158, 240, 168, 0.5);
+  border-radius: 999px;
+  background: rgba(4, 10, 7, 0.72);
+  color: #9ef0a8;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  backdrop-filter: blur(6px);
+}
+
+.metrox-card-star {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  color: var(--accent);
+  font-size: 12px;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+.metrox-hints {
+  position: absolute;
+  right: 34px;
+  bottom: 236px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  color: rgba(255, 255, 255, 0.54);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.metrox-hint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.metrox-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 5px;
+  background: rgba(8, 13, 19, 0.5);
+  color: rgba(255, 255, 255, 0.82);
+  font-family: inherit;
+  font-size: 8px;
+  letter-spacing: 0;
+  backdrop-filter: blur(8px);
+}
+
+.metrox-hint span {
+  margin-left: 4px;
+}
+
+.metrox-console {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: right;
+}
+
+.metrox-console span {
+  display: block;
+  color: rgba(255, 255, 255, 0.34);
+  font-size: 7.5px;
+  letter-spacing: 1.6px;
+}
+
+.metrox-console strong {
+  display: block;
+  max-width: 170px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1280px) {
+  .metrox-stage,
+  .metrox-shelf {
+    padding-left: 44px;
+    padding-right: 44px;
+  }
+
+  .metrox-hints {
+    display: none;
+  }
+
+  .metrox-bar {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .metrox-clock,
+  .metrox-profile {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metrox,
+  .metrox-art,
+  .metrox-copy {
+    animation: none;
+  }
+
+  .metrox-row {
+    scroll-behavior: auto;
+  }
+}
+
+@media (max-height: 780px) {
+  .metrox-bar {
+    padding-top: 12px;
+  }
+
+  .metrox-title {
+    font-size: clamp(36px, 4.8vw, 64px);
+    letter-spacing: -1px;
+  }
+
+  .metrox-meta {
+    margin-top: 12px;
+    font-size: 10px;
+  }
+
+  .metrox-desc {
+    margin-top: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    -webkit-line-clamp: 2;
+  }
+
+  .metrox-genres {
+    margin-top: 10px;
+  }
+
+  .metrox-actions {
+    margin-top: 16px;
+  }
+
+  .metrox-play {
+    height: 44px;
+    padding: 0 24px;
+  }
+
+  .metrox-icon-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .metrox-shelf {
+    padding-top: 10px;
+    padding-bottom: 16px;
+  }
+
+  .metrox-shelf-head {
+    margin-bottom: 6px;
+  }
+
+  .metrox-card {
+    flex-basis: clamp(180px, 17vw, 240px);
+  }
+
+  .metrox-hints {
+    bottom: 196px;
+  }
 }

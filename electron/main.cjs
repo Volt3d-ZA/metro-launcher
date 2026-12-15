@@ -2588,48 +2588,54 @@ if (!isPrimaryInstance) {
     startHidden = Boolean(preferences?.startMinimized)
 
     try {
-      let desired =
-        preferences && typeof preferences.runOnStartup === 'boolean'
-          ? preferences.runOnStartup
-          : undefined
-      let source = preferences?.runOnStartupSource
-      if (!source) {
-        if (await pathExists(profilesPath)) {
-          // An existing install that never recorded a choice: 0.2.11 may have
-          // saved an inferred "off" after an upgrade removed the Run entry.
-          const lastToggle = await readLastStartupToggle()
-          if (lastToggle === null) {
-            desired = true
-            source = 'migrated'
-            await logStartup(
-              'Legacy install without an explicit startup choice: enabling startup once',
-            )
+      if (isDev) {
+        // A dev launch runs electron.exe from the repository. Never let it
+        // rewrite the installed app's Run entry or Startup shortcut.
+        await logStartup('Development build: Windows startup registration left unchanged')
+      } else {
+        let desired =
+          preferences && typeof preferences.runOnStartup === 'boolean'
+            ? preferences.runOnStartup
+            : undefined
+        let source = preferences?.runOnStartupSource
+        if (!source) {
+          if (await pathExists(profilesPath)) {
+            // An existing install that never recorded a choice: 0.2.11 may have
+            // saved an inferred "off" after an upgrade removed the Run entry.
+            const lastToggle = await readLastStartupToggle()
+            if (lastToggle === null) {
+              desired = true
+              source = 'migrated'
+              await logStartup(
+                'Legacy install without an explicit startup choice: enabling startup once',
+              )
+            } else {
+              desired = lastToggle
+              source = 'user'
+              await logStartup(`Adopting the last explicit startup choice=${lastToggle}`)
+            }
           } else {
-            desired = lastToggle
-            source = 'user'
-            await logStartup(`Adopting the last explicit startup choice=${lastToggle}`)
+            source = 'default'
           }
-        } else {
-          source = 'default'
         }
-      }
 
-      const login = await syncLoginItem(desired)
-      if (
-        !preferences ||
-        preferences.runOnStartup !== login.preference ||
-        preferences.runOnStartupSource !== source
-      ) {
-        await savePreferences({ runOnStartup: login.preference, runOnStartupSource: source })
+        const login = await syncLoginItem(desired)
+        if (
+          !preferences ||
+          preferences.runOnStartup !== login.preference ||
+          preferences.runOnStartupSource !== source
+        ) {
+          await savePreferences({ runOnStartup: login.preference, runOnStartupSource: source })
+        }
+        await setStartupMarker(login.openAtLogin)
+        await logStartup(
+          `Startup preference=${login.preference}; effective=${login.openAtLogin}; ` +
+            `blocked=${login.blocked}; changed=${login.changed}; source=${source}; ` +
+            `mechanism=${login.mechanism ?? 'none'}; ` +
+            `previous=${login.previous ?? 'none'}; ` +
+            `entry=${login.launchItems?.[0]?.path ?? 'none'}`,
+        )
       }
-      await setStartupMarker(login.openAtLogin)
-      await logStartup(
-        `Startup preference=${login.preference}; effective=${login.openAtLogin}; ` +
-          `blocked=${login.blocked}; changed=${login.changed}; source=${source}; ` +
-          `mechanism=${login.mechanism ?? 'none'}; ` +
-          `previous=${login.previous ?? 'none'}; ` +
-          `entry=${login.launchItems?.[0]?.path ?? 'none'}`,
-      )
     } catch (error) {
       await logStartup(
         `Startup sync failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -3576,3 +3582,14 @@ ipcMain.handle('window:toggle-maximize', () => {
   }
 })
 ipcMain.handle('window:close', () => mainWindow?.close())
+ipcMain.handle('window:set-fullscreen', (event, fullscreen) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  if (!win || win.isDestroyed()) return false
+  const target = Boolean(fullscreen)
+  if (win.isFullScreen() !== target) win.setFullScreen(target)
+  return win.isFullScreen()
+})
+ipcMain.handle('window:is-fullscreen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  return Boolean(win && !win.isDestroyed() && win.isFullScreen())
+})
