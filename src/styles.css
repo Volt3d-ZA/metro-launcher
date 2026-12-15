@@ -3719,6 +3719,50 @@ input:focus-visible {
   margin-left: 4px;
 }
 
+.metrox-pad-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(8, 13, 19, 0.45);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  backdrop-filter: blur(8px);
+}
+
+.metrox-pad-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8ad1ff;
+  box-shadow: 0 0 7px rgba(138, 209, 255, 0.9);
+}
+
+.metrox-pad-dot.xbox {
+  background: #6fe08a;
+  box-shadow: 0 0 7px rgba(111, 224, 138, 0.9);
+}
+
+.metrox-pad-dot.playstation {
+  background: #6f9cff;
+  box-shadow: 0 0 7px rgba(111, 156, 255, 0.9);
+}
+
+.metrox-pad-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 2px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 8px;
+  letter-spacing: 1.3px;
+}
+
 .metrox-console {
   margin-top: 10px;
   padding-top: 12px;

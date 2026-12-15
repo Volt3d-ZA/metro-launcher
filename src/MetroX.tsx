@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
+import { useMetroXGamepad } from './gamepad'
 import type { Game, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites' | 'recent'
@@ -155,6 +156,46 @@ export default function MetroX({
       ),
   )
 
+  const stepGame = (direction: 1 | -1) => {
+    if (!items.length) return
+    const next = (activeIndex + direction + items.length) % items.length
+    setActiveId(items[next].id)
+  }
+
+  const stepFilter = (direction: 1 | -1) => {
+    const current = FILTERS.findIndex((entry) => entry.key === filter)
+    const next = (current + direction + FILTERS.length) % FILTERS.length
+    setFilter(FILTERS[next].key)
+  }
+
+  const activate = () => {
+    if (!active) {
+      if (filter === 'all') onAddGame()
+      else setFilter('all')
+      return
+    }
+    if (activeIsRunning) onStop(active)
+    else onLaunch(active)
+  }
+
+  const controller = useMetroXGamepad((action) => {
+    if (action.type === 'browse') stepGame(action.direction)
+    else if (action.type === 'filter') stepFilter(action.direction)
+    else if (action.type === 'activate') activate()
+    else if (action.type === 'favorite') {
+      if (active) onToggleFavorite(active)
+    } else if (action.type === 'library') {
+      if (active) onOpenLibrary(active)
+    } else if (action.type === 'exit') {
+      onExit()
+    }
+  })
+
+  const padGlyphs =
+    controller?.kind === 'playstation'
+      ? { confirm: '✕', back: '○', favorite: '□', library: '△' }
+      : { confirm: 'A', back: 'B', favorite: 'X', library: 'Y' }
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       setClock(new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))
@@ -217,28 +258,20 @@ export default function MetroX({
         onExit()
         return
       }
-      if (!items.length) return
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         event.preventDefault()
-        const direction = event.key === 'ArrowRight' ? 1 : -1
-        const next = (activeIndex + direction + items.length) % items.length
-        setActiveId(items[next].id)
+        stepGame(event.key === 'ArrowRight' ? 1 : -1)
         return
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
-        const current = FILTERS.findIndex((entry) => entry.key === filter)
-        const direction = event.key === 'ArrowDown' ? 1 : -1
-        const next = (current + direction + FILTERS.length) % FILTERS.length
-        setFilter(FILTERS[next].key)
+        stepFilter(event.key === 'ArrowDown' ? 1 : -1)
         return
       }
       if (event.key === 'Enter') {
         if (target?.closest('.metrox-tabs, .metrox-home, .metrox-exit')) return
         event.preventDefault()
-        if (!active) return
-        if (activeIsRunning) onStop(active)
-        else onLaunch(active)
+        activate()
         return
       }
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -249,7 +282,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite])
+  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame])
 
   const unlockedCount = active
     ? active.achievements.filter((achievement) => achievement.unlockedAt).length
@@ -327,6 +360,16 @@ export default function MetroX({
         </nav>
 
         <div className="metrox-bar-right">
+          {controller && (
+            <span className={`metrox-pad-chip ${controller.kind}`} title={controller.label}>
+              <span className={`metrox-pad-dot ${controller.kind}`} />
+              {controller.kind === 'playstation'
+                ? 'PS'
+                : controller.kind === 'xbox'
+                  ? 'XBOX'
+                  : 'PAD'}
+            </span>
+          )}
           <span className="metrox-clock">{clock}</span>
           <span
             className="metrox-profile"
@@ -336,7 +379,7 @@ export default function MetroX({
             {initials(profileName)}
           </span>
           <button className="metrox-exit" onClick={onExit}>
-            <span className="metrox-key">ESC</span>
+            <span className="metrox-key">{controller ? padGlyphs.back : 'ESC'}</span>
             EXIT
           </button>
         </div>
@@ -502,24 +545,55 @@ export default function MetroX({
       )}
 
       <aside className="metrox-hints" aria-hidden="true">
-        <div className="metrox-hint">
-          <kbd>◀</kbd>
-          <kbd>▶</kbd>
-          <span>BROWSE</span>
-        </div>
-        <div className="metrox-hint">
-          <kbd>▲</kbd>
-          <kbd>▼</kbd>
-          <span>FILTER</span>
-        </div>
-        <div className="metrox-hint">
-          <kbd>↵</kbd>
-          <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
-        </div>
-        <div className="metrox-hint">
-          <kbd>F</kbd>
-          <span>FAVORITE</span>
-        </div>
+        {controller ? (
+          <>
+            <div className="metrox-pad-status">
+              <span className={`metrox-pad-dot ${controller.kind}`} />
+              {controller.label.toUpperCase()}
+            </div>
+            <div className="metrox-hint">
+              <kbd>✚</kbd>
+              <span>BROWSE / FILTER</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>{padGlyphs.confirm}</kbd>
+              <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>{padGlyphs.favorite}</kbd>
+              <span>FAVORITE</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>{padGlyphs.library}</kbd>
+              <span>IN LIBRARY</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>{padGlyphs.back}</kbd>
+              <span>BACK</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="metrox-hint">
+              <kbd>◀</kbd>
+              <kbd>▶</kbd>
+              <span>BROWSE</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>▲</kbd>
+              <kbd>▼</kbd>
+              <span>FILTER</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>↵</kbd>
+              <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>F</kbd>
+              <span>FAVORITE</span>
+            </div>
+          </>
+        )}
         <div className="metrox-console">
           <span>METROX · v{appVersion}</span>
           <strong>{active?.title ?? '—'}</strong>

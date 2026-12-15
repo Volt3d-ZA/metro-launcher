@@ -25,6 +25,7 @@ The **METROX** button in the top center of the launcher opens MetroX, a fullscre
 
 - The screen shows full-bleed key art, the game description, version, play time, and achievement progress for the selected game.
 - **← →** browse the shelf, **↑ ↓** switch between all games, favorites, and recent, **Enter** plays or stops the selected game, **F** toggles a favorite, and **Esc** (or the home / exit button) returns to the launcher.
+- Xbox and PlayStation controllers work too: d-pad or left stick browses and switches filters, **A / Cross** plays or stops, **X / Square** toggles a favorite, **Y / Triangle** opens the game in your library, and **B / Circle** returns to the launcher. MetroX shows the connected controller and its button hints.
 - Double-click a shelf tile to launch it, or use **VIEW IN LIBRARY** to close MetroX on that game's details page.
 - MetroX uses the same local library, profiles, achievements, and play-time tracking as the rest of Metro, and restores the window's previous fullscreen state when you leave.
 
