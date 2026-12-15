@@ -122,6 +122,7 @@ export default function MetroX({
   } | null>(null)
   const cardRefs = useRef(new Map<string, HTMLButtonElement>())
   const rootRef = useRef<HTMLDivElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     rootRef.current?.focus()
@@ -205,8 +206,21 @@ export default function MetroX({
 
   useEffect(() => {
     if (!active) return
+    const row = rowRef.current
     const node = cardRefs.current.get(active.id)
-    node?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+    if (!row || !node) return
+    // Scroll only the shelf row. scrollIntoView also scrolls overflow-hidden
+    // ancestors that contain off-screen ambient art, which shifted the whole
+    // overlay on the last shelf cards.
+    const rowRect = row.getBoundingClientRect()
+    const cardRect = node.getBoundingClientRect()
+    const centered =
+      row.scrollLeft + (cardRect.left - rowRect.left) - (row.clientWidth - cardRect.width) / 2
+    const max = Math.max(0, row.scrollWidth - row.clientWidth)
+    row.scrollTo({
+      left: Math.max(0, Math.min(max, centered)),
+      behavior: 'smooth',
+    })
   }, [active?.id])
 
   useEffect(() => {
@@ -293,6 +307,9 @@ export default function MetroX({
   const backgroundGame = active ?? items[0] ?? null
   const ambientImage =
     backgroundGame?.screenshots?.[0] || backgroundGame?.coverUrl || ''
+  // Long titles would otherwise wrap into four oversized lines and crowd the
+  // shelf at common window sizes.
+  const longTitle = (active?.title.length ?? 0) > 30
 
   return (
     <div
@@ -387,7 +404,7 @@ export default function MetroX({
 
       <main className="metrox-stage">
         {active ? (
-          <div className="metrox-hero" key={active.id}>
+          <div className={`metrox-hero${longTitle ? ' is-long-title' : ''}`} key={active.id}>
             <div className="metrox-copy">
               <div className="metrox-eyebrow">
                 {activeIsRunning ? 'Running now' : 'Ready to play'}
@@ -511,7 +528,7 @@ export default function MetroX({
               {activeIndex + 1} / {items.length}
             </span>
           </div>
-          <div className="metrox-row">
+          <div className="metrox-row" ref={rowRef}>
             {items.map((game) => {
               const running = runningGames.some(
                 (entry) => entry.profileId === activeProfileId && entry.gameId === game.id,
