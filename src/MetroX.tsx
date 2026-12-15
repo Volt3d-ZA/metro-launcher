@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
 import { useMetroXGamepad } from './gamepad'
+import { playMetroXSound, preloadMetroXSounds } from './metrox-sounds'
 import type { Game, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites' | 'recent'
@@ -126,6 +127,7 @@ export default function MetroX({
 
   useEffect(() => {
     rootRef.current?.focus()
+    preloadMetroXSounds()
   }, [])
 
   const items = useMemo(() => {
@@ -159,17 +161,32 @@ export default function MetroX({
 
   const stepGame = (direction: 1 | -1) => {
     if (!items.length) return
+    playMetroXSound('browse')
     const next = (activeIndex + direction + items.length) % items.length
     setActiveId(items[next].id)
   }
 
   const stepFilter = (direction: 1 | -1) => {
+    playMetroXSound('browse')
     const current = FILTERS.findIndex((entry) => entry.key === filter)
     const next = (current + direction + FILTERS.length) % FILTERS.length
     setFilter(FILTERS[next].key)
   }
 
+  const selectFilter = (key: MetroXFilter) => {
+    if (key === filter) return
+    playMetroXSound('browse')
+    setFilter(key)
+  }
+
+  const selectGame = (game: Game) => {
+    if (game.id === active?.id) return
+    playMetroXSound('browse')
+    setActiveId(game.id)
+  }
+
   const activate = () => {
+    playMetroXSound('confirm')
     if (!active) {
       if (filter === 'all') onAddGame()
       else setFilter('all')
@@ -179,16 +196,40 @@ export default function MetroX({
     else onLaunch(active)
   }
 
+  const launchOrStop = (game: Game) => {
+    playMetroXSound('confirm')
+    if (runningGames.some((entry) => entry.profileId === activeProfileId && entry.gameId === game.id)) {
+      onStop(game)
+    } else {
+      onLaunch(game)
+    }
+  }
+
+  const toggleFavorite = (game: Game) => {
+    playMetroXSound('accent')
+    onToggleFavorite(game)
+  }
+
+  const openLibrary = (game: Game) => {
+    playMetroXSound('confirm')
+    onOpenLibrary(game)
+  }
+
+  const exitMetroX = () => {
+    playMetroXSound('back')
+    onExit()
+  }
+
   const controller = useMetroXGamepad((action) => {
     if (action.type === 'browse') stepGame(action.direction)
     else if (action.type === 'filter') stepFilter(action.direction)
     else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
-      if (active) onToggleFavorite(active)
+      if (active) toggleFavorite(active)
     } else if (action.type === 'library') {
-      if (active) onOpenLibrary(active)
+      if (active) openLibrary(active)
     } else if (action.type === 'exit') {
-      onExit()
+      exitMetroX()
     }
   })
 
@@ -269,7 +310,7 @@ export default function MetroX({
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
       if (event.key === 'Escape') {
         event.preventDefault()
-        onExit()
+        exitMetroX()
         return
       }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -291,7 +332,7 @@ export default function MetroX({
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (!active) return
         event.preventDefault()
-        onToggleFavorite(active)
+        toggleFavorite(active)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -342,7 +383,7 @@ export default function MetroX({
 
       <header className="metrox-bar">
         <div className="metrox-brand">
-          <button className="metrox-home" onClick={onExit} title="Back to Metro" aria-label="Back to Metro">
+          <button className="metrox-home" onClick={exitMetroX} title="Back to Metro" aria-label="Back to Metro">
             <svg
               viewBox="0 0 24 24"
               width="18"
@@ -369,7 +410,7 @@ export default function MetroX({
             <button
               key={entry.key}
               className={`metrox-tab ${filter === entry.key ? 'active' : ''}`}
-              onClick={() => setFilter(entry.key)}
+              onClick={() => selectFilter(entry.key)}
             >
               {entry.label}
             </button>
@@ -395,7 +436,7 @@ export default function MetroX({
           >
             {initials(profileName)}
           </span>
-          <button className="metrox-exit" onClick={onExit}>
+          <button className="metrox-exit" onClick={exitMetroX}>
             <span className="metrox-key">{controller ? padGlyphs.back : 'ESC'}</span>
             EXIT
           </button>
@@ -450,19 +491,19 @@ export default function MetroX({
 
               <div className="metrox-actions">
                 {activeIsRunning ? (
-                  <button className="metrox-play stop" onClick={() => onStop(active)}>
+                  <button className="metrox-play stop" onClick={activate}>
                     <span className="metrox-play-glyph">■</span>
                     STOP
                   </button>
                 ) : (
-                  <button className="metrox-play" onClick={() => onLaunch(active)}>
+                  <button className="metrox-play" onClick={activate}>
                     <span className="metrox-play-glyph">▶</span>
                     PLAY
                   </button>
                 )}
                 <button
                   className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
-                  onClick={() => onToggleFavorite(active)}
+                  onClick={() => toggleFavorite(active)}
                   title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
                   aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
                 >
@@ -480,7 +521,7 @@ export default function MetroX({
                     <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
                   </svg>
                 </button>
-                <button className="metrox-view" onClick={() => onOpenLibrary(active)}>
+                <button className="metrox-view" onClick={() => openLibrary(active)}>
                   VIEW IN LIBRARY
                   <span aria-hidden="true">→</span>
                 </button>
@@ -500,17 +541,17 @@ export default function MetroX({
             </p>
             <div className="metrox-empty-actions">
               {filter === 'all' ? (
-                <button className="metrox-play" onClick={onAddGame}>
+                <button className="metrox-play" onClick={activate}>
                   <span className="metrox-play-glyph">+</span>
                   ADD A GAME
                 </button>
               ) : (
-                <button className="metrox-play" onClick={() => setFilter('all')}>
+                <button className="metrox-play" onClick={activate}>
                   <span className="metrox-play-glyph">↺</span>
                   SHOW ALL GAMES
                 </button>
               )}
-              <button className="metrox-view" onClick={onExit}>
+              <button className="metrox-view" onClick={exitMetroX}>
                 BACK TO METRO
               </button>
             </div>
@@ -541,8 +582,8 @@ export default function MetroX({
                     else cardRefs.current.delete(game.id)
                   }}
                   className={`metrox-card ${active?.id === game.id ? 'active' : ''}`}
-                  onClick={() => setActiveId(game.id)}
-                  onDoubleClick={() => (running ? onStop(game) : onLaunch(game))}
+                  onClick={() => selectGame(game)}
+                  onDoubleClick={() => launchOrStop(game)}
                   title={game.title}
                 >
                   <span className="metrox-card-art" style={cardArtStyle(game)} />
