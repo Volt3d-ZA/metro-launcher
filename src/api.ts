@@ -468,6 +468,9 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
     return next
   },
+  logGamepad: async (message) => {
+    console.debug('[controller]', message)
+  },
   window: {
     minimize: async () => undefined,
     toggleMaximize: async () => undefined,

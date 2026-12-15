@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('launcher', {
   setLoginSettings: (openAtLogin) => ipcRenderer.invoke('app:set-login-settings', openAtLogin),
   getPreferences: () => ipcRenderer.invoke('app:get-preferences'),
   setStartMinimized: (startMinimized) => ipcRenderer.invoke('app:set-start-minimized', startMinimized),
+  logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

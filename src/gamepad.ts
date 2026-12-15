@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from './api'
 
 export type GamepadKind = 'xbox' | 'playstation' | 'generic'
 
@@ -16,7 +17,7 @@ export type GamepadAction =
   | { type: 'exit' }
 
 // Standard-mapping button indices, shared by Xbox (XInput) and PlayStation pads.
-const BUTTON = {
+export const PAD_BUTTON = {
   confirm: 0, // A / Cross
   back: 1, // B / Circle
   favorite: 2, // X / Square
@@ -30,9 +31,14 @@ const BUTTON = {
   right: 15,
 } as const
 
-const STICK_DEADZONE = 0.62
+export const STICK_DEADZONE = 0.62
 const REPEAT_DELAY_MS = 330
 const REPEAT_INTERVAL_MS = 125
+
+// setInterval rather than requestAnimationFrame: Chromium pauses rAF whenever
+// the compositor is idle or the window is occluded, which would silently stop
+// controller polling.
+const POLL_INTERVAL_MS = 16
 
 export function gamepadKind(id: string): GamepadKind {
   const value = id.toLowerCase()
@@ -49,11 +55,37 @@ export function gamepadKind(id: string): GamepadKind {
   return 'generic'
 }
 
-function gamepadLabel(kind: GamepadKind, id: string) {
+export function gamepadLabel(kind: GamepadKind, id: string) {
   if (kind === 'xbox') return 'Xbox controller'
   if (kind === 'playstation') return 'PlayStation controller'
   const base = id.replace(/\s*\(.*\)\s*$/, '').trim()
   return base || 'Controller'
+}
+
+function readGamepads(): Gamepad[] {
+  try {
+    if (typeof navigator.getGamepads !== 'function') return []
+    return Array.from(navigator.getGamepads()).filter((entry): entry is Gamepad =>
+      Boolean(entry && entry.connected),
+    )
+  } catch {
+    return []
+  }
+}
+
+function describePad(pad: Gamepad) {
+  return (
+    `#${pad.index} "${pad.id}" mapping=${pad.mapping || 'none'} ` +
+    `buttons=${pad.buttons.length} axes=${pad.axes.length}`
+  )
+}
+
+function log(message: string) {
+  try {
+    void api.logGamepad(message).catch(() => undefined)
+  } catch {
+    /* diagnostics must never interrupt input */
+  }
 }
 
 /**
@@ -71,13 +103,20 @@ export function useMetroXGamepad(
   })
 
   useEffect(() => {
-    let frame = 0
     let previous: boolean[] = []
     let activePad = ''
+    let activeMapping = ''
+    let seenInput = false
+    let inputActive = false
     const holdStartedAt = new Map<string, number>()
     const lastRepeatAt = new Map<string, number>()
 
-    const fire = (action: GamepadAction) => actionRef.current(action)
+    const fire = (action: GamepadAction) => {
+      const detail =
+        'direction' in action ? ` ${action.direction > 0 ? '+' : '-'}1` : ''
+      log(`action ${action.type}${detail}`)
+      actionRef.current(action)
+    }
 
     const repeat = (key: string, active: boolean, now: number, action: () => void) => {
       if (!active) {
@@ -99,17 +138,31 @@ export function useMetroXGamepad(
       }
     }
 
-    const step = (now: number) => {
-      frame = window.requestAnimationFrame(step)
+    const onConnected = (event: GamepadEvent) => {
+      log(`gamepadconnected ${describePad(event.gamepad)}`)
+    }
+    const onDisconnected = (event: GamepadEvent) => {
+      log(`gamepaddisconnected #${event.gamepad.index} "${event.gamepad.id}"`)
+    }
+    window.addEventListener('gamepadconnected', onConnected)
+    window.addEventListener('gamepaddisconnected', onDisconnected)
 
-      const gamepads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : []
-      const pad = Array.from(gamepads).find((entry): entry is Gamepad =>
-        Boolean(entry && entry.connected),
-      )
+    const initialPads = readGamepads()
+    log(
+      `MetroX opened; pads=${initialPads.length} focused=${document.hasFocus()}` +
+        (initialPads.length ? `; ${initialPads.map(describePad).join(' | ')}` : ''),
+    )
 
+    const tick = () => {
+      const now = performance.now()
+      const pads = readGamepads()
+      const pad = pads[0]
       if (!pad) {
         if (activePad) {
+          log(`active pad lost: ${activePad}`)
           activePad = ''
+          activeMapping = ''
+          seenInput = false
           previous = []
           holdStartedAt.clear()
           lastRepeatAt.clear()
@@ -121,26 +174,85 @@ export function useMetroXGamepad(
       const key = `${pad.index}:${pad.id}`
       if (key !== activePad) {
         activePad = key
+        activeMapping = pad.mapping
+        seenInput = false
         previous = []
+        holdStartedAt.clear()
+        lastRepeatAt.clear()
         const kind = gamepadKind(pad.id)
         setConnected({ kind, label: gamepadLabel(kind, pad.id) })
+        log(`tracking ${describePad(pad)} kind=${kind}`)
+        if (pad.mapping !== 'standard') {
+          log(`warning: "${pad.id}" mapping=${pad.mapping || 'none'}; reading standard indices`)
+        }
+      } else if (pad.mapping !== activeMapping) {
+        activeMapping = pad.mapping
+        log(`mapping changed for "${pad.id}": ${pad.mapping || 'none'}`)
       }
 
-      const pressed = pad.buttons.map((button) => button.pressed || button.value > 0.5)
+      let pressed: boolean[]
+      try {
+        pressed = pad.buttons.map((button) => button.pressed || button.value > 0.5)
+      } catch {
+        return
+      }
       const down = (index: number) => Boolean(pressed[index])
       const justPressed = (index: number) => down(index) && !previous[index]
 
-      if (justPressed(BUTTON.confirm)) fire({ type: 'activate' })
-      else if (justPressed(BUTTON.back) || justPressed(BUTTON.share)) fire({ type: 'exit' })
-      else if (justPressed(BUTTON.favorite)) fire({ type: 'favorite' })
-      else if (justPressed(BUTTON.library)) fire({ type: 'library' })
-      else if (justPressed(BUTTON.prevFilter)) fire({ type: 'filter', direction: -1 })
-      else if (justPressed(BUTTON.nextFilter)) fire({ type: 'filter', direction: 1 })
+      let axisX = 0
+      let axisY = 0
+      try {
+        axisX = pad.axes[0] ?? 0
+        axisY = pad.axes[1] ?? 0
+      } catch {
+        /* keep zeroes */
+      }
 
-      const axisX = pad.axes[0] ?? 0
-      const axisY = pad.axes[1] ?? 0
-      let horizontal = (down(BUTTON.right) ? 1 : 0) - (down(BUTTON.left) ? 1 : 0)
-      let vertical = (down(BUTTON.down) ? 1 : 0) - (down(BUTTON.up) ? 1 : 0)
+      // Chromium freezes the gamepad snapshot when Metro loses focus, so a
+      // button held at that instant would otherwise repeat forever. Only act
+      // on live input, and require a fresh press after focus returns.
+      if (!document.hasFocus()) {
+        if (inputActive) {
+          inputActive = false
+          previous = []
+          holdStartedAt.clear()
+          lastRepeatAt.clear()
+          log('window lost focus; controller input paused')
+        }
+        return
+      }
+      if (!inputActive) {
+        inputActive = true
+        previous = pressed
+        holdStartedAt.clear()
+        lastRepeatAt.clear()
+        log('window focused; controller input active')
+        return
+      }
+
+      if (
+        !seenInput &&
+        (pressed.some(Boolean) ||
+          Math.abs(axisX) > STICK_DEADZONE ||
+          Math.abs(axisY) > STICK_DEADZONE)
+      ) {
+        seenInput = true
+        log(
+          `first input from "${pad.id}": ` +
+            `buttons=[${pressed.map((value, index) => (value ? index : -1)).filter((index) => index >= 0).join(',')}] ` +
+            `axes=[${pad.axes.map((value) => value.toFixed(2)).join(',')}]`,
+        )
+      }
+
+      if (justPressed(PAD_BUTTON.confirm)) fire({ type: 'activate' })
+      else if (justPressed(PAD_BUTTON.back) || justPressed(PAD_BUTTON.share)) fire({ type: 'exit' })
+      else if (justPressed(PAD_BUTTON.favorite)) fire({ type: 'favorite' })
+      else if (justPressed(PAD_BUTTON.library)) fire({ type: 'library' })
+      else if (justPressed(PAD_BUTTON.prevFilter)) fire({ type: 'filter', direction: -1 })
+      else if (justPressed(PAD_BUTTON.nextFilter)) fire({ type: 'filter', direction: 1 })
+
+      let horizontal = (down(PAD_BUTTON.right) ? 1 : 0) - (down(PAD_BUTTON.left) ? 1 : 0)
+      let vertical = (down(PAD_BUTTON.down) ? 1 : 0) - (down(PAD_BUTTON.up) ? 1 : 0)
       if (horizontal === 0 && vertical === 0) {
         // Only one axis wins so a diagonal stick push cannot browse and
         // change filters at the same time.
@@ -159,8 +271,12 @@ export function useMetroXGamepad(
       previous = pressed
     }
 
-    frame = window.requestAnimationFrame(step)
-    return () => window.cancelAnimationFrame(frame)
+    const timer = window.setInterval(tick, POLL_INTERVAL_MS)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('gamepadconnected', onConnected)
+      window.removeEventListener('gamepaddisconnected', onDisconnected)
+    }
   }, [])
 
   return connected

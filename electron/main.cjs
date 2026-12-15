@@ -139,6 +139,26 @@ async function savePreferences(patch) {
 
 const startupMarkerPath = path.join(userDataPath, 'startup-enabled')
 const startupLogPath = path.join(userDataPath, 'startup.log')
+const gamepadLogPath = path.join(userDataPath, 'gamepad.log')
+
+async function logGamepad(message) {
+  try {
+    const line = `${new Date().toISOString()} ${message}\n`
+    await fs.mkdir(userDataPath, { recursive: true })
+    try {
+      const stats = await fs.stat(gamepadLogPath)
+      if (stats.size > 64 * 1024) {
+        await fs.writeFile(gamepadLogPath, line, 'utf-8')
+        return
+      }
+    } catch {
+      /* first write */
+    }
+    await fs.appendFile(gamepadLogPath, line, 'utf-8')
+  } catch {
+    /* diagnostics must never interrupt input */
+  }
+}
 
 // The installer cannot parse preferences.json, so it reads this marker when
 // restoring the Run entry after removing the old version. It stores the
@@ -3592,4 +3612,9 @@ ipcMain.handle('window:set-fullscreen', (event, fullscreen) => {
 ipcMain.handle('window:is-fullscreen', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
   return Boolean(win && !win.isDestroyed() && win.isFullScreen())
+})
+
+ipcMain.handle('gamepad:log', async (_event, message) => {
+  const text = typeof message === 'string' ? message.slice(0, 600) : ''
+  if (text) await logGamepad(text)
 })

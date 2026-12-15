@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
+import ControllerDiagnostics from './ControllerDiagnostics'
 import MetroX from './MetroX'
 import type {
   Achievement,
@@ -1404,7 +1405,9 @@ function SettingsPage({
   profiles: Profile[]
   activeProfileId: string
 }) {
-  const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup'>('system')
+  const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup' | 'controllers'>(
+    'system',
+  )
   const [runOnStartup, setRunOnStartup] = useState(false)
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
@@ -1704,6 +1707,12 @@ function SettingsPage({
             SYSTEM
           </button>
           <button
+            className={`settings-tab ${activeTab === 'controllers' ? 'active' : ''}`}
+            onClick={() => setActiveTab('controllers')}
+          >
+            CONTROLLERS
+          </button>
+          <button
             className={`settings-tab ${activeTab === 'storage' ? 'active' : ''}`}
             onClick={() => setActiveTab('storage')}
           >
@@ -1716,6 +1725,11 @@ function SettingsPage({
             SAVE BACKUP
           </button>
         </aside>
+        {activeTab === 'controllers' && (
+          <section className="settings-card">
+            <ControllerDiagnostics />
+          </section>
+        )}
         {activeTab === 'system' && (
           <section className="settings-card">
             <h2>SYSTEM</h2>

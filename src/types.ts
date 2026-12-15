@@ -285,6 +285,7 @@ export interface LauncherAPI {
   }>
   getPreferences: () => Promise<AppPreferences>
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
+  logGamepad: (message: string) => Promise<void>
   window: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>
