@@ -1,3 +1,6 @@
+import { METROX_THEMES } from './metrox-themes'
+import type { MetroXThemeId } from './metrox-themes'
+
 export const METROX_ACCENTS = [
   { id: 'cyan', label: 'CYAN', color: '#66c0f4', bright: '#a6e2ff' },
   { id: 'amber', label: 'AMBER', color: '#ffb347', bright: '#ffd28a' },
@@ -47,6 +50,7 @@ export const METROX_CARD_SIZES = [
 export type MetroXCardSize = (typeof METROX_CARD_SIZES)[number]['id']
 
 export interface MetroXPreferences {
+  metroxTheme: MetroXThemeId
   accent: MetroXAccent
   backdrop: MetroXBackdrop
   artBrightness: MetroXArtBrightness
@@ -65,6 +69,7 @@ export interface MetroXPreferences {
 }
 
 export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
+  metroxTheme: 'joystation',
   accent: 'cyan',
   backdrop: 'cinematic',
   artBrightness: 'medium',
@@ -115,6 +120,7 @@ export function loadMetroXPreferences(): MetroXPreferences {
     if (!parsed || typeof parsed !== 'object') return { ...defaults }
     const volume = Number(parsed.soundVolume)
     return {
+      metroxTheme: pickOption(METROX_THEMES, parsed.metroxTheme, defaults.metroxTheme),
       accent: pickOption(METROX_ACCENTS, parsed.accent, defaults.accent),
       backdrop: pickOption(METROX_BACKDROPS, parsed.backdrop, defaults.backdrop),
       artBrightness: pickOption(METROX_BRIGHTNESS, parsed.artBrightness, defaults.artBrightness),

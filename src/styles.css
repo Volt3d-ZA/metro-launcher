@@ -5152,6 +5152,14 @@ input:focus-visible {
   }
 }
 
+/* ------------------------------------------------- MetroX-only themes */
+
+.metrox-setting-swatch.metrox-theme-swatch {
+  width: 18px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
 /* ------------------------------------------------------ controller settings */
 
 .controller-settings {

@@ -16,6 +16,7 @@ import {
   stepOption,
 } from './metrox-prefs'
 import type { MetroXPreferences } from './metrox-prefs'
+import { METROX_THEMES, metroXThemeDefinition } from './metrox-themes'
 import { THEMES } from './themes'
 import type { ThemeId } from './themes'
 import type { Game, UpdateStatus } from './types'
@@ -31,9 +32,9 @@ const SECTIONS: {
   {
     key: 'appearance',
     label: 'APPEARANCE',
-    hint: 'Accent, backdrop & motion',
+    hint: 'Theme, accent & motion',
     description:
-      'Shape how MetroX looks. Every change previews live and applies to the real overlay when you go back.',
+      'Pick a MetroX-only theme and shape how the console overlay looks. Every change previews live and applies when you go back.',
   },
   {
     key: 'hud',
@@ -308,6 +309,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
     }
 
     const accentDef = metroXAccentDefinition(preferences.accent)
+    const metroxThemeDef = metroXThemeDefinition(preferences.metroxTheme)
     const updateLabel =
       update?.state === 'downloaded'
         ? 'INSTALL'
@@ -322,6 +324,29 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
     const rows: SettingsRow[] =
       section === 'appearance'
         ? [
+            {
+              key: 'metroxTheme',
+              label: 'METROX THEME',
+              description: `${metroxThemeDef.summary}. MetroX-only theme; the launcher keeps its own theme.`,
+              kind: 'choice',
+              value: (
+                <span className="metrox-setting-choice">
+                  <span
+                    className="metrox-setting-swatch metrox-theme-swatch"
+                    style={{ background: metroxThemeDef.swatch }}
+                  />
+                  {metroxThemeDef.label}
+                </span>
+              ),
+              activate: () =>
+                onPreferencesChange({
+                  metroxTheme: stepOption(METROX_THEMES, preferences.metroxTheme, 1),
+                }),
+              adjust: (direction) =>
+                onPreferencesChange({
+                  metroxTheme: stepOption(METROX_THEMES, preferences.metroxTheme, direction),
+                }),
+            },
             {
               key: 'accent',
               label: 'ACCENT COLOR',
@@ -517,7 +542,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                 {
                   key: 'launcherTheme',
                   label: 'LAUNCHER THEME',
-                  description: 'Theme used by the Metro launcher. The same setting lives in launcher settings.',
+                  description:
+                    'Theme used outside MetroX. MetroX keeps its own theme from APPEARANCE.',
                   kind: 'choice',
                   value: (
                     <span className="metrox-setting-choice">{optionLabel(THEMES, theme)}</span>
@@ -565,7 +591,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   key: 'reset',
                   label: 'RESET METROX CUSTOMIZATION',
                   description:
-                    'Restore accent, backdrop, HUD, shelf, and audio options to their defaults.',
+                    'Restore the MetroX theme, accent, backdrop, HUD, shelf, and audio options to defaults.',
                   kind: 'action',
                   value: <span className="metrox-setting-action">RESET</span>,
                   activate: resetCustomization,
@@ -694,6 +720,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       <div
         ref={layerRef}
         className="metrox-settings-layer"
+        data-metrox-theme={preferences.metroxTheme}
         role="dialog"
         aria-modal="true"
         aria-label="MetroX control deck"
@@ -832,6 +859,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
 
             <div
               className="metrox-preview"
+              data-metrox-theme={preferences.metroxTheme}
               data-backdrop={preferences.backdrop}
               data-art-brightness={preferences.artBrightness}
               data-title-size={preferences.titleSize}
@@ -915,8 +943,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
             </div>
 
             <div className="metrox-settings-preview-foot">
-              <span>LAUNCHER THEME</span>
-              <strong>{optionLabel(THEMES, theme)}</strong>
+              <span>METROX THEME</span>
+              <strong>{metroxThemeDef.label}</strong>
               <span>METROX ACCENT</span>
               <strong>{accentDef.label}</strong>
             </div>

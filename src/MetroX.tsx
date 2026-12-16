@@ -418,6 +418,7 @@ export default function MetroX({
       ref={rootRef}
       className="metrox"
       style={rootStyle}
+      data-metrox-theme={preferences.metroxTheme}
       data-backdrop={preferences.backdrop}
       data-art-brightness={preferences.artBrightness}
       data-motion={preferences.motion}
