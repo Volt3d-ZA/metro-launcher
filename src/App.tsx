@@ -3,6 +3,8 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
 import ControllerDiagnostics from './ControllerDiagnostics'
 import MetroX from './MetroX'
+import { THEMES } from './themes'
+import type { ThemeId } from './themes'
 import type {
   Achievement,
   Game,
@@ -28,12 +30,6 @@ const NAV_ITEMS = [
   { key: 'library', label: 'LIBRARY' },
   { key: 'wishlist', label: 'WISHLIST' },
 ] as const
-
-const THEMES = [
-  { id: 'classic', label: 'CLASSIC' },
-  { id: 'umbra', label: 'UMBRA' },
-] as const
-type ThemeId = (typeof THEMES)[number]['id']
 
 function formatDate(value?: string) {
   if (!value) return 'Never'
@@ -1385,6 +1381,8 @@ export default function App() {
             setModal({ open: true })
           }}
           onRequestInfo={fetchInfoForGame}
+          theme={theme}
+          onThemeChange={setTheme}
           onExit={exitMetroX}
         />
       )}

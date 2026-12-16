@@ -26,6 +26,15 @@ const SOUNDS: Record<MetroXSound, SoundSpec> = {
 
 const players = new Map<MetroXSound, HTMLAudioElement>()
 
+let interfaceSoundsEnabled = true
+let interfaceVolume = 1
+
+/** Applies the sound options chosen in MetroX settings. */
+export function configureMetroXSound(enabled: boolean, volume: number) {
+  interfaceSoundsEnabled = Boolean(enabled)
+  interfaceVolume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1
+}
+
 function getPlayer(name: MetroXSound) {
   let player = players.get(name)
   if (!player) {
@@ -54,13 +63,23 @@ export function preloadMetroXSounds() {
  * Fire-and-forget UI sound. Replaying the same cue restarts it immediately so
  * held-stick key repeat stays crisp instead of queueing overlapping copies.
  */
-export function playMetroXSound(name: MetroXSound) {
+export function playMetroXSound(
+  name: MetroXSound,
+  options: { force?: boolean; volume?: number } = {},
+) {
+  if (!interfaceSoundsEnabled && !options.force) return
   const spec = SOUNDS[name]
   const player = getPlayer(name)
+  const master =
+    options.volume === undefined
+      ? interfaceVolume
+      : Number.isFinite(options.volume)
+        ? Math.min(1, Math.max(0, options.volume))
+        : interfaceVolume
   try {
     if (!player.paused) player.pause()
     player.currentTime = 0
-    player.volume = spec.volume
+    player.volume = Math.max(0, Math.min(1, spec.volume * master))
     const result = player.play()
     if (result && typeof result.catch === 'function') result.catch(() => undefined)
   } catch {

@@ -2,7 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
 import { useMetroXGamepad } from './gamepad'
-import { playMetroXSound, preloadMetroXSounds } from './metrox-sounds'
+import MetroXSettings from './MetroXSettings'
+import type { MetroXSettingsHandle } from './MetroXSettings'
+import { configureMetroXSound, playMetroXSound, preloadMetroXSounds } from './metrox-sounds'
+import {
+  loadMetroXPreferences,
+  metroXAccentDefinition,
+  saveMetroXPreferences,
+} from './metrox-prefs'
+import type { MetroXPreferences } from './metrox-prefs'
+import type { ThemeId } from './themes'
 import type { Game, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites' | 'recent'
@@ -92,6 +101,8 @@ interface MetroXProps {
   onOpenLibrary: (game: Game) => void
   onAddGame: () => void
   onRequestInfo: (game: Game) => void
+  theme: ThemeId
+  onThemeChange: (theme: ThemeId) => void
   onExit: () => void
 }
 
@@ -109,10 +120,16 @@ export default function MetroX({
   onOpenLibrary,
   onAddGame,
   onRequestInfo,
+  theme,
+  onThemeChange,
   onExit,
 }: MetroXProps) {
   const [filter, setFilter] = useState<MetroXFilter>('all')
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
+    loadMetroXPreferences(),
+  )
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   )
@@ -124,11 +141,24 @@ export default function MetroX({
   const cardRefs = useRef(new Map<string, HTMLButtonElement>())
   const rootRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
+  const settingsRef = useRef<MetroXSettingsHandle>(null)
 
   useEffect(() => {
     rootRef.current?.focus()
     preloadMetroXSounds()
   }, [])
+
+  useEffect(() => {
+    configureMetroXSound(preferences.soundsEnabled, preferences.soundVolume)
+  }, [preferences.soundsEnabled, preferences.soundVolume])
+
+  const updatePreferences = (patch: Partial<MetroXPreferences>) => {
+    setPreferences((current) => {
+      const next = { ...current, ...patch }
+      saveMetroXPreferences(next)
+      return next
+    })
+  }
 
   const items = useMemo(() => {
     const result = games.filter((game) => {
@@ -220,14 +250,40 @@ export default function MetroX({
     onExit()
   }
 
+  const openSettings = () => {
+    playMetroXSound('confirm')
+    setSettingsOpen(true)
+  }
+
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    rootRef.current?.focus()
+  }
+
   const controller = useMetroXGamepad((action) => {
+    if (settingsOpen) {
+      if (action.type === 'browse') {
+        settingsRef.current?.handleCommand({ type: 'adjust', direction: action.direction })
+      } else if (action.type === 'filter') {
+        settingsRef.current?.handleCommand({ type: 'move', direction: action.direction })
+      } else if (action.type === 'section') {
+        settingsRef.current?.handleCommand({ type: 'section', direction: action.direction })
+      } else if (action.type === 'activate') {
+        settingsRef.current?.handleCommand({ type: 'activate' })
+      } else if (action.type === 'exit') {
+        settingsRef.current?.handleCommand({ type: 'back' })
+      }
+      return
+    }
     if (action.type === 'browse') stepGame(action.direction)
-    else if (action.type === 'filter') stepFilter(action.direction)
+    else if (action.type === 'filter' || action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
     } else if (action.type === 'library') {
       if (active) openLibrary(active)
+    } else if (action.type === 'settings') {
+      openSettings()
     } else if (action.type === 'exit') {
       exitMetroX()
     }
@@ -235,8 +291,8 @@ export default function MetroX({
 
   const padGlyphs =
     controller?.kind === 'playstation'
-      ? { confirm: '✕', back: '○', favorite: '□', library: '△' }
-      : { confirm: 'A', back: 'B', favorite: 'X', library: 'Y' }
+      ? { confirm: '✕', back: '○', favorite: '□', library: '△', settings: 'SHARE' }
+      : { confirm: 'A', back: 'B', favorite: 'X', library: 'Y', settings: 'VIEW' }
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -260,9 +316,9 @@ export default function MetroX({
     const max = Math.max(0, row.scrollWidth - row.clientWidth)
     row.scrollTo({
       left: Math.max(0, Math.min(max, centered)),
-      behavior: 'smooth',
+      behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
     })
-  }, [active?.id])
+  }, [active?.id, preferences.motion])
 
   useEffect(() => {
     if (!active) {
@@ -305,8 +361,8 @@ export default function MetroX({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return
-      const target = event.target as HTMLElement | null
+      if (event.defaultPrevented || settingsOpen) return
+      const target = event.target instanceof HTMLElement ? event.target : null
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -324,7 +380,7 @@ export default function MetroX({
         return
       }
       if (event.key === 'Enter') {
-        if (target?.closest('.metrox-tabs, .metrox-home, .metrox-exit')) return
+        if (target?.closest('.metrox-tabs, .metrox-home, .metrox-settings')) return
         event.preventDefault()
         activate()
         return
@@ -337,7 +393,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame])
+  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
 
   const unlockedCount = active
     ? active.achievements.filter((achievement) => achievement.unlockedAt).length
@@ -351,11 +407,22 @@ export default function MetroX({
   // Long titles would otherwise wrap into four oversized lines and crowd the
   // shelf at common window sizes.
   const longTitle = (active?.title.length ?? 0) > 30
+  const accentDef = metroXAccentDefinition(preferences.accent)
+  const rootStyle = {
+    '--metrox-accent': accentDef.color,
+    '--metrox-accent-bright': accentDef.bright,
+  } as CSSProperties
 
   return (
     <div
       ref={rootRef}
       className="metrox"
+      style={rootStyle}
+      data-backdrop={preferences.backdrop}
+      data-art-brightness={preferences.artBrightness}
+      data-motion={preferences.motion}
+      data-title-size={preferences.titleSize}
+      data-card-size={preferences.cardSize}
       role="dialog"
       aria-modal="true"
       aria-label="MetroX fullscreen mode"
@@ -428,17 +495,37 @@ export default function MetroX({
                   : 'PAD'}
             </span>
           )}
-          <span className="metrox-clock">{clock}</span>
-          <span
-            className="metrox-profile"
-            style={{ background: profileColor }}
-            title={`Profile: ${profileName}`}
+          {preferences.showClock && <span className="metrox-clock">{clock}</span>}
+          {preferences.showProfile && (
+            <span
+              className="metrox-profile"
+              style={{ background: profileColor }}
+              title={`Profile: ${profileName}`}
+            >
+              {initials(profileName)}
+            </span>
+          )}
+          <button
+            className="metrox-settings"
+            onClick={openSettings}
+            title="Open MetroX settings"
+            aria-label="Open MetroX settings"
           >
-            {initials(profileName)}
-          </span>
-          <button className="metrox-exit" onClick={exitMetroX}>
-            <span className="metrox-key">{controller ? padGlyphs.back : 'ESC'}</span>
-            EXIT
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            SETTINGS
           </button>
         </div>
       </header>
@@ -452,34 +539,37 @@ export default function MetroX({
               </div>
               <h1 className="metrox-title">{active.title}</h1>
 
-              <div className="metrox-meta">
-                <span>
-                  {gameVersion?.loading
-                    ? 'Version detecting…'
-                    : gameVersion?.value
-                      ? `v${gameVersion.value}`
-                      : 'Version unknown'}
-                </span>
-                <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
-                <span>Last played {formatDate(active.lastPlayed)}</span>
-                {achievementTotal > 0 && (
+              {preferences.showMeta && (
+                <div className="metrox-meta">
                   <span>
-                    {unlockedCount}/{achievementTotal} trophies
+                    {gameVersion?.loading
+                      ? 'Version detecting…'
+                      : gameVersion?.value
+                        ? `v${gameVersion.value}`
+                        : 'Version unknown'}
                   </span>
-                )}
-              </div>
-
-              {description ? (
-                <p className="metrox-desc">{description}</p>
-              ) : (
-                <p className="metrox-desc is-empty">
-                  {active.genres?.length
-                    ? 'No description saved for this game yet.'
-                    : 'Collecting artwork and details for this game…'}
-                </p>
+                  <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
+                  <span>Last played {formatDate(active.lastPlayed)}</span>
+                  {achievementTotal > 0 && (
+                    <span>
+                      {unlockedCount}/{achievementTotal} trophies
+                    </span>
+                  )}
+                </div>
               )}
 
-              {genres.length > 0 && (
+              {preferences.showDescription &&
+                (description ? (
+                  <p className="metrox-desc">{description}</p>
+                ) : (
+                  <p className="metrox-desc is-empty">
+                    {active.genres?.length
+                      ? 'No description saved for this game yet.'
+                      : 'Collecting artwork and details for this game…'}
+                  </p>
+                ))}
+
+              {preferences.showGenres && genres.length > 0 && (
                 <div className="metrox-genres">
                   {genres.slice(0, 4).map((genre) => (
                     <span key={genre} className="metrox-genre">
@@ -559,7 +649,7 @@ export default function MetroX({
         )}
       </main>
 
-      {items.length > 0 && (
+      {preferences.showShelf && items.length > 0 && (
         <section className="metrox-shelf" aria-label="Your library">
           <div className="metrox-shelf-head">
             <span>
@@ -602,6 +692,7 @@ export default function MetroX({
         </section>
       )}
 
+      {preferences.showHints && (
       <aside className="metrox-hints" aria-hidden="true">
         {controller ? (
           <>
@@ -624,6 +715,10 @@ export default function MetroX({
             <div className="metrox-hint">
               <kbd>{padGlyphs.library}</kbd>
               <span>IN LIBRARY</span>
+            </div>
+            <div className="metrox-hint">
+              <kbd>{padGlyphs.settings}</kbd>
+              <span>SETTINGS</span>
             </div>
             <div className="metrox-hint">
               <kbd>{padGlyphs.back}</kbd>
@@ -657,6 +752,23 @@ export default function MetroX({
           <strong>{active?.title ?? '—'}</strong>
         </div>
       </aside>
+      )}
+
+      {settingsOpen && (
+        <MetroXSettings
+          ref={settingsRef}
+          appVersion={appVersion}
+          controller={controller}
+          preferences={preferences}
+          onPreferencesChange={updatePreferences}
+          previewGame={active}
+          profileName={profileName}
+          profileColor={profileColor}
+          theme={theme}
+          onThemeChange={onThemeChange}
+          onClose={closeSettings}
+        />
+      )}
     </div>
   )
 }

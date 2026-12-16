@@ -11,9 +11,11 @@ export interface ConnectedGamepad {
 export type GamepadAction =
   | { type: 'browse'; direction: 1 | -1 }
   | { type: 'filter'; direction: 1 | -1 }
+  | { type: 'section'; direction: 1 | -1 }
   | { type: 'activate' }
   | { type: 'favorite' }
   | { type: 'library' }
+  | { type: 'settings' }
   | { type: 'exit' }
 
 // Standard-mapping button indices, shared by Xbox (XInput) and PlayStation pads.
@@ -24,7 +26,7 @@ export const PAD_BUTTON = {
   library: 3, // Y / Triangle
   prevFilter: 4, // LB / L1
   nextFilter: 5, // RB / R1
-  share: 8, // View / Share
+  settings: 8, // View / Share opens the MetroX control deck
   up: 12,
   down: 13,
   left: 14,
@@ -245,11 +247,12 @@ export function useMetroXGamepad(
       }
 
       if (justPressed(PAD_BUTTON.confirm)) fire({ type: 'activate' })
-      else if (justPressed(PAD_BUTTON.back) || justPressed(PAD_BUTTON.share)) fire({ type: 'exit' })
+      else if (justPressed(PAD_BUTTON.back)) fire({ type: 'exit' })
+      else if (justPressed(PAD_BUTTON.settings)) fire({ type: 'settings' })
       else if (justPressed(PAD_BUTTON.favorite)) fire({ type: 'favorite' })
       else if (justPressed(PAD_BUTTON.library)) fire({ type: 'library' })
-      else if (justPressed(PAD_BUTTON.prevFilter)) fire({ type: 'filter', direction: -1 })
-      else if (justPressed(PAD_BUTTON.nextFilter)) fire({ type: 'filter', direction: 1 })
+      else if (justPressed(PAD_BUTTON.prevFilter)) fire({ type: 'section', direction: -1 })
+      else if (justPressed(PAD_BUTTON.nextFilter)) fire({ type: 'section', direction: 1 })
 
       let horizontal = (down(PAD_BUTTON.right) ? 1 : 0) - (down(PAD_BUTTON.left) ? 1 : 0)
       let vertical = (down(PAD_BUTTON.down) ? 1 : 0) - (down(PAD_BUTTON.up) ? 1 : 0)
