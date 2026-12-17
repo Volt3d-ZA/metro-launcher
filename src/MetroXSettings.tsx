@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { api } from './api'
 import type { ConnectedGamepad } from './gamepad'
 import { configureMetroXSound, playMetroXSound } from './metrox-sounds'
@@ -16,6 +16,7 @@ import {
   stepOption,
 } from './metrox-prefs'
 import type { MetroXPreferences } from './metrox-prefs'
+import { METRO_ICONS } from './metrox-icons'
 import { METROX_THEMES, metroXThemeDefinition } from './metrox-themes'
 import { THEMES } from './themes'
 import type { ThemeId } from './themes'
@@ -715,6 +716,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       'LAST PLAYED TODAY',
       achievements > 0 ? `${unlocked}/${achievements} TROPHIES` : '0 TROPHIES',
     ]
+    const metroPreview = preferences.metroxTheme === 'metro'
 
     return (
       <div
@@ -866,78 +868,206 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
               data-card-size={preferences.cardSize}
               data-shelf={preferences.showShelf ? 'on' : 'off'}
               data-motion={preferences.motion}
+              style={
+                previewArt
+                  ? ({ '--metrox-preview-art': `url("${previewArt}")` } as CSSProperties)
+                  : undefined
+              }
               aria-hidden="true"
             >
-              {previewArt && (
+              {!metroPreview && previewArt && (
                 <div
                   className="metrox-preview-art"
                   style={{ backgroundImage: `url("${previewArt}")` }}
                 />
               )}
-              <div className="metrox-preview-shade" />
+              {!metroPreview && <div className="metrox-preview-shade" />}
               <div className="metrox-preview-ui">
-                <div className="metrox-preview-bar">
-                  <span className="metrox-preview-brand">
-                    <i />
-                    METRO<span>X</span>
-                  </span>
-                  <span className="metrox-preview-tabs">
-                    <b>ALL</b>
-                    <em>FAVORITES</em>
-                    <em>RECENT</em>
-                  </span>
-                  <span className="metrox-preview-bar-right">
-                    {preferences.showClock && <em>18:42</em>}
-                    {preferences.showProfile && (
-                      <b
-                        className="metrox-preview-profile"
-                        style={{ background: profileColor }}
-                      >
-                        {initials(profileName)}
-                      </b>
+                {metroPreview ? (
+                  <>
+                    <div className="metrox-preview-nav">
+                      <span>home</span>
+                      <b>games</b>
+                      <span>favorites</span>
+                      <span>recent</span>
+                      <span>library</span>
+                      <span>settings</span>
+                    </div>
+
+                    <div className="metrox-preview-bar-right">
+                      {preferences.showClock && <em>18:42</em>}
+                      {preferences.showProfile && (
+                        <>
+                          <span className="metrox-preview-account">
+                            <strong>{profileName || 'Player'}</strong>
+                            <span>{preferences.showClock ? 'offline · 18:42' : 'offline'}</span>
+                          </span>
+                          <b
+                            className="metrox-preview-profile"
+                            style={{ background: profileColor }}
+                          />
+                        </>
+                      )}
+                    </div>
+
+                    {preferences.showShelf && (
+                      <div className="metrox-preview-peek left">
+                        <span className="metrox-preview-hub green faded">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.clock}</i>
+                          <em>Recent</em>
+                        </span>
+                        <span className="metrox-preview-hub dark">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.grid}</i>
+                          <em>Library</em>
+                        </span>
+                      </div>
                     )}
-                    <i className="metrox-preview-gear" />
-                  </span>
-                </div>
 
-                <div className="metrox-preview-stage">
-                  <span className="metrox-preview-eyebrow">READY TO PLAY</span>
-                  <strong className="metrox-preview-title">{previewTitle}</strong>
-                  {preferences.showMeta && (
-                    <span className="metrox-preview-meta">{metaParts.join(' · ')}</span>
-                  )}
-                  {preferences.showDescription && (
-                    <p className="metrox-preview-desc">{previewDescription}</p>
-                  )}
-                  {preferences.showGenres && (
-                    <span className="metrox-preview-genres">
-                      {previewGenreList.map((genre) => (
-                        <em key={genre}>{genre}</em>
-                      ))}
-                    </span>
-                  )}
-                  <span className="metrox-preview-actions">
-                    <b>▶ PLAY</b>
-                    <i>☆</i>
-                  </span>
-                </div>
+                    <div
+                      className={`metrox-preview-board${preferences.showShelf ? '' : ' no-shelf'}`}
+                    >
+                      <div className="metrox-preview-hubcol">
+                        <span className="metrox-preview-hub green active">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.pad}</i>
+                          <em>My Games</em>
+                        </span>
+                        <span className="metrox-preview-hub green">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.star}</i>
+                          <em>
+                            Favorite
+                            <br />
+                            Games
+                          </em>
+                        </span>
+                      </div>
 
-                {preferences.showHints && (
-                  <span className="metrox-preview-hints">◀ ▶ BROWSE · F FAVORITE</span>
-                )}
+                      <div className="metrox-preview-stage">
+                        <strong className="metrox-preview-title">{previewTitle}</strong>
+                        {preferences.showMeta && (
+                          <span className="metrox-preview-meta">{metaParts.join(' · ')}</span>
+                        )}
+                        {preferences.showDescription && (
+                          <p className="metrox-preview-desc">{previewDescription}</p>
+                        )}
+                        {preferences.showGenres && (
+                          <span className="metrox-preview-genres">
+                            {previewGenreList.map((genre) => (
+                              <em key={genre}>{genre}</em>
+                            ))}
+                          </span>
+                        )}
+                      </div>
 
-                {preferences.showShelf && (
-                  <div className="metrox-preview-shelf">
-                    {[0, 1, 2].map((index) => (
-                      <span
-                        key={index}
-                        className={`metrox-preview-card ${index === 1 ? 'active' : ''}`}
-                        style={
-                          previewArt ? { backgroundImage: `url("${previewArt}")` } : undefined
-                        }
-                      />
-                    ))}
-                  </div>
+                      {preferences.showShelf && (
+                        <div className="metrox-preview-shelf">
+                          <span
+                            className="metrox-preview-card"
+                            style={
+                              previewArt ? { backgroundImage: `url("${previewArt}")` } : undefined
+                            }
+                          >
+                            <em>Game Two</em>
+                          </span>
+                          <span
+                            className="metrox-preview-card"
+                            style={
+                              previewArt ? { backgroundImage: `url("${previewArt}")` } : undefined
+                            }
+                          >
+                            <em>Game Three</em>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {preferences.showShelf && (
+                      <div className="metrox-preview-peek right">
+                        <span className="metrox-preview-hub green faded">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.gear}</i>
+                          <em>Settings</em>
+                        </span>
+                        <span className="metrox-preview-hub green faded">
+                          <i className="metrox-preview-glyph">{METRO_ICONS.bag}</i>
+                          <em>Add Game</em>
+                        </span>
+                      </div>
+                    )}
+
+                    {preferences.showHints && (
+                      <span className="metrox-preview-hints">
+                        <i className="metrox-preview-key confirm">A</i>
+                        <em>Select</em>
+                        <i className="metrox-preview-key library">Y</i>
+                        <em>Library</em>
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="metrox-preview-bar">
+                      <span className="metrox-preview-brand">
+                        <i />
+                        METRO<span>X</span>
+                      </span>
+                      <span className="metrox-preview-tabs">
+                        <b>ALL</b>
+                        <em>FAVORITES</em>
+                        <em>RECENT</em>
+                      </span>
+                      <span className="metrox-preview-bar-right">
+                        {preferences.showClock && <em>18:42</em>}
+                        {preferences.showProfile && (
+                          <b
+                            className="metrox-preview-profile"
+                            style={{ background: profileColor }}
+                          >
+                            {initials(profileName)}
+                          </b>
+                        )}
+                        <i className="metrox-preview-gear" />
+                      </span>
+                    </div>
+
+                    <div className="metrox-preview-stage">
+                      <span className="metrox-preview-eyebrow">READY TO PLAY</span>
+                      <strong className="metrox-preview-title">{previewTitle}</strong>
+                      {preferences.showMeta && (
+                        <span className="metrox-preview-meta">{metaParts.join(' · ')}</span>
+                      )}
+                      {preferences.showDescription && (
+                        <p className="metrox-preview-desc">{previewDescription}</p>
+                      )}
+                      {preferences.showGenres && (
+                        <span className="metrox-preview-genres">
+                          {previewGenreList.map((genre) => (
+                            <em key={genre}>{genre}</em>
+                          ))}
+                        </span>
+                      )}
+                      <span className="metrox-preview-actions">
+                        <b>▶ PLAY</b>
+                        <i>☆</i>
+                      </span>
+                    </div>
+
+                    {preferences.showHints && (
+                      <span className="metrox-preview-hints">◀ ▶ BROWSE · F FAVORITE</span>
+                    )}
+
+                    {preferences.showShelf && (
+                      <div className="metrox-preview-shelf">
+                        {[0, 1, 2].map((index) => (
+                          <span
+                            key={index}
+                            className={`metrox-preview-card ${index === 1 ? 'active' : ''}`}
+                            style={
+                              previewArt ? { backgroundImage: `url("${previewArt}")` } : undefined
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>

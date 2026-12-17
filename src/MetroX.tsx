@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
 import { useMetroXGamepad } from './gamepad'
+import { METRO_ICONS } from './metrox-icons'
 import MetroXSettings from './MetroXSettings'
 import type { MetroXSettingsHandle } from './MetroXSettings'
 import { configureMetroXSound, playMetroXSound, preloadMetroXSounds } from './metrox-sounds'
@@ -380,7 +381,7 @@ export default function MetroX({
         return
       }
       if (event.key === 'Enter') {
-        if (target?.closest('.metrox-tabs, .metrox-home, .metrox-settings')) return
+        if (target?.closest('.metrox-tabs, .metrox-channels, .metrox-home, .metrox-settings')) return
         event.preventDefault()
         activate()
         return
@@ -412,6 +413,182 @@ export default function MetroX({
     '--metrox-accent': accentDef.color,
     '--metrox-accent-bright': accentDef.bright,
   } as CSSProperties
+
+  // METRO rebuilds the home screen as the Xbox 360 dashboard: a lowercase text
+  // nav row, a profile block, peeking hub tiles, two green hub tiles, a spotlight
+  // art tile, a two-tile game column, and a bottom-left controller hint line.
+  const isMetro = preferences.metroxTheme === 'metro'
+  const filterTabs = (
+    <nav className="metrox-tabs" aria-label="MetroX library filters">
+      {FILTERS.map((entry) => (
+        <button
+          key={entry.key}
+          className={`metrox-tab ${filter === entry.key ? 'active' : ''}`}
+          data-filter={entry.key}
+          aria-pressed={filter === entry.key}
+          onClick={() => selectFilter(entry.key)}
+        >
+          {entry.label}
+        </button>
+      ))}
+    </nav>
+  )
+  const settingsButton = (
+    <button
+      className="metrox-settings"
+      onClick={openSettings}
+      title="Open MetroX settings"
+      aria-label="Open MetroX settings"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      SETTINGS
+    </button>
+  )
+
+  const carouselGames =
+    items.length > 1 && active
+      ? [1, 2]
+          .map((offset) => items[(activeIndex + offset) % items.length])
+          .filter(
+            (game, index, list) =>
+              game.id !== active.id && list.findIndex((entry) => entry.id === game.id) === index,
+          )
+      : []
+
+  const heroBlock = active ? (
+    <div className={`metrox-hero${longTitle ? ' is-long-title' : ''}`} key={active.id}>
+      {isMetro && (
+        <div className="metrox-spotlight-art" style={artStyle(active, true)} aria-hidden="true" />
+      )}
+      <div className="metrox-copy">
+        <div className="metrox-eyebrow">
+          {activeIsRunning ? 'Running now' : 'Ready to play'}
+        </div>
+        <h1 className="metrox-title">{active.title}</h1>
+
+        {preferences.showMeta && (
+          <div className="metrox-meta">
+            <span>
+              {gameVersion?.loading
+                ? 'Version detecting…'
+                : gameVersion?.value
+                  ? `v${gameVersion.value}`
+                  : 'Version unknown'}
+            </span>
+            <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
+            <span>Last played {formatDate(active.lastPlayed)}</span>
+            {achievementTotal > 0 && (
+              <span>
+                {unlockedCount}/{achievementTotal} trophies
+              </span>
+            )}
+          </div>
+        )}
+
+        {preferences.showDescription &&
+          (description ? (
+            <p className="metrox-desc">{description}</p>
+          ) : (
+            <p className="metrox-desc is-empty">
+              {active.genres?.length
+                ? 'No description saved for this game yet.'
+                : 'Collecting artwork and details for this game…'}
+            </p>
+          ))}
+
+        {preferences.showGenres && genres.length > 0 && (
+          <div className="metrox-genres">
+            {genres.slice(0, 4).map((genre) => (
+              <span key={genre} className="metrox-genre">
+                {genre}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="metrox-actions">
+          {activeIsRunning ? (
+            <button className="metrox-play stop" onClick={activate}>
+              <span className="metrox-play-glyph">■</span>
+              {isMetro ? 'stop' : 'STOP'}
+            </button>
+          ) : (
+            <button className="metrox-play" onClick={activate}>
+              <span className="metrox-play-glyph">▶</span>
+              {isMetro ? 'play' : 'PLAY'}
+            </button>
+          )}
+          <button
+            className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
+            onClick={() => toggleFavorite(active)}
+            title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+            aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="19"
+              height="19"
+              fill={active.favorite ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
+            </svg>
+          </button>
+          <button className="metrox-view" onClick={() => openLibrary(active)}>
+            {isMetro ? 'view in library' : 'VIEW IN LIBRARY'}
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  const emptyBlock = (
+    <div className="metrox-empty">
+      <span className="metrox-empty-mark">◉</span>
+      <h1>{filter === 'all' ? 'YOUR LIBRARY IS EMPTY' : 'NOTHING HERE YET'}</h1>
+      <p>
+        {filter === 'all'
+          ? 'Add an installed game to start playing from MetroX.'
+          : filter === 'favorites'
+            ? 'Mark a game as a favorite in your library and it will show up here.'
+            : 'Play a game once and it will show up here.'}
+      </p>
+      <div className="metrox-empty-actions">
+        {filter === 'all' ? (
+          <button className="metrox-play" onClick={activate}>
+            <span className="metrox-play-glyph">+</span>
+            ADD A GAME
+          </button>
+        ) : (
+          <button className="metrox-play" onClick={activate}>
+            <span className="metrox-play-glyph">↺</span>
+            SHOW ALL GAMES
+          </button>
+        )}
+        <button className="metrox-view" onClick={exitMetroX}>
+          BACK TO METRO
+        </button>
+      </div>
+    </div>
+  )
 
   return (
     <div
@@ -450,280 +627,425 @@ export default function MetroX({
       )}
 
       <header className="metrox-bar">
-        <div className="metrox-brand">
-          <button className="metrox-home" onClick={exitMetroX} title="Back to Metro" aria-label="Back to Metro">
-            <svg
-              viewBox="0 0 24 24"
-              width="18"
-              height="18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 10.4 12 3l9 7.4" />
-              <path d="M5.5 9.2V21h13V9.2" />
-              <path d="M9.8 21v-6.2h4.4V21" />
-            </svg>
-          </button>
-          <span className="metrox-wordmark">
-            METRO<span>X</span>
-          </span>
-        </div>
+        {isMetro ? (
+          <>
+            <nav className="metrox-channels" aria-label="MetroX dashboard">
+              <button
+                className="metrox-home metrox-nav-item"
+                onClick={exitMetroX}
+                title="Back to Metro"
+              >
+                home
+              </button>
+              {FILTERS.map((entry) => (
+                <button
+                  key={entry.key}
+                  className={`metrox-tab metrox-nav-item ${filter === entry.key ? 'active' : ''}`}
+                  data-filter={entry.key}
+                  aria-pressed={filter === entry.key}
+                  onClick={() => selectFilter(entry.key)}
+                >
+                  {entry.key === 'all' ? 'games' : entry.label.toLowerCase()}
+                </button>
+              ))}
+              <button
+                className="metrox-nav-library metrox-nav-item"
+                onClick={() => {
+                  if (active) openLibrary(active)
+                }}
+                disabled={!active}
+                title={active ? `View ${active.title} in library` : 'No game selected'}
+              >
+                library
+              </button>
+              <button
+                className="metrox-settings metrox-nav-item"
+                onClick={openSettings}
+                title="Open MetroX settings"
+              >
+                settings
+              </button>
+            </nav>
 
-        <nav className="metrox-tabs" aria-label="MetroX library filters">
-          {FILTERS.map((entry) => (
-            <button
-              key={entry.key}
-              className={`metrox-tab ${filter === entry.key ? 'active' : ''}`}
-              onClick={() => selectFilter(entry.key)}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </nav>
+            <div className="metrox-bar-right">
+              {controller && (
+                <span className={`metrox-pad-chip ${controller.kind}`} title={controller.label}>
+                  <span className={`metrox-pad-dot ${controller.kind}`} />
+                  {controller.kind === 'playstation'
+                    ? 'PS'
+                    : controller.kind === 'xbox'
+                      ? 'XBOX'
+                      : 'PAD'}
+                </span>
+              )}
+              {preferences.showClock && <span className="metrox-clock">{clock}</span>}
+              {preferences.showProfile && (
+                <span className="metrox-account-block">
+                  <span className="metrox-account">
+                    <strong>{profileName}</strong>
+                    <em>{preferences.showClock ? `offline · ${clock}` : 'offline'}</em>
+                  </span>
+                  <span
+                    className="metrox-profile"
+                    style={{ background: profileColor }}
+                    title={`Profile: ${profileName}`}
+                    aria-label={`Profile: ${profileName}`}
+                  />
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="metrox-brand">
+              <button
+                className="metrox-home"
+                onClick={exitMetroX}
+                title="Back to Metro"
+                aria-label="Back to Metro"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 10.4 12 3l9 7.4" />
+                  <path d="M5.5 9.2V21h13V9.2" />
+                  <path d="M9.8 21v-6.2h4.4V21" />
+                </svg>
+              </button>
+              <span className="metrox-wordmark">
+                METRO<span>X</span>
+              </span>
+            </div>
 
-        <div className="metrox-bar-right">
-          {controller && (
-            <span className={`metrox-pad-chip ${controller.kind}`} title={controller.label}>
-              <span className={`metrox-pad-dot ${controller.kind}`} />
-              {controller.kind === 'playstation'
-                ? 'PS'
-                : controller.kind === 'xbox'
-                  ? 'XBOX'
-                  : 'PAD'}
-            </span>
-          )}
-          {preferences.showClock && <span className="metrox-clock">{clock}</span>}
-          {preferences.showProfile && (
-            <span
-              className="metrox-profile"
-              style={{ background: profileColor }}
-              title={`Profile: ${profileName}`}
-            >
-              {initials(profileName)}
-            </span>
-          )}
-          <button
-            className="metrox-settings"
-            onClick={openSettings}
-            title="Open MetroX settings"
-            aria-label="Open MetroX settings"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="14"
-              height="14"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-            SETTINGS
-          </button>
-        </div>
+            {filterTabs}
+
+            <div className="metrox-bar-right">
+              {controller && (
+                <span className={`metrox-pad-chip ${controller.kind}`} title={controller.label}>
+                  <span className={`metrox-pad-dot ${controller.kind}`} />
+                  {controller.kind === 'playstation'
+                    ? 'PS'
+                    : controller.kind === 'xbox'
+                      ? 'XBOX'
+                      : 'PAD'}
+                </span>
+              )}
+              {preferences.showClock && <span className="metrox-clock">{clock}</span>}
+              {preferences.showProfile && (
+                <span
+                  className="metrox-profile"
+                  style={{ background: profileColor }}
+                  title={`Profile: ${profileName}`}
+                >
+                  {initials(profileName)}
+                </span>
+              )}
+              {settingsButton}
+            </div>
+          </>
+        )}
       </header>
 
-      <main className="metrox-stage">
-        {active ? (
-          <div className={`metrox-hero${longTitle ? ' is-long-title' : ''}`} key={active.id}>
-            <div className="metrox-copy">
-              <div className="metrox-eyebrow">
-                {activeIsRunning ? 'Running now' : 'Ready to play'}
-              </div>
-              <h1 className="metrox-title">{active.title}</h1>
-
-              {preferences.showMeta && (
-                <div className="metrox-meta">
-                  <span>
-                    {gameVersion?.loading
-                      ? 'Version detecting…'
-                      : gameVersion?.value
-                        ? `v${gameVersion.value}`
-                        : 'Version unknown'}
-                  </span>
-                  <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
-                  <span>Last played {formatDate(active.lastPlayed)}</span>
-                  {achievementTotal > 0 && (
-                    <span>
-                      {unlockedCount}/{achievementTotal} trophies
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {preferences.showDescription &&
-                (description ? (
-                  <p className="metrox-desc">{description}</p>
-                ) : (
-                  <p className="metrox-desc is-empty">
-                    {active.genres?.length
-                      ? 'No description saved for this game yet.'
-                      : 'Collecting artwork and details for this game…'}
-                  </p>
-                ))}
-
-              {preferences.showGenres && genres.length > 0 && (
-                <div className="metrox-genres">
-                  {genres.slice(0, 4).map((genre) => (
-                    <span key={genre} className="metrox-genre">
-                      {genre}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div className="metrox-actions">
-                {activeIsRunning ? (
-                  <button className="metrox-play stop" onClick={activate}>
-                    <span className="metrox-play-glyph">■</span>
-                    STOP
-                  </button>
-                ) : (
-                  <button className="metrox-play" onClick={activate}>
-                    <span className="metrox-play-glyph">▶</span>
-                    PLAY
-                  </button>
-                )}
-                <button
-                  className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
-                  onClick={() => toggleFavorite(active)}
-                  title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
-                  aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="19"
-                    height="19"
-                    fill={active.favorite ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
-                  </svg>
-                </button>
-                <button className="metrox-view" onClick={() => openLibrary(active)}>
-                  VIEW IN LIBRARY
-                  <span aria-hidden="true">→</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="metrox-empty">
-            <span className="metrox-empty-mark">◉</span>
-            <h1>{filter === 'all' ? 'YOUR LIBRARY IS EMPTY' : 'NOTHING HERE YET'}</h1>
-            <p>
-              {filter === 'all'
-                ? 'Add an installed game to start playing from MetroX.'
-                : filter === 'favorites'
-                  ? 'Mark a game as a favorite in your library and it will show up here.'
-                  : 'Play a game once and it will show up here.'}
-            </p>
-            <div className="metrox-empty-actions">
-              {filter === 'all' ? (
-                <button className="metrox-play" onClick={activate}>
-                  <span className="metrox-play-glyph">+</span>
-                  ADD A GAME
-                </button>
-              ) : (
-                <button className="metrox-play" onClick={activate}>
-                  <span className="metrox-play-glyph">↺</span>
-                  SHOW ALL GAMES
-                </button>
-              )}
-              <button className="metrox-view" onClick={exitMetroX}>
-                BACK TO METRO
+      {isMetro ? (
+        <main
+          className={`metrox-dashboard${
+            preferences.showShelf && items.length > 0 ? '' : ' no-shelf'
+          }`}
+        >
+          {preferences.showShelf && (
+            <div className="metrox-peek metrox-peek-left">
+              <button
+                className={`metrox-peek-tile green ${filter === 'recent' ? 'active' : ''}`}
+                onClick={() => selectFilter('recent')}
+                aria-pressed={filter === 'recent'}
+                title="Recent games"
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.clock}</span>
+                <span className="metrox-tile-label">Recent</span>
+              </button>
+              <button
+                className="metrox-peek-tile dark"
+                onClick={() => {
+                  if (active) openLibrary(active)
+                }}
+                disabled={!active}
+                title={active ? `View ${active.title} in library` : 'No game selected'}
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.grid}</span>
+                <span className="metrox-tile-label">Library</span>
               </button>
             </div>
-          </div>
-        )}
-      </main>
+          )}
 
-      {preferences.showShelf && items.length > 0 && (
-        <section className="metrox-shelf" aria-label="Your library">
-          <div className="metrox-shelf-head">
-            <span>
-              YOUR LIBRARY<b>{items.length}</b>
-            </span>
-            <span>
-              {activeIndex + 1} / {items.length}
-            </span>
-          </div>
-          <div className="metrox-row" ref={rowRef}>
-            {items.map((game) => {
-              const running = runningGames.some(
-                (entry) => entry.profileId === activeProfileId && entry.gameId === game.id,
-              )
-              return (
-                <button
-                  key={game.id}
-                  ref={(node) => {
-                    if (node) cardRefs.current.set(game.id, node)
-                    else cardRefs.current.delete(game.id)
-                  }}
-                  className={`metrox-card ${active?.id === game.id ? 'active' : ''}`}
-                  onClick={() => selectGame(game)}
-                  onDoubleClick={() => launchOrStop(game)}
-                  title={game.title}
-                >
-                  <span className="metrox-card-art" style={cardArtStyle(game)} />
-                  <span className="metrox-card-shade" />
-                  {running && <span className="metrox-card-running">● RUNNING</span>}
-                  {game.favorite && (
-                    <span className="metrox-card-star" aria-hidden="true">
-                      ★
-                    </span>
+          <div
+            className={`metrox-board${
+              preferences.showShelf && items.length > 0 ? '' : ' no-shelf'
+            }`}
+          >
+            <div className="metrox-hubcol">
+              <button
+                className={`metrox-hub-tile ${filter === 'all' ? 'active' : ''}`}
+                onClick={() => selectFilter('all')}
+                aria-pressed={filter === 'all'}
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.pad}</span>
+                <span className="metrox-tile-label">My Games</span>
+              </button>
+              <button
+                className={`metrox-hub-tile ${filter === 'favorites' ? 'active' : ''}`}
+                onClick={() => selectFilter('favorites')}
+                aria-pressed={filter === 'favorites'}
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.star}</span>
+                <span className="metrox-tile-label">
+                  Favorite
+                  <br />
+                  Games
+                </span>
+              </button>
+            </div>
+
+            {active ? heroBlock : emptyBlock}
+
+            {preferences.showShelf && items.length > 0 && (
+              <section className="metrox-shelf" aria-label="Your library">
+                <div className="metrox-row" ref={rowRef}>
+                  {carouselGames.map((game) => {
+                    const running = runningGames.some(
+                      (entry) =>
+                        entry.profileId === activeProfileId && entry.gameId === game.id,
+                    )
+                    return (
+                      <button
+                        key={game.id}
+                        ref={(node) => {
+                          if (node) cardRefs.current.set(game.id, node)
+                          else cardRefs.current.delete(game.id)
+                        }}
+                        className="metrox-card"
+                        onClick={() => selectGame(game)}
+                        onDoubleClick={() => launchOrStop(game)}
+                        title={game.title}
+                      >
+                        <span className="metrox-card-art" style={cardArtStyle(game)} />
+                        <span className="metrox-card-shade" />
+                        {running && <span className="metrox-card-running">● RUNNING</span>}
+                        {game.favorite && (
+                          <span className="metrox-card-star" aria-hidden="true">
+                            ★
+                          </span>
+                        )}
+                        <span className="metrox-card-name">{game.title}</span>
+                      </button>
+                    )
+                  })}
+                  {Array.from({ length: Math.max(0, 2 - carouselGames.length) }).map(
+                    (_, index) => (
+                      <button
+                        key={`metro-add-${index}`}
+                        className="metrox-add-tile"
+                        onClick={onAddGame}
+                        title="Add a game"
+                      >
+                        <span className="metrox-add-plus" aria-hidden="true">
+                          +
+                        </span>
+                        <span className="metrox-tile-label">Add Game</span>
+                      </button>
+                    ),
                   )}
-                  <span className="metrox-card-name">{game.title}</span>
-                </button>
-              )
-            })}
+                </div>
+                <div className="metrox-shelf-head">
+                  <span>
+                    YOUR LIBRARY<b>{items.length}</b>
+                  </span>
+                  <span>
+                    {activeIndex + 1} / {items.length}
+                  </span>
+                </div>
+              </section>
+            )}
           </div>
-        </section>
+
+          {preferences.showShelf && (
+            <div className="metrox-peek metrox-peek-right">
+              <button
+                className="metrox-peek-tile green"
+                onClick={openSettings}
+                title="Open MetroX settings"
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.gear}</span>
+                <span className="metrox-tile-label">Settings</span>
+              </button>
+              <button
+                className="metrox-peek-tile green"
+                onClick={onAddGame}
+                title="Add a game"
+              >
+                <span className="metrox-tile-icon">{METRO_ICONS.bag}</span>
+                <span className="metrox-tile-label">Add Game</span>
+              </button>
+            </div>
+          )}
+        </main>
+      ) : (
+        <>
+          <main className={`metrox-stage${active ? '' : ' is-empty'}`}>
+            {active ? heroBlock : emptyBlock}
+          </main>
+
+          {preferences.showShelf && items.length > 0 && (
+            <section className="metrox-shelf" aria-label="Your library">
+              <div className="metrox-shelf-head">
+                <span>
+                  YOUR LIBRARY<b>{items.length}</b>
+                </span>
+                <span>
+                  {activeIndex + 1} / {items.length}
+                </span>
+              </div>
+              <div className="metrox-row" ref={rowRef}>
+                {items.map((game) => {
+                  const running = runningGames.some(
+                    (entry) => entry.profileId === activeProfileId && entry.gameId === game.id,
+                  )
+                  return (
+                    <button
+                      key={game.id}
+                      ref={(node) => {
+                        if (node) cardRefs.current.set(game.id, node)
+                        else cardRefs.current.delete(game.id)
+                      }}
+                      className={`metrox-card ${active?.id === game.id ? 'active' : ''}`}
+                      onClick={() => selectGame(game)}
+                      onDoubleClick={() => launchOrStop(game)}
+                      title={game.title}
+                    >
+                      <span className="metrox-card-art" style={cardArtStyle(game)} />
+                      <span className="metrox-card-shade" />
+                      {running && <span className="metrox-card-running">● RUNNING</span>}
+                      {game.favorite && (
+                        <span className="metrox-card-star" aria-hidden="true">
+                          ★
+                        </span>
+                      )}
+                      <span className="metrox-card-name">{game.title}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {preferences.showHints && (
       <aside className="metrox-hints" aria-hidden="true">
         {controller ? (
+          isMetro ? (
+            <>
+              <div className="metrox-pad-status">
+                <span className={`metrox-pad-dot ${controller.kind}`} />
+                {controller.label.toUpperCase()}
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="confirm">{padGlyphs.confirm}</kbd>
+                <span>{activeIsRunning ? 'stop' : 'play'}</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="favorite">{padGlyphs.favorite}</kbd>
+                <span>favorite</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="library">{padGlyphs.library}</kbd>
+                <span>in library</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="browse">◀</kbd>
+                <kbd data-action="browse">▶</kbd>
+                <span>browse</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="filter">▲</kbd>
+                <kbd data-action="filter">▼</kbd>
+                <span>filter</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="settings" data-pill="true">
+                  {padGlyphs.settings}
+                </kbd>
+                <span>settings</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd data-action="back">{padGlyphs.back}</kbd>
+                <span>back</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="metrox-pad-status">
+                <span className={`metrox-pad-dot ${controller.kind}`} />
+                {controller.label.toUpperCase()}
+              </div>
+              <div className="metrox-hint">
+                <kbd>✚</kbd>
+                <span>BROWSE / FILTER</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd>{padGlyphs.confirm}</kbd>
+                <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd>{padGlyphs.favorite}</kbd>
+                <span>FAVORITE</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd>{padGlyphs.library}</kbd>
+                <span>IN LIBRARY</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd>{padGlyphs.settings}</kbd>
+                <span>SETTINGS</span>
+              </div>
+              <div className="metrox-hint">
+                <kbd>{padGlyphs.back}</kbd>
+                <span>BACK</span>
+              </div>
+            </>
+          )
+        ) : isMetro ? (
           <>
-            <div className="metrox-pad-status">
-              <span className={`metrox-pad-dot ${controller.kind}`} />
-              {controller.label.toUpperCase()}
+            <div className="metrox-hint">
+              <kbd data-action="confirm">↵</kbd>
+              <span>{activeIsRunning ? 'stop' : 'play'}</span>
             </div>
             <div className="metrox-hint">
-              <kbd>✚</kbd>
-              <span>BROWSE / FILTER</span>
+              <kbd data-action="favorite">F</kbd>
+              <span>favorite</span>
             </div>
             <div className="metrox-hint">
-              <kbd>{padGlyphs.confirm}</kbd>
-              <span>{activeIsRunning ? 'STOP' : 'PLAY'}</span>
+              <kbd data-action="browse">◀</kbd>
+              <kbd data-action="browse">▶</kbd>
+              <span>browse</span>
             </div>
             <div className="metrox-hint">
-              <kbd>{padGlyphs.favorite}</kbd>
-              <span>FAVORITE</span>
+              <kbd data-action="filter">▲</kbd>
+              <kbd data-action="filter">▼</kbd>
+              <span>filter</span>
             </div>
             <div className="metrox-hint">
-              <kbd>{padGlyphs.library}</kbd>
-              <span>IN LIBRARY</span>
-            </div>
-            <div className="metrox-hint">
-              <kbd>{padGlyphs.settings}</kbd>
-              <span>SETTINGS</span>
-            </div>
-            <div className="metrox-hint">
-              <kbd>{padGlyphs.back}</kbd>
-              <span>BACK</span>
+              <kbd data-action="back" data-pill="true">
+                ESC
+              </kbd>
+              <span>home</span>
             </div>
           </>
         ) : (

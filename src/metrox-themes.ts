@@ -5,6 +5,13 @@ export const METROX_THEMES = [
     summary: 'The MetroX console look',
     swatch: 'linear-gradient(135deg, #0b121a 46%, #66c0f4 46%)',
   },
+  {
+    id: 'metro',
+    label: 'METRO',
+    summary:
+      'The Xbox 360 dashboard layout with green hub tiles, a spotlight tile, peeking tiles, and lowercase navigation',
+    swatch: 'linear-gradient(135deg, #8c8c8c 22%, #4caf38 58%, #107c10 100%)',
+  },
 ] as const
 
 export type MetroXThemeId = (typeof METROX_THEMES)[number]['id']
