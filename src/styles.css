@@ -5226,6 +5226,7 @@ input:focus-visible {
   transform: translateX(-50%);
   pointer-events: auto;
   white-space: nowrap;
+  animation: metro-nav-row-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-channels .metrox-tab,
@@ -5268,6 +5269,10 @@ input:focus-visible {
   text-shadow:
     0 0 18px rgba(255, 255, 255, 0.55),
     0 0 2px rgba(255, 255, 255, 0.4);
+  transform-origin: 50% 80%;
+  animation:
+    metro-nav-pop 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards,
+    metro-nav-glow 4.4s ease-in-out 0.36s infinite;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-channels .metrox-nav-item:disabled {
@@ -5284,6 +5289,7 @@ input:focus-visible {
   gap: clamp(6px, 0.8vw, 14px);
   margin: 0;
   pointer-events: auto;
+  animation: metro-profile-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.08s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-account-block {
@@ -5404,15 +5410,21 @@ input:focus-visible {
   font: inherit;
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  animation: metro-tile-in 0.52s cubic-bezier(0.16, 0.84, 0.3, 1) 0.06s backwards;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hub-tile:nth-child(2) {
   flex: 180 1 0;
+  animation-delay: 0.13s;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hub-tile:hover {
   filter: brightness(1.06);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile:active {
+  filter: brightness(0.94);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hub-tile.active {
@@ -5422,6 +5434,47 @@ input:focus-visible {
     0 0 0 1px rgba(255, 255, 255, 0.5),
     0 0 20px rgba(255, 255, 255, 0.3),
     inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  animation:
+    metro-tile-in 0.52s cubic-bezier(0.16, 0.84, 0.3, 1) 0.06s backwards,
+    metro-glow 3.6s ease-in-out 0.8s infinite;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile:nth-child(2).active {
+  animation:
+    metro-tile-in 0.52s cubic-bezier(0.16, 0.84, 0.3, 1) 0.13s backwards,
+    metro-glow 3.6s ease-in-out 0.8s infinite;
+}
+
+/* Glossy 360-style sheen sweeping across the focused tile. */
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile::after,
+.metrox[data-metrox-theme='metro'] .metrox-peek-tile::after,
+.metrox[data-metrox-theme='metro'] .metrox-add-tile::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  z-index: 2;
+  width: 34%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0.24),
+    rgba(255, 255, 255, 0)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-160%) skewX(-18deg);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile.active::after {
+  animation: metro-sheen 6.4s ease-in-out 1.3s infinite;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile:hover::after,
+.metrox[data-metrox-theme='metro'] .metrox-peek-tile:hover::after,
+.metrox[data-metrox-theme='metro'] .metrox-add-tile:hover::after {
+  animation: metro-sheen 1.05s ease-out 0.05s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-tile-icon {
@@ -5431,6 +5484,17 @@ input:focus-visible {
   height: clamp(28px, 3.15vw, 60px);
   color: #fff;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.16));
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.3, 1), filter 0.28s ease;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile:hover .metrox-tile-icon,
+.metrox[data-metrox-theme='metro'] .metrox-peek-tile:hover .metrox-tile-icon {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.28));
+  transform: translateY(-4%) scale(1.06);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hub-tile.active .metrox-tile-icon {
+  transform: scale(1.045);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-tile-icon svg {
@@ -5468,11 +5532,13 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-peek-left {
   left: 0;
   width: 8.12vw;
+  animation: metro-peek-left-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.02s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-peek-right {
   right: 0;
   width: 9.6vw;
+  animation: metro-peek-right-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.1s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-peek-tile {
@@ -5491,7 +5557,11 @@ input:focus-visible {
   font: inherit;
   cursor: pointer;
   opacity: 0.66;
-  transition: opacity 0.18s ease, filter 0.18s ease, border-color 0.15s ease;
+  transition:
+    opacity 0.18s ease,
+    filter 0.18s ease,
+    border-color 0.15s ease,
+    transform 0.3s cubic-bezier(0.16, 0.84, 0.3, 1);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-peek-tile.green {
@@ -5505,6 +5575,19 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-peek-tile:hover {
   opacity: 1;
   filter: brightness(1.04);
+}
+
+/* Focused edge tiles slide in from the sides like the 360 dashboard. */
+.metrox[data-metrox-theme='metro'] .metrox-peek-left .metrox-peek-tile:hover {
+  transform: translateX(5%);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-peek-right .metrox-peek-tile:hover {
+  transform: translateX(-5%);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-peek-tile:active {
+  border-color: rgba(255, 255, 255, 0.85);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-peek-tile.active {
@@ -5555,7 +5638,13 @@ input:focus-visible {
   z-index: 0;
   background-position: center;
   background-size: cover;
-  animation: metrox-art-in 0.45s ease both;
+  animation:
+    metro-art-next 0.6s cubic-bezier(0.16, 0.84, 0.3, 1) backwards,
+    metro-art-drift 26s ease-in-out 0.8s infinite alternate;
+}
+
+.metrox[data-metrox-theme='metro'][data-browse='prev'] .metrox-spotlight-art {
+  animation-name: metro-art-prev, metro-art-drift;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hero::before {
@@ -5574,8 +5663,24 @@ input:focus-visible {
   );
 }
 
+/* Focused spotlight tile gains a crisp white 360 focus frame. */
 .metrox[data-metrox-theme='metro'] .metrox-hero::after {
-  display: none;
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.88),
+    inset 0 0 26px rgba(255, 255, 255, 0.14);
+  transition: opacity 0.2s ease;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hero:hover::after,
+.metrox[data-metrox-theme='metro'] .metrox-hero:focus-within::after {
+  opacity: 1;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-copy {
@@ -5590,6 +5695,7 @@ input:focus-visible {
   max-width: none;
   padding: clamp(10px, 1vw, 20px) clamp(10px, 1.1vw, 22px) clamp(8px, 0.95vw, 18px);
   box-sizing: border-box;
+  animation: none;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-eyebrow {
@@ -5611,6 +5717,11 @@ input:focus-visible {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  animation: metro-title-next 0.46s cubic-bezier(0.16, 0.84, 0.3, 1) 0.1s backwards;
+}
+
+.metrox[data-metrox-theme='metro'][data-browse='prev'] .metrox-title {
+  animation-name: metro-title-prev;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hero.is-long-title .metrox-title {
@@ -5640,6 +5751,7 @@ input:focus-visible {
   letter-spacing: 0;
   text-transform: none;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  animation: metro-fade-up 0.42s ease 0.18s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-meta span {
@@ -5740,6 +5852,7 @@ input:focus-visible {
   align-items: center;
   gap: 6px;
   margin: 0;
+  animation: metro-fade-up 0.42s ease 0.24s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-play {
@@ -5851,6 +5964,7 @@ input:focus-visible {
   border-radius: 0;
   background: rgba(18, 30, 18, 0.68);
   box-shadow: none;
+  animation: metro-fade-up 0.5s cubic-bezier(0.16, 0.84, 0.3, 1) 0.08s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-empty-mark {
@@ -5941,13 +6055,22 @@ input:focus-visible {
   background: #3c4042;
   color: #fff;
   box-shadow: none;
-  transition: border-color 0.15s ease, filter 0.15s ease;
+  animation: metro-card-next 0.48s cubic-bezier(0.16, 0.84, 0.3, 1) 0.12s backwards;
+  transition:
+    border-color 0.15s ease,
+    filter 0.15s ease,
+    box-shadow 0.2s ease;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-card:hover {
   border-color: rgba(255, 255, 255, 0.62);
   filter: brightness(1.05);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
   transform: none;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-card:active {
+  filter: brightness(0.94);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-card-art {
@@ -6027,7 +6150,17 @@ input:focus-visible {
   color: rgba(255, 255, 255, 0.86);
   font: inherit;
   cursor: pointer;
+  animation: metro-card-next 0.48s cubic-bezier(0.16, 0.84, 0.3, 1) 0.12s backwards;
   transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-board > .metrox-shelf .metrox-row > :nth-child(2) {
+  animation-delay: 0.19s;
+}
+
+.metrox[data-metrox-theme='metro'][data-browse='prev'] .metrox-board > .metrox-shelf .metrox-card,
+.metrox[data-metrox-theme='metro'][data-browse='prev'] .metrox-board > .metrox-shelf .metrox-add-tile {
+  animation-name: metro-card-prev;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-add-tile:hover {
@@ -6110,6 +6243,7 @@ input:focus-visible {
   text-transform: none;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   pointer-events: none;
+  animation: metro-hints-in 0.5s ease 0.2s backwards;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hint {
@@ -6118,6 +6252,39 @@ input:focus-visible {
   flex: none;
   gap: 5px;
   white-space: nowrap;
+  animation: metro-hint-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.18) 0.26s backwards;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(2) {
+  animation-delay: 0.3s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(3) {
+  animation-delay: 0.34s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(4) {
+  animation-delay: 0.38s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(5) {
+  animation-delay: 0.42s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(6) {
+  animation-delay: 0.46s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(7) {
+  animation-delay: 0.5s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(8) {
+  animation-delay: 0.54s;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-hint:nth-child(9) {
+  animation-delay: 0.58s;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-hint span {
@@ -6180,6 +6347,293 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-pad-status,
 .metrox[data-metrox-theme='metro'] .metrox-console {
   display: none;
+}
+
+/* Xbox 360 dashboard motion: tiles cascade in, focused tiles pop and glow,
+ * the spotlight art drifts slowly, Sheen sweeps the active tile, and launching
+ * lifts the spotlight tile while the rest of the board dips. */
+
+@keyframes metro-nav-row-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes metro-nav-pop {
+  from {
+    opacity: 0.35;
+    transform: translateY(3px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes metro-nav-glow {
+  0%,
+  100% {
+    text-shadow:
+      0 0 18px rgba(255, 255, 255, 0.55),
+      0 0 2px rgba(255, 255, 255, 0.4);
+  }
+  50% {
+    text-shadow:
+      0 0 26px rgba(255, 255, 255, 0.84),
+      0 0 5px rgba(255, 255, 255, 0.55);
+  }
+}
+
+@keyframes metro-profile-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-peek-left-in {
+  from {
+    opacity: 0;
+    transform: translateX(-72%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-peek-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(72%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-tile-in {
+  from {
+    opacity: 0;
+    transform: translateX(-36%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.5),
+      0 0 20px rgba(255, 255, 255, 0.3),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.74),
+      0 0 30px rgba(255, 255, 255, 0.46),
+      inset 0 0 16px rgba(255, 255, 255, 0.12);
+  }
+}
+
+@keyframes metro-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-160%) skewX(-18deg);
+  }
+  10% {
+    opacity: 1;
+  }
+  34% {
+    opacity: 1;
+  }
+  48% {
+    opacity: 0;
+    transform: translateX(460%) skewX(-18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(460%) skewX(-18deg);
+  }
+}
+
+@keyframes metro-art-next {
+  from {
+    opacity: 0;
+    transform: translateX(5%) scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-art-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-5%) scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-art-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-1.4%, -1%, 0) scale(1.07);
+  }
+}
+
+@keyframes metro-title-next {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-title-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes metro-card-next {
+  from {
+    opacity: 0;
+    transform: translateX(26px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-card-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-26px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-hints-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes metro-hint-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.82);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Launching a game lifts the spotlight tile while the board dips around it. */
+.metrox[data-metrox-theme='metro'][data-launching='true'] .metrox-board > .metrox-hero {
+  animation: metro-launch-zoom 0.62s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+.metrox[data-metrox-theme='metro'][data-launching='true'] .metrox-hubcol,
+.metrox[data-metrox-theme='metro'][data-launching='true'] .metrox-peek,
+.metrox[data-metrox-theme='metro'][data-launching='true'] .metrox-board > .metrox-shelf {
+  animation: metro-launch-dip 0.62s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+@keyframes metro-launch-zoom {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+    box-shadow:
+      0 0 0 0 rgba(255, 255, 255, 0),
+      0 0 0 rgba(134, 224, 111, 0);
+  }
+  38% {
+    transform: scale(1.045);
+    filter: brightness(1.12);
+    box-shadow:
+      0 0 0 3px rgba(255, 255, 255, 0.9),
+      0 0 44px rgba(134, 224, 111, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+    box-shadow:
+      0 0 0 0 rgba(255, 255, 255, 0),
+      0 0 0 rgba(134, 224, 111, 0);
+  }
+}
+
+@keyframes metro-launch-dip {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  38% {
+    transform: scale(0.985);
+    opacity: 0.78;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 /* METRO live preview */
@@ -6599,6 +7053,237 @@ input:focus-visible {
 
 .metrox-preview[data-metrox-theme='metro'] .metrox-preview-hints em:last-child {
   margin-right: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metrox[data-metrox-theme='metro'] *,
+  .metrox[data-metrox-theme='metro'] *::before,
+  .metrox[data-metrox-theme='metro'] *::after,
+  .metrox-preview[data-metrox-theme='metro'] *,
+  .metrox-preview[data-metrox-theme='metro'] *::before,
+  .metrox-preview[data-metrox-theme='metro'] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Xbox 360 dashboard motion in the live preview */
+
+@keyframes metro-preview-nav-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes metro-preview-nav-glow {
+  0%,
+  100% {
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.6);
+  }
+  50% {
+    text-shadow:
+      0 0 8px rgba(255, 255, 255, 0.9),
+      0 0 2px rgba(255, 255, 255, 0.6);
+  }
+}
+
+@keyframes metro-preview-profile-in {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-preview-peek-left {
+  from {
+    opacity: 0;
+    transform: translateX(-60%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-preview-peek-right {
+  from {
+    opacity: 0;
+    transform: translateX(60%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-preview-tile-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes metro-preview-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0.5px rgba(255, 255, 255, 0.5),
+      0 0 6px rgba(255, 255, 255, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 0 0 0.5px rgba(255, 255, 255, 0.8),
+      0 0 10px rgba(255, 255, 255, 0.6);
+  }
+}
+
+@keyframes metro-preview-stage-in {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes metro-preview-title-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-preview-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes metro-preview-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(12%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metro-preview-hints-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-nav {
+  animation: metro-preview-nav-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-nav b {
+  animation: metro-preview-nav-glow 4.4s ease-in-out infinite;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-bar-right {
+  animation: metro-preview-profile-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.08s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-peek.left {
+  animation: metro-preview-peek-left 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.02s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-peek.right {
+  animation: metro-preview-peek-right 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.1s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hubcol .metrox-preview-hub {
+  animation: metro-preview-tile-in 0.5s cubic-bezier(0.16, 0.84, 0.3, 1) 0.05s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hubcol .metrox-preview-hub:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hubcol .metrox-preview-hub.active {
+  animation:
+    metro-preview-tile-in 0.5s cubic-bezier(0.16, 0.84, 0.3, 1) 0.05s backwards,
+    metro-preview-glow 3.6s ease-in-out 0.75s infinite;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hub::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  z-index: 2;
+  width: 34%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0.24),
+    rgba(255, 255, 255, 0)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-160%) skewX(-18deg);
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hub.active::after {
+  animation: metro-sheen 6.4s ease-in-out 1.3s infinite;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-stage {
+  animation: metro-preview-stage-in 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.08s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-title {
+  animation: metro-preview-title-in 0.46s cubic-bezier(0.16, 0.84, 0.3, 1) 0.14s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-meta {
+  animation: metro-preview-fade-up 0.42s ease 0.2s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-card {
+  animation: metro-preview-card-in 0.48s cubic-bezier(0.16, 0.84, 0.3, 1) 0.14s backwards;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-shelf .metrox-preview-card:nth-child(2) {
+  animation-delay: 0.21s;
+}
+
+.metrox-preview[data-metrox-theme='metro'] .metrox-preview-hints {
+  animation: metro-preview-hints-in 0.5s ease 0.28s backwards;
 }
 
 /* METRO control deck */

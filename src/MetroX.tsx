@@ -128,6 +128,8 @@ export default function MetroX({
   const [filter, setFilter] = useState<MetroXFilter>('all')
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [browseDir, setBrowseDir] = useState<1 | -1>(1)
+  const [launching, setLaunching] = useState(false)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
     loadMetroXPreferences(),
   )
@@ -143,6 +145,14 @@ export default function MetroX({
   const rootRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const settingsRef = useRef<MetroXSettingsHandle>(null)
+  const launchTimerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     rootRef.current?.focus()
@@ -193,12 +203,14 @@ export default function MetroX({
   const stepGame = (direction: 1 | -1) => {
     if (!items.length) return
     playMetroXSound('browse')
+    setBrowseDir(direction)
     const next = (activeIndex + direction + items.length) % items.length
     setActiveId(items[next].id)
   }
 
   const stepFilter = (direction: 1 | -1) => {
     playMetroXSound('browse')
+    setBrowseDir(direction)
     const current = FILTERS.findIndex((entry) => entry.key === filter)
     const next = (current + direction + FILTERS.length) % FILTERS.length
     setFilter(FILTERS[next].key)
@@ -207,13 +219,27 @@ export default function MetroX({
   const selectFilter = (key: MetroXFilter) => {
     if (key === filter) return
     playMetroXSound('browse')
+    const from = FILTERS.findIndex((entry) => entry.key === filter)
+    const to = FILTERS.findIndex((entry) => entry.key === key)
+    setBrowseDir(to >= from ? 1 : -1)
     setFilter(key)
   }
 
   const selectGame = (game: Game) => {
     if (game.id === active?.id) return
     playMetroXSound('browse')
+    const nextIndex = items.findIndex((entry) => entry.id === game.id)
+    setBrowseDir(nextIndex >= activeIndex ? 1 : -1)
     setActiveId(game.id)
+  }
+
+  // METRO plays a brief "tile lift" when a game is launched. The state is
+  // cleared shortly after so a failed launch or a cancelled dialog settles back.
+  const triggerLaunch = () => {
+    if (preferences.metroxTheme !== 'metro' || preferences.motion === 'calm') return
+    setLaunching(true)
+    if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current)
+    launchTimerRef.current = window.setTimeout(() => setLaunching(false), 720)
   }
 
   const activate = () => {
@@ -224,7 +250,10 @@ export default function MetroX({
       return
     }
     if (activeIsRunning) onStop(active)
-    else onLaunch(active)
+    else {
+      triggerLaunch()
+      onLaunch(active)
+    }
   }
 
   const launchOrStop = (game: Game) => {
@@ -232,6 +261,7 @@ export default function MetroX({
     if (runningGames.some((entry) => entry.profileId === activeProfileId && entry.gameId === game.id)) {
       onStop(game)
     } else {
+      triggerLaunch()
       onLaunch(game)
     }
   }
@@ -261,7 +291,38 @@ export default function MetroX({
     rootRef.current?.focus()
   }
 
+  // Pops the matching hint badge like an Xbox 360 button prompt when its input
+  // is pressed. Skipped in calm motion so the HUD stays still.
+  const pulseHint = (action: string) => {
+    const root = rootRef.current
+    if (!root || root.dataset.motion === 'calm') return
+    if (root.dataset.metroxTheme === 'metro' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    root
+      .querySelectorAll<HTMLElement>(`.metrox-hint kbd[data-action="${action}"]`)
+      .forEach((node) => {
+        node.animate(
+          [
+            { transform: 'scale(1)', filter: 'brightness(1)' },
+            { transform: 'scale(1.34)', filter: 'brightness(1.35)', offset: 0.38 },
+            { transform: 'scale(1)', filter: 'brightness(1)' },
+          ],
+          { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+        )
+      })
+  }
+
   const controller = useMetroXGamepad((action) => {
+    if (!settingsOpen) {
+      pulseHint(
+        action.type === 'activate'
+          ? 'confirm'
+          : action.type === 'exit'
+            ? 'back'
+            : action.type === 'filter' || action.type === 'section'
+              ? 'filter'
+              : action.type,
+      )
+    }
     if (settingsOpen) {
       if (action.type === 'browse') {
         settingsRef.current?.handleCommand({ type: 'adjust', direction: action.direction })
@@ -367,28 +428,33 @@ export default function MetroX({
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
       if (event.key === 'Escape') {
         event.preventDefault()
+        pulseHint('back')
         exitMetroX()
         return
       }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         event.preventDefault()
+        pulseHint('browse')
         stepGame(event.key === 'ArrowRight' ? 1 : -1)
         return
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
+        pulseHint('filter')
         stepFilter(event.key === 'ArrowDown' ? 1 : -1)
         return
       }
       if (event.key === 'Enter') {
         if (target?.closest('.metrox-tabs, .metrox-channels, .metrox-home, .metrox-settings')) return
         event.preventDefault()
+        pulseHint('confirm')
         activate()
         return
       }
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         if (!active) return
         event.preventDefault()
+        pulseHint('favorite')
         toggleFavorite(active)
       }
     }
@@ -601,6 +667,8 @@ export default function MetroX({
       data-motion={preferences.motion}
       data-title-size={preferences.titleSize}
       data-card-size={preferences.cardSize}
+      data-browse={browseDir === 1 ? 'next' : 'prev'}
+      data-launching={launching ? 'true' : undefined}
       role="dialog"
       aria-modal="true"
       aria-label="MetroX fullscreen mode"
@@ -756,6 +824,7 @@ export default function MetroX({
 
       {isMetro ? (
         <main
+          key={`${filter}-${preferences.showShelf && items.length > 0 ? 'shelf' : 'noshelf'}`}
           className={`metrox-dashboard${
             preferences.showShelf && items.length > 0 ? '' : ' no-shelf'
           }`}
@@ -817,7 +886,7 @@ export default function MetroX({
 
             {preferences.showShelf && items.length > 0 && (
               <section className="metrox-shelf" aria-label="Your library">
-                <div className="metrox-row" ref={rowRef}>
+                <div className="metrox-row" ref={rowRef} key={active?.id ?? 'no-active'}>
                   {carouselGames.map((game) => {
                     const running = runningGames.some(
                       (entry) =>

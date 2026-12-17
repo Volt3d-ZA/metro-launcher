@@ -413,7 +413,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
             {
               key: 'motion',
               label: 'MOTION',
-              description: 'Calm disables art fades, card motion, and smooth shelf scrolling.',
+              description: 'Calm disables dashboard motion, art fades, card motion, and smooth shelf scrolling.',
               kind: 'choice',
               value: (
                 <span className="metrox-setting-choice">
