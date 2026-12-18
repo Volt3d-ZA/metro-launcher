@@ -857,8 +857,8 @@ export default function App() {
           <button
             className="metrox-launch"
             onClick={() => void enterMetroX()}
-            title="Open MetroX fullscreen mode"
-            aria-label="Open MetroX fullscreen mode"
+            title="Open MetroX mode"
+            aria-label="Open MetroX mode"
           >
             <span className="metrox-launch-icon" aria-hidden="true">
               <svg
@@ -878,7 +878,6 @@ export default function App() {
               </svg>
             </span>
             METRO<span className="metrox-launch-x">X</span>
-            <small>FULLSCREEN</small>
           </button>
 
           <div className="titlebar-right">

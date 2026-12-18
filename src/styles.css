@@ -3060,19 +3060,6 @@ input:focus-visible {
   color: var(--accent);
 }
 
-.metrox-launch small {
-  color: var(--faint);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-}
-
-@media (max-width: 1180px) {
-  .metrox-launch small {
-    display: none;
-  }
-}
-
 /* --------------------------------------------------------- MetroX mode */
 
 .metrox {
