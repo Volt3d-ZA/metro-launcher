@@ -2609,9 +2609,9 @@ if (!isPrimaryInstance) {
     } catch (error) {
       console.warn('Reading preferences failed:', error instanceof Error ? error.message : error)
     }
-    const startInMetroX = launchedFromStartup && Boolean(preferences?.launchIntoMetroX)
+    const startInMetroX = Boolean(preferences?.launchIntoMetroX)
     // Launching straight into MetroX needs a visible fullscreen window, so it
-    // takes priority over "Start minimized" for sign-in launches.
+    // takes priority over "Start minimized" on every launch.
     startHidden = Boolean(preferences?.startMinimized) && !startInMetroX
 
     try {
@@ -2678,7 +2678,11 @@ if (!isPrimaryInstance) {
     await logStartup(
       `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}`,
     )
-    if (startInMetroX) await logStartup('Startup launch: opening MetroX fullscreen')
+    if (startInMetroX) {
+      await logStartup(
+        `Launch into MetroX: opening fullscreen (startup=${launchedFromStartup})`,
+      )
+    }
 
     app.on('activate', () => {
       showMainWindow()
@@ -2739,8 +2743,6 @@ ipcMain.handle('app:set-start-minimized', (_event, startMinimized) =>
 ipcMain.handle('app:set-launch-into-metrox', (_event, launchIntoMetroX) =>
   savePreferences({ launchIntoMetroX: Boolean(launchIntoMetroX) }),
 )
-
-ipcMain.handle('app:was-launched-from-startup', () => launchedFromStartup)
 
 // -------------------------------------------------------------- save backup
 

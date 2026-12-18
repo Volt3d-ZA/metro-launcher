@@ -476,7 +476,6 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
     return next
   },
-  wasLaunchedFromStartup: async () => false,
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },

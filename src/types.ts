@@ -287,7 +287,6 @@ export interface LauncherAPI {
   getPreferences: () => Promise<AppPreferences>
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   setLaunchIntoMetroX: (launchIntoMetroX: boolean) => Promise<AppPreferences>
-  wasLaunchedFromStartup: () => Promise<boolean>
   logGamepad: (message: string) => Promise<void>
   window: {
     minimize: () => Promise<void>

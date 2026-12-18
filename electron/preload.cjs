@@ -75,7 +75,6 @@ contextBridge.exposeInMainWorld('launcher', {
   setStartMinimized: (startMinimized) => ipcRenderer.invoke('app:set-start-minimized', startMinimized),
   setLaunchIntoMetroX: (launchIntoMetroX) =>
     ipcRenderer.invoke('app:set-launch-into-metrox', launchIntoMetroX),
-  wasLaunchedFromStartup: () => ipcRenderer.invoke('app:was-launched-from-startup'),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),

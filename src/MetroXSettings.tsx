@@ -589,7 +589,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   key: 'launchIntoMetroX',
                   label: 'LAUNCH INTO METROX',
                   description:
-                    'Open MetroX fullscreen automatically when Metro starts with Windows. Takes priority over Start minimized.',
+                    'Open MetroX fullscreen automatically whenever Metro launches. Takes priority over Start minimized.',
                   kind: 'toggle',
                   value: (
                     <span

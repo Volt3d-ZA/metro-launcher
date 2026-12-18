@@ -602,25 +602,26 @@ export default function App() {
     exitMetroX()
   }
 
-  // When Metro was started by Windows sign-in and the user asked for it, open
-  // MetroX straight away instead of waiting for the launcher screen.
-  const startupMetroXResolved = useRef(false)
+  // When the user asked Metro to start in MetroX, open it straight away instead
+  // of waiting on the launcher screen.
+  const launchMetroXResolved = useRef(false)
   useEffect(() => {
-    if (loading || startupMetroXResolved.current) return
+    if (loading || launchMetroXResolved.current) return
     let active = true
-    Promise.all([api.getPreferences(), api.wasLaunchedFromStartup()])
-      .then(([preferences, fromStartup]) => {
-        if (!active || startupMetroXResolved.current) return
-        startupMetroXResolved.current = true
-        if (fromStartup && preferences?.launchIntoMetroX) void enterMetroX()
+    api
+      .getPreferences()
+      .then((preferences) => {
+        if (!active || launchMetroXResolved.current) return
+        launchMetroXResolved.current = true
+        if (preferences?.launchIntoMetroX) void enterMetroX()
       })
       .catch(() => {
-        if (active) startupMetroXResolved.current = true
+        if (active) launchMetroXResolved.current = true
       })
     return () => {
       active = false
     }
-    // Startup-only decision: run once the initial library load has settled.
+    // Launch decision: run once the initial library load has settled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading])
 
@@ -1786,7 +1787,7 @@ function SettingsPage({
               </p>
             )}
             <p className="muted-copy settings-copy">
-              Open straight into MetroX fullscreen when Metro starts with Windows. Takes priority over
+              Open straight into MetroX fullscreen whenever Metro launches. Takes priority over
               Start minimized.
             </p>
             <div className="settings-actions">
