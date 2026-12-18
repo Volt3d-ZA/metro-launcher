@@ -1,4 +1,15 @@
-export const METROX_THEMES = [
+interface MetroXThemeDefinition {
+  id: 'joystation' | 'metro'
+  label: string
+  summary: string
+  swatch: string
+  /** Kept out of the theme picker until the theme is ready to return. */
+  hidden?: boolean
+}
+
+// All implemented themes. Hidden entries stay available in code so they can be
+// brought back by removing the flag.
+const ALL_METROX_THEMES: readonly MetroXThemeDefinition[] = [
   {
     id: 'joystation',
     label: 'JOYSTATION',
@@ -11,10 +22,16 @@ export const METROX_THEMES = [
     summary:
       'The Xbox 360 dashboard layout with green hub tiles, a spotlight tile, peeking tiles, lowercase navigation, and dashboard motion',
     swatch: 'linear-gradient(135deg, #8c8c8c 22%, #4caf38 58%, #107c10 100%)',
+    hidden: true,
   },
-] as const
+]
 
-export type MetroXThemeId = (typeof METROX_THEMES)[number]['id']
+export type MetroXThemeId = MetroXThemeDefinition['id']
+
+/** Themes currently offered in the MetroX control deck. */
+export const METROX_THEMES: readonly MetroXThemeDefinition[] = ALL_METROX_THEMES.filter(
+  (entry) => !entry.hidden,
+)
 
 export function metroXThemeDefinition(id: MetroXThemeId) {
   return METROX_THEMES.find((entry) => entry.id === id) ?? METROX_THEMES[0]

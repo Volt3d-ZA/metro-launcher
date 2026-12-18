@@ -339,14 +339,19 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   {metroxThemeDef.label}
                 </span>
               ),
-              activate: () =>
+              activate: () => {
+                if (METROX_THEMES.length < 2) return
                 onPreferencesChange({
                   metroxTheme: stepOption(METROX_THEMES, preferences.metroxTheme, 1),
-                }),
-              adjust: (direction) =>
-                onPreferencesChange({
-                  metroxTheme: stepOption(METROX_THEMES, preferences.metroxTheme, direction),
-                }),
+                })
+              },
+              adjust:
+                METROX_THEMES.length > 1
+                  ? (direction) =>
+                      onPreferencesChange({
+                        metroxTheme: stepOption(METROX_THEMES, preferences.metroxTheme, direction),
+                      })
+                  : undefined,
             },
             {
               key: 'accent',
@@ -413,7 +418,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
             {
               key: 'motion',
               label: 'MOTION',
-              description: 'Calm disables dashboard motion, art fades, card motion, and smooth shelf scrolling.',
+              description: 'Calm disables interface motion, art fades, card motion, and smooth shelf scrolling.',
               kind: 'choice',
               value: (
                 <span className="metrox-setting-choice">
