@@ -64,9 +64,12 @@ const PREFERENCES_KEY = 'metro-preferences'
 function browserPreferences(): AppPreferences {
   try {
     const parsed = JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? '{}')
-    return { startMinimized: Boolean(parsed.startMinimized) }
+    return {
+      startMinimized: Boolean(parsed.startMinimized),
+      launchIntoMetroX: Boolean(parsed.launchIntoMetroX),
+    }
   } catch {
-    return { startMinimized: false }
+    return { startMinimized: false, launchIntoMetroX: false }
   }
 }
 
@@ -468,6 +471,12 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
     return next
   },
+  setLaunchIntoMetroX: async (launchIntoMetroX) => {
+    const next = { ...browserPreferences(), launchIntoMetroX: Boolean(launchIntoMetroX) }
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
+    return next
+  },
+  wasLaunchedFromStartup: async () => false,
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },

@@ -602,6 +602,28 @@ export default function App() {
     exitMetroX()
   }
 
+  // When Metro was started by Windows sign-in and the user asked for it, open
+  // MetroX straight away instead of waiting for the launcher screen.
+  const startupMetroXResolved = useRef(false)
+  useEffect(() => {
+    if (loading || startupMetroXResolved.current) return
+    let active = true
+    Promise.all([api.getPreferences(), api.wasLaunchedFromStartup()])
+      .then(([preferences, fromStartup]) => {
+        if (!active || startupMetroXResolved.current) return
+        startupMetroXResolved.current = true
+        if (fromStartup && preferences?.launchIntoMetroX) void enterMetroX()
+      })
+      .catch(() => {
+        if (active) startupMetroXResolved.current = true
+      })
+    return () => {
+      active = false
+    }
+    // Startup-only decision: run once the initial library load has settled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading])
+
   const handleCreateShortcut = async (game: Game) => {
     setContextMenu(null)
     try {
@@ -991,6 +1013,7 @@ export default function App() {
               onThemeChange={setTheme}
               profiles={profileState?.profiles ?? []}
               activeProfileId={profileState?.activeId ?? ''}
+              metroXOpen={metroX}
             />
           ) : loading ? (
             <div className="empty-state">Loading your library…</div>
@@ -1397,11 +1420,13 @@ function SettingsPage({
   onThemeChange,
   profiles,
   activeProfileId,
+  metroXOpen,
 }: {
   theme: ThemeId
   onThemeChange: (theme: ThemeId) => void
   profiles: Profile[]
   activeProfileId: string
+  metroXOpen: boolean
 }) {
   const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup' | 'controllers'>(
     'system',
@@ -1409,6 +1434,7 @@ function SettingsPage({
   const [runOnStartup, setRunOnStartup] = useState(false)
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
+  const [launchIntoMetroX, setLaunchIntoMetroX] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [storageBusy, setStorageBusy] = useState(false)
   const [storageMessage, setStorageMessage] = useState('')
@@ -1500,11 +1526,16 @@ function SettingsPage({
   }
 
   useEffect(() => {
+    // The MetroX control deck can also change these preferences; refresh them
+    // whenever MetroX closes so the Settings page does not show stale values.
+    if (metroXOpen) return
     let cancelled = false
     api
       .getPreferences()
       .then((preferences) => {
-        if (!cancelled) setStartMinimized(Boolean(preferences?.startMinimized))
+        if (cancelled) return
+        setStartMinimized(Boolean(preferences?.startMinimized))
+        setLaunchIntoMetroX(Boolean(preferences?.launchIntoMetroX))
       })
       .catch(() => {
         /* keep default off */
@@ -1512,7 +1543,7 @@ function SettingsPage({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [metroXOpen])
 
   const toggleStartMinimized = async () => {
     const next = !startMinimized
@@ -1522,6 +1553,17 @@ function SettingsPage({
       setStartMinimized(Boolean(preferences?.startMinimized))
     } catch {
       setStartMinimized(!next)
+    }
+  }
+
+  const toggleLaunchIntoMetroX = async () => {
+    const next = !launchIntoMetroX
+    setLaunchIntoMetroX(next)
+    try {
+      const preferences = await api.setLaunchIntoMetroX(next)
+      setLaunchIntoMetroX(Boolean(preferences?.launchIntoMetroX))
+    } catch {
+      setLaunchIntoMetroX(!next)
     }
   }
 
@@ -1743,6 +1785,18 @@ function SettingsPage({
                 again to re-enable it.
               </p>
             )}
+            <p className="muted-copy settings-copy">
+              Open straight into MetroX fullscreen when Metro starts with Windows. Takes priority over
+              Start minimized.
+            </p>
+            <div className="settings-actions">
+              <button
+                className={launchIntoMetroX ? 'primary-button' : 'secondary-button'}
+                onClick={toggleLaunchIntoMetroX}
+              >
+                {launchIntoMetroX ? 'LAUNCH INTO METROX: ON' : 'LAUNCH INTO METROX: OFF'}
+              </button>
+            </div>
             <p className="muted-copy settings-copy">
               Start Metro in the notification area instead of showing the main window.
             </p>

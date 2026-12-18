@@ -16,6 +16,7 @@ const { listProcessesUnder } = require('./process-tracker.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
+const launchedFromStartup = process.argv.includes('--startup')
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
 const profilesPath = path.join(userDataPath, 'profiles.json')
@@ -103,11 +104,14 @@ async function readJsonFile(filePath, fallback) {
   }
 }
 
-const DEFAULT_PREFERENCES = { startMinimized: false }
+const DEFAULT_PREFERENCES = { startMinimized: false, launchIntoMetroX: false }
 
 function normalizePreferences(value) {
   const source = value && typeof value === 'object' ? value : {}
-  const preferences = { startMinimized: Boolean(source.startMinimized) }
+  const preferences = {
+    startMinimized: Boolean(source.startMinimized),
+    launchIntoMetroX: Boolean(source.launchIntoMetroX),
+  }
   // Keep "not chosen yet" distinct from an explicit off so the first launch
   // can adopt an existing Run entry.
   if (typeof source.runOnStartup === 'boolean') preferences.runOnStartup = source.runOnStartup
@@ -2605,7 +2609,10 @@ if (!isPrimaryInstance) {
     } catch (error) {
       console.warn('Reading preferences failed:', error instanceof Error ? error.message : error)
     }
-    startHidden = Boolean(preferences?.startMinimized)
+    const startInMetroX = launchedFromStartup && Boolean(preferences?.launchIntoMetroX)
+    // Launching straight into MetroX needs a visible fullscreen window, so it
+    // takes priority over "Start minimized" for sign-in launches.
+    startHidden = Boolean(preferences?.startMinimized) && !startInMetroX
 
     try {
       if (isDev) {
@@ -2671,6 +2678,7 @@ if (!isPrimaryInstance) {
     await logStartup(
       `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}`,
     )
+    if (startInMetroX) await logStartup('Startup launch: opening MetroX fullscreen')
 
     app.on('activate', () => {
       showMainWindow()
@@ -2727,6 +2735,12 @@ ipcMain.handle('app:get-preferences', () => readPreferences())
 ipcMain.handle('app:set-start-minimized', (_event, startMinimized) =>
   savePreferences({ startMinimized: Boolean(startMinimized) }),
 )
+
+ipcMain.handle('app:set-launch-into-metrox', (_event, launchIntoMetroX) =>
+  savePreferences({ launchIntoMetroX: Boolean(launchIntoMetroX) }),
+)
+
+ipcMain.handle('app:was-launched-from-startup', () => launchedFromStartup)
 
 // -------------------------------------------------------------- save backup
 

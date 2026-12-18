@@ -130,6 +130,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
     const [runOnStartup, setRunOnStartup] = useState(false)
     const [startupBlocked, setStartupBlocked] = useState(false)
     const [startMinimized, setStartMinimized] = useState(false)
+    const [launchIntoMetroX, setLaunchIntoMetroX] = useState(false)
     const [update, setUpdate] = useState<UpdateStatus | null>(null)
     const [updateBusy, setUpdateBusy] = useState(false)
     const [notice, setNotice] = useState('')
@@ -153,7 +154,9 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       api
         .getPreferences()
         .then((saved) => {
-          if (!cancelled) setStartMinimized(Boolean(saved?.startMinimized))
+          if (cancelled) return
+          setStartMinimized(Boolean(saved?.startMinimized))
+          setLaunchIntoMetroX(Boolean(saved?.launchIntoMetroX))
         })
         .catch(() => undefined)
       api
@@ -222,6 +225,17 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
         setStartMinimized(Boolean(saved?.startMinimized))
       } catch {
         setStartMinimized(!next)
+      }
+    }
+
+    const applyLaunchIntoMetroX = async (next: boolean) => {
+      if (next === launchIntoMetroX) return
+      setLaunchIntoMetroX(next)
+      try {
+        const saved = await api.setLaunchIntoMetroX(next)
+        setLaunchIntoMetroX(Boolean(saved?.launchIntoMetroX))
+      } catch {
+        setLaunchIntoMetroX(!next)
       }
     }
 
@@ -572,6 +586,23 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   adjust: (direction) => void applyStartup(direction > 0),
                 },
                 {
+                  key: 'launchIntoMetroX',
+                  label: 'LAUNCH INTO METROX',
+                  description:
+                    'Open MetroX fullscreen automatically when Metro starts with Windows. Takes priority over Start minimized.',
+                  kind: 'toggle',
+                  value: (
+                    <span
+                      className={`metrox-setting-toggle ${launchIntoMetroX ? 'is-on' : ''}`}
+                    >
+                      <i />
+                      {launchIntoMetroX ? 'ON' : 'OFF'}
+                    </span>
+                  ),
+                  activate: () => void applyLaunchIntoMetroX(!launchIntoMetroX),
+                  adjust: (direction) => void applyLaunchIntoMetroX(direction > 0),
+                },
+                {
                   key: 'minimized',
                   label: 'START MINIMIZED',
                   description: 'Start Metro in the notification area instead of opening the window.',
@@ -656,6 +687,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
         preferences,
         runOnStartup,
         startMinimized,
+        launchIntoMetroX,
         update,
         updateBusy,
         theme,
