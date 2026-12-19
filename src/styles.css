@@ -3077,19 +3077,19 @@ input:focus-visible {
   background:
     radial-gradient(
       ellipse 64% 52% at 50% 42%,
-      color-mix(in srgb, var(--launch-accent) 22%, transparent) 0%,
+      color-mix(in srgb, var(--launch-accent) 20%, transparent) 0%,
       transparent 68%
     ),
     radial-gradient(
       circle at 50% 42%,
-      color-mix(in srgb, var(--launch-accent) 34%, #0a1826) 0%,
+      color-mix(in srgb, var(--launch-accent) 32%, #0a1826) 0%,
       #07121c 28%,
       #050b12 52%,
       #020408 100%
     );
-  clip-path: circle(170vmax at var(--launch-x) var(--launch-y));
-  animation: metrox-launch-veil 3.1s linear both;
-  will-change: clip-path, opacity;
+  opacity: 0;
+  animation: metrox-launch-veil 2.2s linear both;
+  will-change: opacity;
 }
 
 .metrox-launch-fx::before {
@@ -3103,26 +3103,51 @@ input:focus-visible {
   -webkit-mask-image: radial-gradient(ellipse 62% 60% at 50% 48%, #000 10%, transparent 78%);
   mask-image: radial-gradient(ellipse 62% 60% at 50% 48%, #000 10%, transparent 78%);
   opacity: 0;
-  animation: metrox-launch-grid 3.1s ease both;
+  animation: metrox-launch-grid 2.2s ease both;
+  will-change: opacity;
 }
 
 .metrox-launch-fx::after {
   content: '';
   position: absolute;
-  inset: -30% -70%;
+  inset: 0;
   z-index: 4;
   background: linear-gradient(
     105deg,
-    transparent 40%,
-    color-mix(in srgb, var(--launch-accent-bright) 16%, transparent) 49%,
-    rgba(255, 255, 255, 0.12) 50%,
-    color-mix(in srgb, var(--launch-accent-bright) 16%, transparent) 51%,
-    transparent 60%
+    transparent 42%,
+    color-mix(in srgb, var(--launch-accent-bright) 12%, transparent) 49%,
+    rgba(255, 255, 255, 0.09) 50%,
+    color-mix(in srgb, var(--launch-accent-bright) 12%, transparent) 51%,
+    transparent 58%
   );
-  mix-blend-mode: screen;
   opacity: 0;
-  transform: translateX(-55%) skewX(-8deg);
-  animation: metrox-launch-sheen 1.15s cubic-bezier(0.3, 0.1, 0.3, 1) 0.2s both;
+  transform: translateX(-65%);
+  animation: metrox-launch-sheen 0.85s cubic-bezier(0.25, 0.1, 0.3, 1) 0.12s both;
+  will-change: transform, opacity;
+}
+
+.metrox-launch-fx-portal {
+  --portal-size: clamp(640px, 60vmax, 1120px);
+  position: absolute;
+  left: var(--launch-x);
+  top: var(--launch-y);
+  z-index: 1;
+  width: var(--portal-size);
+  height: var(--portal-size);
+  margin: calc(var(--portal-size) / -2) 0 0 calc(var(--portal-size) / -2);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--launch-accent-bright) 78%, #fff) 0%,
+    color-mix(in srgb, var(--launch-accent) 64%, #0a1a29) 26%,
+    color-mix(in srgb, var(--launch-accent) 24%, #07121c) 58%,
+    transparent 74%
+  );
+  opacity: 0;
+  transform: scale(0.012);
+  animation: metrox-launch-portal 0.62s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-content {
@@ -3134,7 +3159,8 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   padding: clamp(24px, 5vh, 56px);
-  animation: metrox-launch-exit 0.56s cubic-bezier(0.55, 0, 0.75, 0.4) 2.46s both;
+  animation: metrox-launch-exit 0.42s cubic-bezier(0.45, 0, 0.75, 0.45) 1.52s both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-stage {
@@ -3143,7 +3169,8 @@ input:focus-visible {
   place-items: center;
   width: clamp(156px, 17vw, 232px);
   aspect-ratio: 1;
-  animation: metrox-launch-stage-in 0.95s cubic-bezier(0.16, 0.9, 0.25, 1) 0.08s both;
+  animation: metrox-launch-stage-in 0.55s cubic-bezier(0.16, 0.9, 0.25, 1) 0.06s both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-halo {
@@ -3152,13 +3179,13 @@ input:focus-visible {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--launch-accent) 62%, transparent) 0%,
-    color-mix(in srgb, var(--launch-accent) 26%, transparent) 42%,
-    transparent 72%
+    color-mix(in srgb, var(--launch-accent) 58%, transparent) 0%,
+    color-mix(in srgb, var(--launch-accent) 24%, transparent) 40%,
+    transparent 70%
   );
-  filter: blur(20px);
   opacity: 0;
-  animation: metrox-launch-halo 2.4s ease-in-out 0.15s both;
+  animation: metrox-launch-halo 1.5s ease-in-out 0.1s both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-pulse {
@@ -3167,25 +3194,27 @@ input:focus-visible {
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--launch-accent-bright) 72%, transparent);
   opacity: 0;
-  animation: metrox-launch-pulse 1.9s cubic-bezier(0.16, 0.7, 0.3, 1) infinite both;
+  animation: metrox-launch-pulse 1.2s cubic-bezier(0.16, 0.7, 0.3, 1) infinite both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-pulse.is-one {
-  animation-delay: 0.22s;
+  animation-delay: 0.14s;
 }
 
 .metrox-launch-fx-pulse.is-two {
-  animation-delay: 0.48s;
+  animation-delay: 0.28s;
 }
 
 .metrox-launch-fx-pulse.is-three {
-  animation-delay: 0.74s;
+  animation-delay: 0.42s;
 }
 
 .metrox-launch-fx-orbit {
   position: absolute;
   border-radius: 50%;
   pointer-events: none;
+  will-change: transform;
 }
 
 .metrox-launch-fx-orbit.is-outer {
@@ -3193,13 +3222,13 @@ input:focus-visible {
   border: 1px solid transparent;
   border-top-color: color-mix(in srgb, var(--launch-accent-bright) 55%, transparent);
   border-right-color: color-mix(in srgb, var(--launch-accent) 28%, transparent);
-  animation: metrox-launch-spin 6.5s linear infinite;
+  animation: metrox-launch-spin 5s linear infinite;
 }
 
 .metrox-launch-fx-orbit.is-inner {
   inset: 9%;
   border: 1px dashed color-mix(in srgb, var(--launch-accent) 32%, transparent);
-  animation: metrox-launch-spin-rev 9s linear infinite;
+  animation: metrox-launch-spin-rev 7s linear infinite;
 }
 
 .metrox-launch-fx-orbit::before {
@@ -3245,7 +3274,8 @@ input:focus-visible {
     0 0 46px color-mix(in srgb, var(--launch-accent) 34%, transparent),
     inset 0 0 28px color-mix(in srgb, var(--launch-accent) 22%, transparent);
   opacity: 0;
-  animation: metrox-launch-badge 0.9s cubic-bezier(0.18, 1.18, 0.32, 1) 0.12s both;
+  animation: metrox-launch-badge 0.55s cubic-bezier(0.18, 1.16, 0.32, 1) 0.08s both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-logo {
@@ -3263,7 +3293,7 @@ input:focus-visible {
   stroke-linejoin: round;
   stroke-dasharray: 110;
   stroke-dashoffset: 110;
-  animation: metrox-launch-draw 0.62s cubic-bezier(0.3, 0.7, 0.2, 1) 0.42s both;
+  animation: metrox-launch-draw 0.4s cubic-bezier(0.3, 0.7, 0.2, 1) 0.24s both;
 }
 
 .metrox-launch-fx-logo circle {
@@ -3273,11 +3303,11 @@ input:focus-visible {
   transform-box: fill-box;
   transform-origin: center;
   opacity: 0;
-  animation: metrox-launch-node 0.34s cubic-bezier(0.2, 1.4, 0.4, 1) 0.88s both;
+  animation: metrox-launch-node 0.22s cubic-bezier(0.2, 1.4, 0.4, 1) 0.52s both;
 }
 
 .metrox-launch-fx-logo circle:nth-of-type(2) {
-  animation-delay: 0.96s;
+  animation-delay: 0.58s;
 }
 
 .metrox-launch-fx-title {
@@ -3296,7 +3326,7 @@ input:focus-visible {
   text-indent: 0.58em;
   text-transform: uppercase;
   opacity: 0.85;
-  animation: metrox-launch-kicker 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.62s both;
+  animation: metrox-launch-kicker 0.34s cubic-bezier(0.16, 0.84, 0.3, 1) 0.32s both;
 }
 
 .metrox-launch-fx-title strong {
@@ -3311,7 +3341,8 @@ input:focus-visible {
   text-shadow:
     0 14px 44px rgba(0, 0, 0, 0.6),
     0 0 46px color-mix(in srgb, var(--launch-accent) 26%, transparent);
-  animation: metrox-launch-title 0.78s cubic-bezier(0.16, 0.9, 0.25, 1) 0.56s both;
+  animation: metrox-launch-title 0.48s cubic-bezier(0.16, 0.9, 0.25, 1) 0.28s both;
+  will-change: transform, opacity;
 }
 
 .metrox-launch-fx-title strong span {
@@ -3319,24 +3350,12 @@ input:focus-visible {
   text-shadow: 0 0 38px color-mix(in srgb, var(--launch-accent) 68%, transparent);
 }
 
-.metrox-launch-fx-title small {
-  display: block;
-  margin-top: clamp(10px, 1.5vh, 16px);
-  color: rgba(226, 240, 252, 0.7);
-  font-size: clamp(9px, 0.82vw, 13px);
-  font-weight: 600;
-  letter-spacing: 0.44em;
-  text-indent: 0.44em;
-  text-transform: uppercase;
-  animation: metrox-launch-sub 0.55s cubic-bezier(0.16, 0.84, 0.3, 1) 0.9s both;
-}
-
 .metrox-launch-fx-title::after {
   content: '';
   display: block;
-  width: clamp(190px, 23vw, 380px);
+  width: clamp(180px, 21vw, 340px);
   height: 1px;
-  margin-top: clamp(16px, 2.2vh, 24px);
+  margin-top: clamp(16px, 2.4vh, 26px);
   background: linear-gradient(
     90deg,
     transparent,
@@ -3346,17 +3365,17 @@ input:focus-visible {
   );
   box-shadow: 0 0 16px color-mix(in srgb, var(--launch-accent) 62%, transparent);
   transform-origin: center;
-  animation: metrox-launch-rule 0.7s cubic-bezier(0.16, 0.84, 0.3, 1) 0.82s both;
+  animation: metrox-launch-rule 0.42s cubic-bezier(0.16, 0.84, 0.3, 1) 0.48s both;
 }
 
 .metrox-launch-fx-loader {
-  width: clamp(180px, 22vw, 320px);
+  width: clamp(170px, 20vw, 300px);
   height: 2px;
-  margin-top: clamp(20px, 3vh, 34px);
+  margin-top: clamp(18px, 2.6vh, 28px);
   overflow: hidden;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  animation: metrox-launch-fade-in 0.5s ease 0.98s both;
+  animation: metrox-launch-fade-in 0.3s ease 0.5s both;
 }
 
 .metrox-launch-fx-loader i {
@@ -3367,36 +3386,20 @@ input:focus-visible {
   background: linear-gradient(90deg, var(--launch-accent), var(--launch-accent-bright));
   box-shadow: 0 0 16px color-mix(in srgb, var(--launch-accent) 75%, transparent);
   transform-origin: left center;
-  animation: metrox-launch-load 1.5s cubic-bezier(0.3, 0.1, 0.3, 1) 1s both;
+  animation: metrox-launch-load 0.95s cubic-bezier(0.3, 0.1, 0.3, 1) 0.5s both;
 }
 
 @keyframes metrox-launch-veil {
   0% {
-    clip-path: circle(0px at var(--launch-x) var(--launch-y));
+    opacity: 0;
+  }
+  7% {
     opacity: 1;
   }
-  4% {
-    clip-path: circle(20vmax at var(--launch-x) var(--launch-y));
-  }
-  8% {
-    clip-path: circle(75vmax at var(--launch-x) var(--launch-y));
-  }
-  12% {
-    clip-path: circle(126vmax at var(--launch-x) var(--launch-y));
-  }
-  16% {
-    clip-path: circle(156vmax at var(--launch-x) var(--launch-y));
-  }
-  20% {
-    clip-path: circle(166vmax at var(--launch-x) var(--launch-y));
-    opacity: 1;
-  }
-  82% {
-    clip-path: circle(172vmax at var(--launch-x) var(--launch-y));
+  80% {
     opacity: 1;
   }
   100% {
-    clip-path: circle(182vmax at var(--launch-x) var(--launch-y));
     opacity: 0;
   }
 }
@@ -3404,36 +3407,49 @@ input:focus-visible {
 @keyframes metrox-launch-grid {
   0% {
     opacity: 0;
-    transform: scale(1.08);
   }
-  18% {
-    opacity: 0.55;
-    transform: scale(1);
+  14% {
+    opacity: 0.5;
   }
-  82% {
-    opacity: 0.55;
-    transform: scale(1);
+  80% {
+    opacity: 0.5;
   }
   100% {
     opacity: 0;
-    transform: scale(1.04);
   }
 }
 
 @keyframes metrox-launch-sheen {
   0% {
     opacity: 0;
-    transform: translateX(-55%) skewX(-8deg);
+    transform: translateX(-65%);
   }
-  14% {
-    opacity: 0.85;
+  16% {
+    opacity: 0.65;
   }
-  70% {
+  65% {
+    opacity: 0.4;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(65%);
+  }
+}
+
+@keyframes metrox-launch-portal {
+  0% {
+    opacity: 0;
+    transform: scale(0.012);
+  }
+  12% {
+    opacity: 0.9;
+  }
+  58% {
     opacity: 0.55;
   }
   100% {
     opacity: 0;
-    transform: translateX(55%) skewX(-8deg);
+    transform: scale(4.2);
   }
 }
 
@@ -3441,49 +3457,44 @@ input:focus-visible {
   0% {
     opacity: 1;
     transform: scale(1) translateY(0);
-    filter: blur(0);
   }
   100% {
     opacity: 0;
-    transform: scale(1.14) translateY(-1.5%);
-    filter: blur(10px);
+    transform: scale(1.06) translateY(-1.5%);
   }
 }
 
 @keyframes metrox-launch-stage-in {
   0% {
     opacity: 0;
-    transform: scale(0.55);
-    filter: blur(8px);
+    transform: scale(0.72) translateY(12px);
   }
-  55% {
+  62% {
     opacity: 1;
-    transform: scale(1.04);
-    filter: blur(0);
+    transform: scale(1.02) translateY(0);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
-    filter: blur(0);
+    transform: scale(1) translateY(0);
   }
 }
 
 @keyframes metrox-launch-halo {
   0% {
     opacity: 0;
-    transform: scale(0.4);
+    transform: scale(0.45);
   }
-  32% {
+  30% {
     opacity: 0.85;
     transform: scale(1);
   }
   55% {
     opacity: 0.55;
-    transform: scale(0.88);
+    transform: scale(0.9);
   }
   78% {
     opacity: 0.85;
-    transform: scale(1.06);
+    transform: scale(1.05);
   }
   100% {
     opacity: 0.6;
@@ -3526,18 +3537,15 @@ input:focus-visible {
 @keyframes metrox-launch-badge {
   0% {
     opacity: 0;
-    transform: scale(0.26) rotate(-14deg);
-    filter: blur(7px);
+    transform: scale(0.55) rotate(-10deg);
   }
-  58% {
+  62% {
     opacity: 1;
-    transform: scale(1.06) rotate(2deg);
-    filter: blur(0);
+    transform: scale(1.04) rotate(1.5deg);
   }
   100% {
     opacity: 1;
     transform: scale(1) rotate(0deg);
-    filter: blur(0);
   }
 }
 
@@ -3575,29 +3583,15 @@ input:focus-visible {
 @keyframes metrox-launch-title {
   0% {
     opacity: 0;
-    transform: translateY(20px) scale(0.92);
-    filter: blur(10px);
+    transform: translateY(18px) scale(0.94);
   }
-  60% {
+  62% {
     opacity: 1;
     transform: translateY(0) scale(1.008);
-    filter: blur(0);
   }
   100% {
     opacity: 1;
     transform: none;
-    filter: blur(0);
-  }
-}
-
-@keyframes metrox-launch-sub {
-  0% {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 

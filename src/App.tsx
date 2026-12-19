@@ -30,6 +30,7 @@ interface MetroXLaunchFx {
   key: number
   x: number
   y: number
+  centered: boolean
   accent: string
   accentBright: string
 }
@@ -602,12 +603,13 @@ export default function App() {
     if (preferences?.motion === 'calm') {
       pendingMetroXLaunchFx.current = null
       setMetroXLaunchFx(null)
-      return false
+      return
     }
     const accent = metroXAccentDefinition(preferences?.accent ?? 'cyan')
     const seed = {
-      x: origin?.x ?? window.innerWidth / 2,
-      y: origin?.y ?? window.innerHeight / 2,
+      x: origin?.x ?? 0,
+      y: origin?.y ?? 0,
+      centered: !origin,
       accent: accent.color,
       accentBright: accent.bright,
     }
@@ -615,12 +617,11 @@ export default function App() {
     // until the window is actually shown before playing the reveal.
     if (document.visibilityState === 'hidden') {
       pendingMetroXLaunchFx.current = seed
-      return true
+      return
     }
     pendingMetroXLaunchFx.current = null
     metroXLaunchFxKey.current += 1
     setMetroXLaunchFx({ key: metroXLaunchFxKey.current, ...seed })
-    return true
   }
 
   useEffect(() => {
@@ -645,7 +646,7 @@ export default function App() {
     const key = metroXLaunchFx.key
     const timer = window.setTimeout(() => {
       setMetroXLaunchFx((current) => (current?.key === key ? null : current))
-    }, 3600)
+    }, 2700)
     return () => window.clearTimeout(timer)
   }, [metroXLaunchFx])
 
@@ -655,10 +656,12 @@ export default function App() {
     } catch {
       metroXWasFullscreen.current = false
     }
-    const animate = startMetroXLaunchFx(origin)
+    // The CSS portal intro covers the fullscreen switch, so the window can
+    // snap to fullscreen without intermediate resize jank.
+    startMetroXLaunchFx(origin)
     setMetroX(true)
     try {
-      await api.window.setFullScreen(true, { animate })
+      await api.window.setFullScreen(true)
     } catch {
       /* fullscreen is best effort; MetroX still fills the window */
     }
@@ -1497,8 +1500,8 @@ export default function App() {
           className="metrox-launch-fx"
           style={
             {
-              '--launch-x': `${metroXLaunchFx.x}px`,
-              '--launch-y': `${metroXLaunchFx.y}px`,
+              '--launch-x': metroXLaunchFx.centered ? '50%' : `${metroXLaunchFx.x}px`,
+              '--launch-y': metroXLaunchFx.centered ? '50%' : `${metroXLaunchFx.y}px`,
               '--launch-accent': metroXLaunchFx.accent,
               '--launch-accent-bright': metroXLaunchFx.accentBright,
             } as CSSProperties
@@ -1517,8 +1520,7 @@ export default function App() {
             setMetroXLaunchFx((current) => (current?.key === key ? null : current))
           }}
         >
-          <span className="metrox-launch-fx-ring" />
-          <span className="metrox-launch-fx-ring is-late" />
+          <span className="metrox-launch-fx-portal" />
           <div className="metrox-launch-fx-content">
             <div className="metrox-launch-fx-stage">
               <span className="metrox-launch-fx-halo" />
@@ -1540,7 +1542,6 @@ export default function App() {
               <strong>
                 METRO<span>X</span>
               </strong>
-              <small>Big Picture Mode</small>
             </div>
             <div className="metrox-launch-fx-loader">
               <i />

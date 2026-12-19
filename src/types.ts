@@ -292,7 +292,7 @@ export interface LauncherAPI {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>
     close: () => Promise<void>
-    setFullScreen: (fullscreen: boolean, options?: { animate?: boolean }) => Promise<boolean>
+    setFullScreen: (fullscreen: boolean) => Promise<boolean>
     isFullScreen: () => Promise<boolean>
   }
 }
