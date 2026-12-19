@@ -28,6 +28,7 @@ type Page = 'home' | 'library' | 'wishlist' | 'community' | 'settings'
 
 interface MetroXLaunchFx {
   key: number
+  phase: 'prime' | 'play'
   x: number
   y: number
   centered: boolean
@@ -183,9 +184,9 @@ export default function App() {
   const [page, setPage] = useState<Page>('library')
   const [metroX, setMetroX] = useState(false)
   const metroXWasFullscreen = useRef(false)
+  const metroXEntering = useRef(false)
   const [metroXLaunchFx, setMetroXLaunchFx] = useState<MetroXLaunchFx | null>(null)
   const metroXLaunchFxKey = useRef(0)
-  const pendingMetroXLaunchFx = useRef<Omit<MetroXLaunchFx, 'key'> | null>(null)
   const [theme, setTheme] = useState<ThemeId>(() => {
     try {
       const saved = localStorage.getItem('metro-theme') ?? localStorage.getItem('sail-theme')
@@ -591,58 +592,25 @@ export default function App() {
   }
 
   // The fullscreen intro plays from the METROX button (or screen center on a
-  // startup launch) while the window expands to fill the display, then
-  // dissolves into MetroX. CALM motion skips it and switches immediately.
-  const startMetroXLaunchFx = (origin?: { x: number; y: number }) => {
+  // startup launch) once the window is already fullscreen, then dissolves into
+  // MetroX. CALM motion skips it and switches immediately.
+  const metroXLaunchLook = () => {
     let preferences: ReturnType<typeof loadMetroXPreferences> | null = null
     try {
       preferences = loadMetroXPreferences()
     } catch {
       /* fall back to defaults */
     }
-    if (preferences?.motion === 'calm') {
-      pendingMetroXLaunchFx.current = null
-      setMetroXLaunchFx(null)
-      return
-    }
+    if (preferences?.motion === 'calm') return null
     const accent = metroXAccentDefinition(preferences?.accent ?? 'cyan')
-    const seed = {
-      x: origin?.x ?? 0,
-      y: origin?.y ?? 0,
-      centered: !origin,
-      accent: accent.color,
-      accentBright: accent.bright,
-    }
-    // A Windows sign-in launch enters MetroX behind the startup splash; wait
-    // until the window is actually shown before playing the reveal.
-    if (document.visibilityState === 'hidden') {
-      pendingMetroXLaunchFx.current = seed
-      return
-    }
-    pendingMetroXLaunchFx.current = null
-    metroXLaunchFxKey.current += 1
-    setMetroXLaunchFx({ key: metroXLaunchFxKey.current, ...seed })
+    return { accent: accent.color, accentBright: accent.bright }
   }
 
-  useEffect(() => {
-    const reveal = () => {
-      if (document.visibilityState !== 'visible') return
-      const seed = pendingMetroXLaunchFx.current
-      if (!seed) return
-      pendingMetroXLaunchFx.current = null
-      metroXLaunchFxKey.current += 1
-      setMetroXLaunchFx({ key: metroXLaunchFxKey.current, ...seed })
-    }
-    document.addEventListener('visibilitychange', reveal)
-    window.addEventListener('focus', reveal)
-    return () => {
-      document.removeEventListener('visibilitychange', reveal)
-      window.removeEventListener('focus', reveal)
-    }
-  }, [])
+  const nextFrame = () =>
+    new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
   useEffect(() => {
-    if (!metroXLaunchFx) return
+    if (!metroXLaunchFx || metroXLaunchFx.phase !== 'play') return
     const key = metroXLaunchFx.key
     const timer = window.setTimeout(() => {
       setMetroXLaunchFx((current) => (current?.key === key ? null : current))
@@ -651,24 +619,104 @@ export default function App() {
   }, [metroXLaunchFx])
 
   const enterMetroX = async (origin?: { x: number; y: number }) => {
+    if (metroXEntering.current) return
+    metroXEntering.current = true
     try {
-      metroXWasFullscreen.current = await api.window.isFullScreen()
-    } catch {
-      metroXWasFullscreen.current = false
-    }
-    // The CSS portal intro covers the fullscreen switch, so the window can
-    // snap to fullscreen without intermediate resize jank.
-    startMetroXLaunchFx(origin)
-    setMetroX(true)
-    try {
-      await api.window.setFullScreen(true)
-    } catch {
-      /* fullscreen is best effort; MetroX still fills the window */
+      // A Windows sign-in launch starts behind the loading splash; wait for
+      // the window to be shown before switching it to fullscreen.
+      if (document.visibilityState !== 'visible') {
+        await new Promise<void>((resolve) => {
+          let timer = 0
+          const done = () => {
+            if (document.visibilityState !== 'visible') return
+            document.removeEventListener('visibilitychange', done)
+            window.removeEventListener('focus', done)
+            window.clearTimeout(timer)
+            resolve()
+          }
+          // Matches the startup splash's maximum lifetime.
+          timer = window.setTimeout(() => {
+            document.removeEventListener('visibilitychange', done)
+            window.removeEventListener('focus', done)
+            resolve()
+          }, 16000)
+          document.addEventListener('visibilitychange', done)
+          window.addEventListener('focus', done)
+        })
+      }
+      const look = metroXLaunchLook()
+      const fullscreenState = api.window.isFullScreen().catch(() => false)
+      // Cover the window with the intro backdrop for the next paint, so the
+      // native switch to fullscreen happens behind it instead of being seen
+      // as a resize. The fullscreen state check overlaps this paint.
+      if (look) {
+        metroXLaunchFxKey.current += 1
+        setMetroXLaunchFx({
+          key: metroXLaunchFxKey.current,
+          phase: 'prime',
+          x: origin?.x ?? 0,
+          y: origin?.y ?? 0,
+          centered: !origin,
+          ...look,
+        })
+        await nextFrame()
+        await nextFrame()
+      }
+      const wasFullscreen = Boolean(await fullscreenState)
+      metroXWasFullscreen.current = wasFullscreen
+      if (!wasFullscreen) {
+        const widthBefore = window.innerWidth
+        const heightBefore = window.innerHeight
+        try {
+          await api.window.setFullScreen(true)
+        } catch {
+          /* fullscreen is best effort; MetroX still fills the window */
+        }
+        // Wait until the renderer has actually received the fullscreen
+        // viewport before measuring the launch button or playing the intro.
+        const settleBy = performance.now() + 700
+        while (
+          performance.now() < settleBy &&
+          window.innerWidth === widthBefore &&
+          window.innerHeight === heightBefore
+        ) {
+          await nextFrame()
+        }
+        await nextFrame()
+        await nextFrame()
+      }
+      if (look) {
+        // The launch button moved with the fullscreen layout; aim the portal
+        // at its current position.
+        let launchOrigin = origin
+        if (origin) {
+          const button = document.querySelector<HTMLElement>('.metrox-launch')
+          if (button) {
+            const rect = button.getBoundingClientRect()
+            launchOrigin = {
+              x: rect.left + rect.width / 2,
+              y: rect.top + rect.height / 2,
+            }
+          }
+        }
+        const placed = {
+          phase: 'play' as const,
+          x: launchOrigin?.x ?? 0,
+          y: launchOrigin?.y ?? 0,
+          centered: !launchOrigin,
+          ...look,
+        }
+        setMetroXLaunchFx((current) => (current ? { ...current, ...placed } : current))
+      } else {
+        setMetroXLaunchFx(null)
+      }
+      setMetroX(true)
+    } finally {
+      metroXEntering.current = false
     }
   }
 
   const exitMetroX = () => {
-    pendingMetroXLaunchFx.current = null
     setMetroXLaunchFx(null)
     setMetroX(false)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
@@ -1497,7 +1545,7 @@ export default function App() {
       {metroXLaunchFx && (
         <div
           key={metroXLaunchFx.key}
-          className="metrox-launch-fx"
+          className={`metrox-launch-fx ${metroXLaunchFx.phase === 'prime' ? 'is-priming' : ''}`}
           style={
             {
               '--launch-x': metroXLaunchFx.centered ? '50%' : `${metroXLaunchFx.x}px`,

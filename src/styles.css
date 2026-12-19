@@ -3092,6 +3092,25 @@ input:focus-visible {
   will-change: opacity;
 }
 
+/* Opaque cover shown while the window switches to fullscreen; no intro
+   motion runs until the fullscreen layout is in place. */
+.metrox-launch-fx.is-priming {
+  opacity: 1;
+  animation: none;
+}
+
+.metrox-launch-fx.is-priming::before,
+.metrox-launch-fx.is-priming::after,
+.metrox-launch-fx.is-priming *,
+.metrox-launch-fx.is-priming *::before,
+.metrox-launch-fx.is-priming *::after {
+  animation: none !important;
+}
+
+.metrox-launch-fx.is-priming .metrox-launch-fx-content {
+  opacity: 0;
+}
+
 .metrox-launch-fx::before {
   content: '';
   position: absolute;
@@ -3391,9 +3410,6 @@ input:focus-visible {
 
 @keyframes metrox-launch-veil {
   0% {
-    opacity: 0;
-  }
-  7% {
     opacity: 1;
   }
   80% {
