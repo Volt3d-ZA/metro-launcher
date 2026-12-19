@@ -80,7 +80,8 @@ contextBridge.exposeInMainWorld('launcher', {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
     close: () => ipcRenderer.invoke('window:close'),
-    setFullScreen: (fullscreen) => ipcRenderer.invoke('window:set-fullscreen', fullscreen),
+    setFullScreen: (fullscreen, options) =>
+      ipcRenderer.invoke('window:set-fullscreen', fullscreen, options),
     isFullScreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   },
 })

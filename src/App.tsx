@@ -3,6 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
 import ControllerDiagnostics from './ControllerDiagnostics'
 import MetroX from './MetroX'
+import { loadMetroXPreferences, metroXAccentDefinition } from './metrox-prefs'
 import { THEMES } from './themes'
 import type { ThemeId } from './themes'
 import type {
@@ -24,6 +25,18 @@ import type {
 
 type Filter = 'all' | 'favorites' | 'recent'
 type Page = 'home' | 'library' | 'wishlist' | 'community' | 'settings'
+
+interface MetroXLaunchFx {
+  key: number
+  x: number
+  y: number
+  accent: string
+  accentBright: string
+}
+
+function systemPrefersReducedMotion() {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
 
 const NAV_ITEMS = [
   { key: 'home', label: 'HOME' },
@@ -173,6 +186,9 @@ export default function App() {
   const [page, setPage] = useState<Page>('library')
   const [metroX, setMetroX] = useState(false)
   const metroXWasFullscreen = useRef(false)
+  const [metroXLaunchFx, setMetroXLaunchFx] = useState<MetroXLaunchFx | null>(null)
+  const metroXLaunchFxKey = useRef(0)
+  const pendingMetroXLaunchFx = useRef<Omit<MetroXLaunchFx, 'key'> | null>(null)
   const [theme, setTheme] = useState<ThemeId>(() => {
     try {
       const saved = localStorage.getItem('metro-theme') ?? localStorage.getItem('sail-theme')
@@ -577,21 +593,84 @@ export default function App() {
     }
   }
 
-  const enterMetroX = async () => {
+  // The fullscreen intro plays from the METROX button (or screen center on a
+  // startup launch) while the window expands to fill the display, then
+  // dissolves into MetroX. CALM motion skips it and switches immediately.
+  const startMetroXLaunchFx = (origin?: { x: number; y: number }) => {
+    let preferences: ReturnType<typeof loadMetroXPreferences> | null = null
+    try {
+      preferences = loadMetroXPreferences()
+    } catch {
+      /* fall back to defaults */
+    }
+    if (preferences?.motion === 'calm' || systemPrefersReducedMotion()) {
+      pendingMetroXLaunchFx.current = null
+      setMetroXLaunchFx(null)
+      return false
+    }
+    const accent = metroXAccentDefinition(preferences?.accent ?? 'cyan')
+    const seed = {
+      x: origin?.x ?? window.innerWidth / 2,
+      y: origin?.y ?? window.innerHeight / 2,
+      accent: accent.color,
+      accentBright: accent.bright,
+    }
+    // A Windows sign-in launch enters MetroX behind the startup splash; wait
+    // until the window is actually shown before playing the reveal.
+    if (document.visibilityState === 'hidden') {
+      pendingMetroXLaunchFx.current = seed
+      return true
+    }
+    pendingMetroXLaunchFx.current = null
+    metroXLaunchFxKey.current += 1
+    setMetroXLaunchFx({ key: metroXLaunchFxKey.current, ...seed })
+    return true
+  }
+
+  useEffect(() => {
+    const reveal = () => {
+      if (document.visibilityState !== 'visible') return
+      const seed = pendingMetroXLaunchFx.current
+      if (!seed) return
+      pendingMetroXLaunchFx.current = null
+      metroXLaunchFxKey.current += 1
+      setMetroXLaunchFx({ key: metroXLaunchFxKey.current, ...seed })
+    }
+    document.addEventListener('visibilitychange', reveal)
+    window.addEventListener('focus', reveal)
+    return () => {
+      document.removeEventListener('visibilitychange', reveal)
+      window.removeEventListener('focus', reveal)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!metroXLaunchFx) return
+    const key = metroXLaunchFx.key
+    const timer = window.setTimeout(() => {
+      setMetroXLaunchFx((current) => (current?.key === key ? null : current))
+    }, 3600)
+    return () => window.clearTimeout(timer)
+  }, [metroXLaunchFx])
+
+  const enterMetroX = async (origin?: { x: number; y: number }) => {
     try {
       metroXWasFullscreen.current = await api.window.isFullScreen()
     } catch {
       metroXWasFullscreen.current = false
     }
+    const animate = startMetroXLaunchFx(origin)
     setMetroX(true)
     try {
-      await api.window.setFullScreen(true)
+      await api.window.setFullScreen(true, { animate })
     } catch {
       /* fullscreen is best effort; MetroX still fills the window */
     }
   }
 
   const exitMetroX = () => {
+    pendingMetroXLaunchFx.current = null
+    setMetroXLaunchFx(null)
     setMetroX(false)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
   }
@@ -856,7 +935,13 @@ export default function App() {
 
           <button
             className="metrox-launch"
-            onClick={() => void enterMetroX()}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect()
+              void enterMetroX({
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              })
+            }}
             title="Open MetroX mode"
             aria-label="Open MetroX mode"
           >
@@ -1408,6 +1493,64 @@ export default function App() {
           onThemeChange={setTheme}
           onExit={exitMetroX}
         />
+      )}
+
+      {metroXLaunchFx && (
+        <div
+          key={metroXLaunchFx.key}
+          className="metrox-launch-fx"
+          style={
+            {
+              '--launch-x': `${metroXLaunchFx.x}px`,
+              '--launch-y': `${metroXLaunchFx.y}px`,
+              '--launch-accent': metroXLaunchFx.accent,
+              '--launch-accent-bright': metroXLaunchFx.accentBright,
+            } as CSSProperties
+          }
+          aria-hidden="true"
+          onAnimationEnd={(event) => {
+            // Pseudo-element animations (the sheen/grid layers) also bubble
+            // with the portal as their target; only the veil ends the intro.
+            if (
+              event.target !== event.currentTarget ||
+              event.animationName !== 'metrox-launch-veil'
+            ) {
+              return
+            }
+            const key = metroXLaunchFx.key
+            setMetroXLaunchFx((current) => (current?.key === key ? null : current))
+          }}
+        >
+          <span className="metrox-launch-fx-ring" />
+          <span className="metrox-launch-fx-ring is-late" />
+          <div className="metrox-launch-fx-content">
+            <div className="metrox-launch-fx-stage">
+              <span className="metrox-launch-fx-halo" />
+              <span className="metrox-launch-fx-pulse is-one" />
+              <span className="metrox-launch-fx-pulse is-two" />
+              <span className="metrox-launch-fx-pulse is-three" />
+              <span className="metrox-launch-fx-orbit is-outer" />
+              <span className="metrox-launch-fx-orbit is-inner" />
+              <span className="metrox-launch-fx-badge">
+                <svg className="metrox-launch-fx-logo" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M14 48V20L32 38L50 20V48" />
+                  <circle cx="14" cy="20" r="4.2" />
+                  <circle cx="50" cy="20" r="4.2" />
+                </svg>
+              </span>
+            </div>
+            <div className="metrox-launch-fx-title">
+              <span className="metrox-launch-fx-kicker">Entering</span>
+              <strong>
+                METRO<span>X</span>
+              </strong>
+              <small>Big Picture Mode</small>
+            </div>
+            <div className="metrox-launch-fx-loader">
+              <i />
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="toast">{toast}</div>}
