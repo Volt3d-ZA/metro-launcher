@@ -34,10 +34,6 @@ interface MetroXLaunchFx {
   accentBright: string
 }
 
-function systemPrefersReducedMotion() {
-  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
-}
-
 const NAV_ITEMS = [
   { key: 'home', label: 'HOME' },
   { key: 'library', label: 'LIBRARY' },
@@ -603,7 +599,7 @@ export default function App() {
     } catch {
       /* fall back to defaults */
     }
-    if (preferences?.motion === 'calm' || systemPrefersReducedMotion()) {
+    if (preferences?.motion === 'calm') {
       pendingMetroXLaunchFx.current = null
       setMetroXLaunchFx(null)
       return false

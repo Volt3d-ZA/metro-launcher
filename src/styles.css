@@ -3630,12 +3630,6 @@ input:focus-visible {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .metrox-launch-fx {
-    display: none;
-  }
-}
-
 /* --------------------------------------------------------- MetroX mode */
 
 .metrox {
