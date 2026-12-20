@@ -338,7 +338,9 @@ export default function MetroX({
       return
     }
     if (action.type === 'browse') stepGame(action.direction)
-    else if (action.type === 'filter' || action.type === 'section') stepFilter(action.direction)
+    // With a controller connected, the top filter bar is bumper-only (LB / RB);
+    // the d-pad and left stick only browse the shelf.
+    else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
@@ -434,6 +436,8 @@ export default function MetroX({
         return
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        // A connected controller drives the filter bar with its bumpers only.
+        if (controller) return
         event.preventDefault()
         pulseHint('filter')
         stepFilter(event.key === 'ArrowDown' ? 1 : -1)
@@ -455,7 +459,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, active, activeIsRunning, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
+  }, [items, activeIndex, filter, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
 
   const unlockedCount = active
     ? active.achievements.filter((achievement) => achievement.unlockedAt).length
