@@ -1607,13 +1607,9 @@ export default function App() {
               </span>
             </div>
             <div className="metrox-launch-fx-title">
-              <span className="metrox-launch-fx-kicker">Entering</span>
               <strong>
                 METRO<span>X</span>
               </strong>
-            </div>
-            <div className="metrox-launch-fx-loader">
-              <i />
             </div>
           </div>
         </div>

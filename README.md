@@ -23,7 +23,7 @@ Installed copies of Metro update themselves: Metro checks GitHub for a newer rel
 
 The **METROX** button in the top center of the launcher opens MetroX, a fullscreen big-picture view built for couch play.
 
-Launching into MetroX plays a quick fullscreen boot intro: the window switches to fullscreen first, then an accent bloom opens from the **METROX** button (or the screen center on a startup launch), a MetroX badge assembles inside pulsing and orbiting rings while the **METROX** wordmark and a loading sweep appear, and the intro zooms away to reveal the MetroX home screen. With MetroX **Motion** set to **CALM**, MetroX switches to fullscreen immediately without the intro.
+Launching into MetroX plays a quick fullscreen boot intro: the window switches to fullscreen first, then an accent bloom opens from the **METROX** button (or the screen center on a startup launch), a MetroX badge assembles inside pulsing and orbiting rings while the **METROX** wordmark appears, and the intro zooms away to reveal the MetroX home screen. With MetroX **Motion** set to **CALM**, MetroX switches to fullscreen immediately without the intro.
 
 - The screen shows full-bleed key art, the game description, version, play time, and achievement progress for the selected game.
 - **← →** browse the shelf, **↑ ↓** switch between all games, favorites, and recent, **Enter** plays or stops the selected game, **F** toggles a favorite, and **Esc** (or the home button) returns to the launcher.
