@@ -496,6 +496,8 @@ const browserApi: LauncherAPI = {
       return Boolean(document.fullscreenElement)
     },
     isFullScreen: async () => Boolean(document.fullscreenElement),
+    showFullscreenCover: async () => false,
+    hideFullscreenCover: async () => true,
   },
 }
 

@@ -2518,6 +2518,72 @@ function showMainWindow() {
   mainWindow.focus()
 }
 
+const LAUNCH_COVER_ACCENT = '#66c0f4'
+let launchCover = null
+let launchCoverReady = null
+let launchCoverOwner = null
+
+// A fullscreen curtain revealed before MetroX switches the main window to
+// fullscreen. It hides the window resize completely; once the main window has
+// painted its matching intro backdrop in fullscreen, the curtain fades out.
+function prepareLaunchCover() {
+  if (launchCover && !launchCover.isDestroyed()) return launchCoverReady
+  const { bounds } = screen.getPrimaryDisplay()
+  const cover = new BrowserWindow({
+    ...bounds,
+    backgroundColor: '#050b12',
+    opacity: 0,
+    frame: false,
+    show: false,
+    // Tool windows are skipped by Alt+Tab, so the invisible curtain never
+    // appears as a second Metro entry.
+    type: 'toolbar',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    // Render the dark curtain immediately even while the cover page loads.
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  })
+  launchCover = cover
+  cover.on('closed', () => {
+    if (launchCover === cover) {
+      launchCover = null
+      launchCoverReady = null
+    }
+  })
+  launchCoverReady = cover
+    .loadFile(path.join(__dirname, 'launch-cover.html'))
+    .catch(() => undefined)
+  return launchCoverReady
+}
+
+function hideLaunchCover() {
+  if (launchCoverOwner && !launchCoverOwner.isDestroyed()) {
+    launchCoverOwner.webContents.setBackgroundThrottling(true)
+  }
+  launchCoverOwner = null
+  if (launchCover && !launchCover.isDestroyed()) {
+    launchCover.setOpacity(0)
+    launchCover.setIgnoreMouseEvents(true)
+    launchCover.setAlwaysOnTop(false)
+    // Hide the curtain between launches so it never stays as a second visible
+    // window in the app's native window list. Each launch shows it fully
+    // transparent first and lets it paint before revealing it, avoiding the
+    // white first-show frame Windows gives an opaque hidden window.
+    launchCover.hide()
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -2671,6 +2737,7 @@ if (!isPrimaryInstance) {
     }
 
     Menu.setApplicationMenu(null)
+    prepareLaunchCover()
     beginStartup()
     createTray()
     restartWatcher()
@@ -2700,6 +2767,8 @@ if (!isPrimaryInstance) {
   })
 
   app.on('will-quit', () => {
+    hideLaunchCover()
+    if (launchCover && !launchCover.isDestroyed()) launchCover.destroy()
     if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
     if (updateCheckTimer) clearInterval(updateCheckTimer)
     updateFirstCheckTimer = null
@@ -3618,6 +3687,96 @@ ipcMain.handle('window:toggle-maximize', () => {
   }
 })
 ipcMain.handle('window:close', () => mainWindow?.close())
+ipcMain.handle('window:show-fullscreen-cover', async (event, accent) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  try {
+    await prepareLaunchCover()
+    if (!launchCover || launchCover.isDestroyed()) return false
+    const bounds =
+      win && !win.isDestroyed()
+        ? screen.getDisplayMatching(win.getBounds()).bounds
+        : screen.getPrimaryDisplay().bounds
+    const currentBounds = launchCover.getBounds()
+    const resized =
+      currentBounds.x !== bounds.x ||
+      currentBounds.y !== bounds.y ||
+      currentBounds.width !== bounds.width ||
+      currentBounds.height !== bounds.height
+    if (resized) launchCover.setBounds(bounds)
+    const accentColor =
+      typeof accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(accent)
+        ? accent
+        : LAUNCH_COVER_ACCENT
+    await launchCover.webContents
+      .executeJavaScript(
+        `document.documentElement.style.setProperty('--accent', ${JSON.stringify(accentColor)}); true`,
+      )
+      .catch(() => undefined)
+    // If anything hid the curtain, show it fully transparent and let it paint
+    // at the target bounds before revealing it.
+    if (!launchCover.isVisible()) {
+      // Show the curtain fully transparent first and let it paint at the
+      // display bounds, then reveal it before the main window switches to
+      // fullscreen. Showing a hidden window opaque can flash white for a
+      // frame on Windows.
+      launchCover.setOpacity(0)
+      launchCover.setIgnoreMouseEvents(true)
+      launchCover.setAlwaysOnTop(true, 'screen-saver')
+      const shown = new Promise((resolve) => {
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          launchCover.removeListener('show', onShow)
+          resolve()
+        }
+        const onShow = () => finish()
+        launchCover.once('show', onShow)
+        launchCover.showInactive()
+        setTimeout(finish, 400)
+      })
+      launchCover.moveTop()
+      await shown
+      await new Promise((resolve) => setTimeout(resolve, resized ? 100 : 60))
+      if (resized) {
+        await launchCover.webContents
+          .executeJavaScript(
+            'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+          )
+          .catch(() => undefined)
+      }
+    } else if (resized) {
+      // Give a mapped curtain time to repaint at its new display bounds while
+      // it is still fully transparent.
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await launchCover.webContents
+        .executeJavaScript(
+          'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))',
+        )
+        .catch(() => undefined)
+    }
+    launchCover.setIgnoreMouseEvents(false)
+    launchCover.setAlwaysOnTop(true, 'screen-saver')
+    launchCover.moveTop()
+    launchCover.setOpacity(1)
+    // Give the compositor a frame to present the curtain before the caller
+    // switches the main window to fullscreen.
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    // The owner is occluded by the curtain while it switches to fullscreen;
+    // keep its frames and timers running so the intro is ready underneath.
+    if (win && !win.isDestroyed()) {
+      launchCoverOwner = win
+      win.webContents.setBackgroundThrottling(false)
+    }
+    return true
+  } catch {
+    return false
+  }
+})
+ipcMain.handle('window:hide-fullscreen-cover', () => {
+  hideLaunchCover()
+  return true
+})
 ipcMain.handle('window:set-fullscreen', (event, fullscreen) => {
   const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
   if (!win || win.isDestroyed()) return false

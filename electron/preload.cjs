@@ -82,5 +82,7 @@ contextBridge.exposeInMainWorld('launcher', {
     close: () => ipcRenderer.invoke('window:close'),
     setFullScreen: (fullscreen) => ipcRenderer.invoke('window:set-fullscreen', fullscreen),
     isFullScreen: () => ipcRenderer.invoke('window:is-fullscreen'),
+    showFullscreenCover: (accent) => ipcRenderer.invoke('window:show-fullscreen-cover', accent),
+    hideFullscreenCover: () => ipcRenderer.invoke('window:hide-fullscreen-cover'),
   },
 })

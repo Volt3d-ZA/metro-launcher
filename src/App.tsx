@@ -621,6 +621,7 @@ export default function App() {
   const enterMetroX = async (origin?: { x: number; y: number }) => {
     if (metroXEntering.current) return
     metroXEntering.current = true
+    let coverShown = false
     try {
       // A Windows sign-in launch starts behind the loading splash; wait for
       // the window to be shown before switching it to fullscreen.
@@ -646,10 +647,14 @@ export default function App() {
       }
       const look = metroXLaunchLook()
       const fullscreenState = api.window.isFullScreen().catch(() => false)
-      // Cover the window with the intro backdrop for the next paint, so the
-      // native switch to fullscreen happens behind it instead of being seen
-      // as a resize. The fullscreen state check overlaps this paint.
       if (look) {
+        // Put an already-fullscreen curtain over the display before the window
+        // switches, so no part of the window-to-fullscreen change is visible.
+        try {
+          coverShown = await api.window.showFullscreenCover(look.accent)
+        } catch {
+          coverShown = false
+        }
         metroXLaunchFxKey.current += 1
         setMetroXLaunchFx({
           key: metroXLaunchFxKey.current,
@@ -659,8 +664,6 @@ export default function App() {
           centered: !origin,
           ...look,
         })
-        await nextFrame()
-        await nextFrame()
       }
       const wasFullscreen = Boolean(await fullscreenState)
       metroXWasFullscreen.current = wasFullscreen
@@ -682,10 +685,11 @@ export default function App() {
         ) {
           await nextFrame()
         }
-        await nextFrame()
-        await nextFrame()
       }
       if (look) {
+        // Paint the fullscreen intro backdrop behind the curtain first.
+        await nextFrame()
+        await nextFrame()
         // The launch button moved with the fullscreen layout; aim the portal
         // at its current position.
         let launchOrigin = origin
@@ -707,11 +711,27 @@ export default function App() {
           ...look,
         }
         setMetroXLaunchFx((current) => (current ? { ...current, ...placed } : current))
+        setMetroX(true)
+        // Let the fullscreen intro paint under the matching curtain before
+        // lifting it, so an old windowed surface can never show through in the
+        // first frames of the fullscreen switch.
+        await nextFrame()
+        await nextFrame()
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 40))
+        if (coverShown) {
+          coverShown = false
+          try {
+            await api.window.hideFullscreenCover()
+          } catch {
+            /* the curtain hides itself if it fails */
+          }
+        }
       } else {
         setMetroXLaunchFx(null)
+        setMetroX(true)
       }
-      setMetroX(true)
     } finally {
+      if (coverShown) void api.window.hideFullscreenCover().catch(() => undefined)
       metroXEntering.current = false
     }
   }
@@ -719,6 +739,7 @@ export default function App() {
   const exitMetroX = () => {
     setMetroXLaunchFx(null)
     setMetroX(false)
+    void api.window.hideFullscreenCover().catch(() => undefined)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
   }
 

@@ -294,6 +294,8 @@ export interface LauncherAPI {
     close: () => Promise<void>
     setFullScreen: (fullscreen: boolean) => Promise<boolean>
     isFullScreen: () => Promise<boolean>
+    showFullscreenCover: (accent: string) => Promise<boolean>
+    hideFullscreenCover: () => Promise<boolean>
   }
 }
 
