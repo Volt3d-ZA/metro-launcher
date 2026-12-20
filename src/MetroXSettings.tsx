@@ -18,6 +18,7 @@ import {
 import type { MetroXPreferences } from './metrox-prefs'
 import { METRO_ICONS } from './metrox-icons'
 import { METROX_THEMES, metroXThemeDefinition } from './metrox-themes'
+import { ControllerGlyph } from './controller-glyphs'
 import { THEMES } from './themes'
 import type { ThemeId } from './themes'
 import type { Game, UpdateStatus } from './types'
@@ -726,10 +727,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
     })
 
     const activeSection = SECTIONS.find((entry) => entry.key === section) ?? SECTIONS[0]
-    const padGlyphs =
-      controller?.kind === 'playstation'
-        ? { confirm: '✕', back: '○' }
-        : { confirm: 'A', back: 'B' }
 
     const previewArt =
       previewGame?.screenshots?.[0] || previewGame?.coverUrl || ''
@@ -769,7 +766,11 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
 
         <header className="metrox-settings-bar">
           <button className="metrox-settings-back" onClick={closeSettings}>
-            <span className="metrox-key">{controller ? padGlyphs.back : 'ESC'}</span>
+            {controller ? (
+              <ControllerGlyph kind={controller.kind} button="back" />
+            ) : (
+              <span className="metrox-key">ESC</span>
+            )}
             BACK
           </button>
           <div className="metrox-settings-title">
@@ -1118,7 +1119,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   <span>CHANGE</span>
                 </div>
                 <div className="metrox-hint">
-                  <kbd>{padGlyphs.confirm}</kbd>
+                  <ControllerGlyph kind={controller.kind} button="confirm" />
                   <span>SELECT</span>
                 </div>
                 <div className="metrox-hint">
@@ -1127,7 +1128,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   <span>SECTION</span>
                 </div>
                 <div className="metrox-hint">
-                  <kbd>{padGlyphs.back}</kbd>
+                  <ControllerGlyph kind={controller.kind} button="back" />
                   <span>BACK</span>
                 </div>
               </>

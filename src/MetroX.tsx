@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
 import { useMetroXGamepad } from './gamepad'
+import { ControllerGlyph } from './controller-glyphs'
 import { METRO_ICONS } from './metrox-icons'
 import MetroXSettings from './MetroXSettings'
 import type { MetroXSettingsHandle } from './MetroXSettings'
@@ -618,9 +619,11 @@ export default function MetroX({
               </svg>
             </button>
             {controller && (
-              <span className="metrox-favorite-hint" aria-hidden="true">
-                {controller.kind === 'playstation' ? '□' : 'X'}
-              </span>
+              <ControllerGlyph
+                kind={controller.kind}
+                button="favorite"
+                className="metrox-favorite-hint"
+              />
             )}
           </span>
           <button className="metrox-view" onClick={() => openLibrary(active)}>
