@@ -596,26 +596,33 @@ export default function MetroX({
               {isMetro ? 'play' : 'PLAY'}
             </button>
           )}
-          <button
-            className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
-            onClick={() => toggleFavorite(active)}
-            title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="19"
-              height="19"
-              fill={active.favorite ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <span className="metrox-favorite-wrap">
+            <button
+              className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
+              onClick={() => toggleFavorite(active)}
+              title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+              aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
             >
-              <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
-            </svg>
-          </button>
+              <svg
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill={active.favorite ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
+              </svg>
+            </button>
+            {controller && (
+              <span className="metrox-favorite-hint" aria-hidden="true">
+                {controller.kind === 'playstation' ? '□' : 'X'}
+              </span>
+            )}
+          </span>
           <button className="metrox-view" onClick={() => openLibrary(active)}>
             {isMetro ? 'view in library' : 'VIEW IN LIBRARY'}
             <span aria-hidden="true">→</span>
