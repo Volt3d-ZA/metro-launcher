@@ -5452,23 +5452,6 @@ input:focus-visible {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
 }
 
-.metrox-hints {
-  position: absolute;
-  right: 34px;
-  bottom: 236px;
-  z-index: 7;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 9px;
-  color: rgba(255, 255, 255, 0.54);
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
 .metrox-hint {
   display: flex;
   align-items: center;
@@ -5529,51 +5512,11 @@ input:focus-visible {
   box-shadow: 0 0 7px rgba(111, 156, 255, 0.9);
 }
 
-.metrox-pad-status {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 2px;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 8px;
-  letter-spacing: 1.3px;
-}
-
-.metrox-console {
-  margin-top: 10px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  text-align: right;
-}
-
-.metrox-console span {
-  display: block;
-  color: rgba(255, 255, 255, 0.34);
-  font-size: 7.5px;
-  letter-spacing: 1.6px;
-}
-
-.metrox-console strong {
-  display: block;
-  max-width: 170px;
-  margin-top: 4px;
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 9px;
-  letter-spacing: 1.2px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @media (max-width: 1320px) {
   .metrox-stage,
   .metrox-shelf {
     padding-left: 44px;
     padding-right: 44px;
-  }
-
-  .metrox-hints {
-    display: none;
   }
 
   .metrox-bar {
@@ -5653,10 +5596,6 @@ input:focus-visible {
 
   .metrox-card {
     flex-basis: clamp(180px, 17vw, 240px);
-  }
-
-  .metrox-hints {
-    bottom: 196px;
   }
 }
 
@@ -6725,34 +6664,7 @@ input:focus-visible {
   content: 'GAME ';
 }
 
-/* Bottom-left controller hints, no bar or background. */
-
-.metrox[data-metrox-theme='metro'] .metrox-hints {
-  position: absolute;
-  left: 8.4vw;
-  right: auto;
-  bottom: 2.4vh;
-  z-index: 12;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: clamp(10px, 1.45vw, 28px);
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: clamp(8px, 0.68vw, 13px);
-  font-weight: 500;
-  letter-spacing: 0.1px;
-  line-height: 1;
-  text-transform: none;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  pointer-events: none;
-  animation: metro-hints-in 0.5s ease 0.2s backwards;
-}
+/* Controller hint glyphs. */
 
 .metrox[data-metrox-theme='metro'] .metrox-hint {
   display: inline-flex;
@@ -6850,11 +6762,6 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-hint kbd[data-action='browse'],
 .metrox[data-metrox-theme='metro'] .metrox-hint kbd[data-action='filter'] {
   background: rgba(30, 32, 34, 0.72);
-}
-
-.metrox[data-metrox-theme='metro'] .metrox-pad-status,
-.metrox[data-metrox-theme='metro'] .metrox-console {
-  display: none;
 }
 
 /* Xbox 360 dashboard motion: tiles cascade in, focused tiles pop and glow,
@@ -7065,17 +6972,6 @@ input:focus-visible {
   to {
     opacity: 1;
     transform: translateX(0) scale(1);
-  }
-}
-
-@keyframes metro-hints-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 

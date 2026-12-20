@@ -293,7 +293,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       key:
         | 'showClock'
         | 'showProfile'
-        | 'showHints'
         | 'showMeta'
         | 'showDescription'
         | 'showGenres'
@@ -472,11 +471,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
           ? [
               toggleRow('showClock', 'CLOCK', 'Show the time in the top-right corner.'),
               toggleRow('showProfile', 'PROFILE BADGE', 'Show the active profile badge in the HUD.'),
-              toggleRow(
-                'showHints',
-                'BUTTON HINTS',
-                'Show the keyboard or controller hint column on the right.',
-              ),
               toggleRow(
                 'showMeta',
                 'GAME DETAILS ROW',
@@ -1030,14 +1024,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                       </div>
                     )}
 
-                    {preferences.showHints && (
-                      <span className="metrox-preview-hints">
-                        <i className="metrox-preview-key confirm">A</i>
-                        <em>Select</em>
-                        <i className="metrox-preview-key library">Y</i>
-                        <em>Library</em>
-                      </span>
-                    )}
                   </>
                 ) : (
                   <>
@@ -1086,10 +1072,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                         <i>☆</i>
                       </span>
                     </div>
-
-                    {preferences.showHints && (
-                      <span className="metrox-preview-hints">◀ ▶ BROWSE · F FAVORITE</span>
-                    )}
 
                     {preferences.showShelf && (
                       <div className="metrox-preview-shelf">

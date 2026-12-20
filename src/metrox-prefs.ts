@@ -59,7 +59,6 @@ export interface MetroXPreferences {
   cardSize: MetroXCardSize
   showClock: boolean
   showProfile: boolean
-  showHints: boolean
   showMeta: boolean
   showDescription: boolean
   showGenres: boolean
@@ -78,7 +77,6 @@ export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
   cardSize: 'standard',
   showClock: true,
   showProfile: true,
-  showHints: true,
   showMeta: true,
   showDescription: true,
   showGenres: true,
@@ -129,7 +127,6 @@ export function loadMetroXPreferences(): MetroXPreferences {
       cardSize: pickOption(METROX_CARD_SIZES, parsed.cardSize, defaults.cardSize),
       showClock: readBoolean(parsed.showClock, defaults.showClock),
       showProfile: readBoolean(parsed.showProfile, defaults.showProfile),
-      showHints: readBoolean(parsed.showHints, defaults.showHints),
       showMeta: readBoolean(parsed.showMeta, defaults.showMeta),
       showDescription: readBoolean(parsed.showDescription, defaults.showDescription),
       showGenres: readBoolean(parsed.showGenres, defaults.showGenres),
