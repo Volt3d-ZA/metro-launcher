@@ -17,11 +17,18 @@ import type { ThemeId } from './themes'
 import type { Game, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites' | 'recent'
+type MetroXTab = 'home' | MetroXFilter
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
   { key: 'all', label: 'ALL GAMES' },
   { key: 'favorites', label: 'FAVORITES' },
   { key: 'recent', label: 'RECENT' },
+]
+
+// HOME mirrors the Metro desktop top-bar tab, followed by the library filters.
+const TABS: { key: MetroXTab; label: string }[] = [
+  { key: 'home', label: 'HOME' },
+  ...FILTERS,
 ]
 
 const versionCache = new Map<string, string | null>()
@@ -89,6 +96,122 @@ function cardArtStyle(game: Game): CSSProperties {
   return artStyle(game, false)
 }
 
+function startOfWeek(date = new Date()) {
+  const start = new Date(date)
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
+  return start
+}
+
+function startOfMonth(date = new Date()) {
+  const start = new Date(date)
+  start.setHours(0, 0, 0, 0)
+  start.setDate(1)
+  return start
+}
+
+function MetroXTrophyIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
+      <path d="M8 6H5v2a3 3 0 0 0 3 3" />
+      <path d="M16 6h3v2a3 3 0 0 1-3 3" />
+      <path d="M12 12v4" />
+      <path d="M9 16h6l1 4H8l1-4Z" />
+    </svg>
+  )
+}
+
+interface MetroXHomeGameCardProps {
+  label: string
+  hint: string
+  metric: string
+  game: Game | null
+  onOpenGame: (game: Game) => void
+}
+
+function MetroXHomeGameCard({
+  label,
+  hint,
+  metric,
+  game,
+  onOpenGame,
+}: MetroXHomeGameCardProps) {
+  return (
+    <article className={`metrox-home-card metrox-home-game-card${game ? '' : ' is-empty'}`}>
+      <div className="metrox-home-card-head">
+        <span>{label}</span>
+        <small>{hint}</small>
+      </div>
+      {game ? (
+        <button
+          className="metrox-home-game"
+          onClick={() => onOpenGame(game)}
+          title={`Open ${game.title} in MetroX`}
+        >
+          <span className="metrox-home-game-art" style={cardArtStyle(game)} aria-hidden="true" />
+          <span className="metrox-home-game-copy">
+            <strong>{game.title}</strong>
+            <small>{metric}</small>
+          </span>
+          <span className="metrox-home-game-cta" aria-hidden="true">
+            OPEN GAME <i>→</i>
+          </span>
+        </button>
+      ) : (
+        <div className="metrox-home-card-empty">
+          <p>No play data yet.</p>
+        </div>
+      )}
+    </article>
+  )
+}
+
+interface MetroXHomeTrophyCardProps {
+  period: string
+  periodLabel: string
+  count: number
+  subtitle: string
+  latest?: { name: string; gameTitle: string }
+}
+
+function MetroXHomeTrophyCard({
+  period,
+  periodLabel,
+  count,
+  subtitle,
+  latest,
+}: MetroXHomeTrophyCardProps) {
+  return (
+    <article className="metrox-home-card metrox-home-trophy-card">
+      <div className="metrox-home-card-head">
+        <span>{period}</span>
+        <small>{periodLabel}</small>
+      </div>
+      <div className="metrox-home-trophy-total">
+        <MetroXTrophyIcon className="metrox-home-trophy-icon" />
+        <strong>{count}</strong>
+        <span>{count === 1 ? 'TROPHY' : 'TROPHIES'}</span>
+      </div>
+      <p className="metrox-home-sub">{subtitle}</p>
+      {latest && (
+        <p className="metrox-home-latest">
+          Latest: {latest.name} — {latest.gameTitle}
+        </p>
+      )}
+    </article>
+  )
+}
+
 interface MetroXProps {
   games: Game[]
   appVersion: string
@@ -126,7 +249,8 @@ export default function MetroX({
   onThemeChange,
   onExit,
 }: MetroXProps) {
-  const [filter, setFilter] = useState<MetroXFilter>('all')
+  // 'home' is the Metro desktop Home tab; the other tabs filter the shelf.
+  const [tab, setTab] = useState<MetroXTab>('all')
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [browseDir, setBrowseDir] = useState<1 | -1>(1)
@@ -137,6 +261,11 @@ export default function MetroX({
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   )
+  const isMetro = preferences.metroxTheme === 'metro'
+  // While HOME is open the shelf still mirrors all games so the ambient art
+  // and hidden selection stay valid when switching back to a filter.
+  const filter: MetroXFilter = tab === 'home' ? 'all' : tab
+  const tabList: { key: MetroXTab; label: string }[] = isMetro ? FILTERS : TABS
   const [gameVersion, setGameVersion] = useState<{
     path: string
     value: string | null
@@ -183,6 +312,67 @@ export default function MetroX({
       : [...result].sort((a, b) => a.title.localeCompare(b.title))
   }, [games, filter])
 
+  // Mirrors the Metro desktop Home tab: recently played, longest played, and
+  // weekly / monthly trophy counts with the latest unlocked trophies.
+  const homeStats = useMemo(() => {
+    const played = games.filter((game) => (game.totalPlaySeconds ?? 0) > 0)
+    const longestPlayed =
+      [...played].sort((a, b) => (b.totalPlaySeconds ?? 0) - (a.totalPlaySeconds ?? 0))[0] ?? null
+    const recentlyPlayed =
+      [...games]
+        .filter((game) => Boolean(game.lastPlayed))
+        .sort(
+          (a, b) => new Date(b.lastPlayed ?? 0).getTime() - new Date(a.lastPlayed ?? 0).getTime(),
+        )[0] ?? null
+
+    const unlocked: { id: string; name: string; gameTitle: string; unlockedAt: string }[] = []
+    for (const game of games) {
+      for (const achievement of game.achievements ?? []) {
+        if (!achievement.unlockedAt) continue
+        const time = new Date(achievement.unlockedAt).getTime()
+        if (!Number.isFinite(time)) continue
+        unlocked.push({
+          id: `${game.id}:${achievement.id}`,
+          name: achievement.name,
+          gameTitle: game.title,
+          unlockedAt: achievement.unlockedAt,
+        })
+      }
+    }
+
+    const weekStart = startOfWeek()
+    const monthStart = startOfMonth()
+    const weekStartTime = weekStart.getTime()
+    const monthStartTime = monthStart.getTime()
+    const weekly = unlocked.filter(
+      (item) => new Date(item.unlockedAt).getTime() >= weekStartTime,
+    ).length
+    const monthly = unlocked.filter(
+      (item) => new Date(item.unlockedAt).getTime() >= monthStartTime,
+    ).length
+    const recent = [...unlocked]
+      .sort((a, b) => new Date(b.unlockedAt).getTime() - new Date(a.unlockedAt).getTime())
+      .slice(0, 6)
+
+    return {
+      recentlyPlayed,
+      longestPlayed,
+      weekly,
+      monthly,
+      recent,
+      totalTrophies: unlocked.length,
+      weekStartLabel: weekStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      monthStartLabel: monthStart.toLocaleDateString(undefined, { month: 'long' }),
+      weekLatest: recent.find((item) => new Date(item.unlockedAt).getTime() >= weekStartTime),
+      monthLatest: recent.find((item) => new Date(item.unlockedAt).getTime() >= monthStartTime),
+    }
+  }, [games])
+
+  useEffect(() => {
+    // METRO is the dashboard theme and does not show the desktop HOME tab.
+    if (isMetro && tab === 'home') setTab('all')
+  }, [isMetro, tab])
+
   useEffect(() => {
     setActiveId((current) =>
       current && items.some((game) => game.id === current) ? current : items[0]?.id ?? null,
@@ -202,7 +392,7 @@ export default function MetroX({
   )
 
   const stepGame = (direction: 1 | -1) => {
-    if (!items.length) return
+    if (tab === 'home' || !items.length) return
     playMetroXSound('browse')
     setBrowseDir(direction)
     const next = (activeIndex + direction + items.length) % items.length
@@ -212,18 +402,30 @@ export default function MetroX({
   const stepFilter = (direction: 1 | -1) => {
     playMetroXSound('browse')
     setBrowseDir(direction)
-    const current = FILTERS.findIndex((entry) => entry.key === filter)
-    const next = (current + direction + FILTERS.length) % FILTERS.length
-    setFilter(FILTERS[next].key)
+    const current = tabList.findIndex((entry) => entry.key === tab)
+    const next = (current + direction + tabList.length) % tabList.length
+    setTab(tabList[next].key)
   }
 
-  const selectFilter = (key: MetroXFilter) => {
-    if (key === filter) return
+  const selectFilter = (key: MetroXTab) => {
+    if (key === tab) return
     playMetroXSound('browse')
-    const from = FILTERS.findIndex((entry) => entry.key === filter)
-    const to = FILTERS.findIndex((entry) => entry.key === key)
+    const from = tabList.findIndex((entry) => entry.key === tab)
+    const to = tabList.findIndex((entry) => entry.key === key)
     setBrowseDir(to >= from ? 1 : -1)
-    setFilter(key)
+    setTab(key)
+  }
+
+  // HOME's Recently Played / Longest Played cards jump straight to that game
+  // in the ALL GAMES view so its hero and shelf are ready to launch.
+  const openHomeGame = (game: Game) => {
+    playMetroXSound('confirm')
+    const sorted = [...games].sort((a, b) => a.title.localeCompare(b.title))
+    const from = sorted.findIndex((entry) => entry.id === activeId)
+    const to = sorted.findIndex((entry) => entry.id === game.id)
+    setBrowseDir(to >= from ? 1 : -1)
+    setTab('all')
+    setActiveId(game.id)
   }
 
   const selectGame = (game: Game) => {
@@ -244,10 +446,11 @@ export default function MetroX({
   }
 
   const activate = () => {
+    if (tab === 'home') return
     playMetroXSound('confirm')
     if (!active) {
       if (filter === 'all') onAddGame()
-      else setFilter('all')
+      else setTab('all')
       return
     }
     if (activeIsRunning) onStop(active)
@@ -313,7 +516,12 @@ export default function MetroX({
   }
 
   const controller = useMetroXGamepad((action) => {
-    if (!settingsOpen) {
+    // HOME is a read-only dashboard: browse, launch, and favorite act on the
+    // shelf, so they wait until a library tab is selected again.
+    const idleInHome =
+      tab === 'home' &&
+      (action.type === 'browse' || action.type === 'activate' || action.type === 'favorite')
+    if (!settingsOpen && !idleInHome) {
       pulseHint(
         action.type === 'activate'
           ? 'confirm'
@@ -338,6 +546,7 @@ export default function MetroX({
       }
       return
     }
+    if (idleInHome) return
     if (action.type === 'browse') stepGame(action.direction)
     // With a controller connected, the top filter bar is bumper-only (LB / RB);
     // the d-pad and left stick only browse the shelf.
@@ -429,6 +638,7 @@ export default function MetroX({
         return
       }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        if (tab === 'home') return
         event.preventDefault()
         pulseHint('browse')
         stepGame(event.key === 'ArrowRight' ? 1 : -1)
@@ -443,14 +653,20 @@ export default function MetroX({
         return
       }
       if (event.key === 'Enter') {
-        if (target?.closest('.metrox-tabs, .metrox-channels, .metrox-home, .metrox-settings')) return
+        if (
+          target?.closest(
+            '.metrox-tabs, .metrox-channels, .metrox-home, .metrox-settings, .metrox-home-view',
+          )
+        )
+          return
+        if (tab === 'home') return
         event.preventDefault()
         pulseHint('confirm')
         activate()
         return
       }
       if (event.key.toLowerCase() === 'f' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (!active) return
+        if (tab === 'home' || !active) return
         event.preventDefault()
         pulseHint('favorite')
         toggleFavorite(active)
@@ -458,7 +674,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
 
   const unlockedCount = active
     ? active.achievements.filter((achievement) => achievement.unlockedAt).length
@@ -481,15 +697,14 @@ export default function MetroX({
   // METRO rebuilds the home screen as the Xbox 360 dashboard: a lowercase text
   // nav row, a profile block, peeking hub tiles, two green hub tiles, a spotlight
   // art tile, a two-tile game column, and a bottom-left controller hint line.
-  const isMetro = preferences.metroxTheme === 'metro'
   const filterTabs = (
-    <nav className="metrox-tabs" aria-label="MetroX library filters">
-      {FILTERS.map((entry) => (
+    <nav className="metrox-tabs" aria-label="MetroX tabs">
+      {TABS.map((entry) => (
         <button
           key={entry.key}
-          className={`metrox-tab ${filter === entry.key ? 'active' : ''}`}
+          className={`metrox-tab ${tab === entry.key ? 'active' : ''}`}
           data-filter={entry.key}
-          aria-pressed={filter === entry.key}
+          aria-pressed={tab === entry.key}
           onClick={() => selectFilter(entry.key)}
         >
           {entry.label}
@@ -672,12 +887,127 @@ export default function MetroX({
     </div>
   )
 
+  const recentMetric = homeStats.recentlyPlayed?.lastPlayed
+    ? `Last played ${formatDate(homeStats.recentlyPlayed.lastPlayed)} · ${formatPlayTime(homeStats.recentlyPlayed.totalPlaySeconds)} played`
+    : ''
+  const longestMetric = homeStats.longestPlayed
+    ? `${formatPlayTime(homeStats.longestPlayed.totalPlaySeconds)} played`
+    : ''
+  // The HOME tab carries the Metro desktop Home dashboard into MetroX:
+  // recently played, longest played, weekly / monthly trophies, and activity.
+  const homeBlock = (
+    <main className="metrox-home-view" aria-label="Metro home">
+      <div className="metrox-home-inner">
+        {games.length === 0 ? (
+          <div className="metrox-empty metrox-home-empty">
+            <span className="metrox-empty-mark">◉</span>
+            <h1>YOUR HOME IS EMPTY</h1>
+            <p>Add a game installed on this computer to see play stats and trophy activity here.</p>
+            <div className="metrox-empty-actions">
+              <button className="metrox-play" onClick={onAddGame}>
+                <span className="metrox-play-glyph">+</span>
+                ADD YOUR FIRST GAME
+              </button>
+              <button className="metrox-view" onClick={exitMetroX}>
+                BACK TO METRO
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <header className="metrox-home-head">
+              <div>
+                <span className="metrox-eyebrow">PLAYER HOME</span>
+                <h1 className="metrox-home-title">HOME</h1>
+              </div>
+              <p className="metrox-home-note">
+                Recent sessions, play time, and trophy progress for {profileName}.
+              </p>
+            </header>
+
+            <div className="metrox-home-layout">
+              <div className="metrox-home-grid">
+                <MetroXHomeGameCard
+                  label="RECENTLY PLAYED"
+                  hint="BY LAST SESSION"
+                  metric={recentMetric}
+                  game={homeStats.recentlyPlayed}
+                  onOpenGame={openHomeGame}
+                />
+                <MetroXHomeGameCard
+                  label="LONGEST PLAYED"
+                  hint="BY TOTAL TIME"
+                  metric={longestMetric}
+                  game={homeStats.longestPlayed}
+                  onOpenGame={openHomeGame}
+                />
+                <MetroXHomeTrophyCard
+                  period="TROPHIES THIS WEEK"
+                  periodLabel={`SINCE ${homeStats.weekStartLabel.toUpperCase()}`}
+                  count={homeStats.weekly}
+                  subtitle={
+                    homeStats.weekly === 0
+                      ? 'No trophies unlocked this week yet.'
+                      : `${homeStats.weekly} trophy${homeStats.weekly === 1 ? '' : 's'} unlocked since ${homeStats.weekStartLabel}.`
+                  }
+                  latest={homeStats.weekLatest}
+                />
+                <MetroXHomeTrophyCard
+                  period="TROPHIES THIS MONTH"
+                  periodLabel={`SINCE ${homeStats.monthStartLabel.toUpperCase()}`}
+                  count={homeStats.monthly}
+                  subtitle={
+                    homeStats.monthly === 0
+                      ? 'No trophies unlocked this month yet.'
+                      : `${homeStats.monthly} trophy${homeStats.monthly === 1 ? '' : 's'} unlocked this month.`
+                  }
+                  latest={homeStats.monthLatest}
+                />
+              </div>
+
+              <section
+                className="metrox-home-card metrox-home-activity"
+                aria-label="Recent trophy activity"
+              >
+                <div className="metrox-home-card-head">
+                  <span>RECENT TROPHY ACTIVITY</span>
+                  <small>{homeStats.totalTrophies} TOTAL</small>
+                </div>
+                {homeStats.recent.length === 0 ? (
+                  <p className="metrox-home-activity-empty">No trophies unlocked yet.</p>
+                ) : (
+                  <div className="metrox-home-activity-list">
+                    {homeStats.recent.map((trophy) => (
+                      <div key={trophy.id} className="metrox-home-activity-row">
+                        <span className="metrox-home-activity-icon">
+                          <MetroXTrophyIcon />
+                        </span>
+                        <span className="metrox-home-activity-copy">
+                          <strong>{trophy.name}</strong>
+                          <small>{trophy.gameTitle}</small>
+                        </span>
+                        <span className="metrox-home-activity-date">
+                          UNLOCKED {formatDate(trophy.unlockedAt)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+      </div>
+    </main>
+  )
+
   return (
     <div
       ref={rootRef}
       className="metrox"
       style={rootStyle}
       data-metrox-theme={preferences.metroxTheme}
+      data-tab={tab}
       data-backdrop={preferences.backdrop}
       data-art-brightness={preferences.artBrightness}
       data-motion={preferences.motion}
@@ -981,6 +1311,8 @@ export default function MetroX({
             </div>
           )}
         </main>
+      ) : tab === 'home' ? (
+        homeBlock
       ) : (
         <>
           <main className={`metrox-stage${active ? '' : ' is-empty'}`}>

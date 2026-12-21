@@ -1034,6 +1034,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                         METRO<span>X</span>
                       </span>
                       <span className="metrox-preview-tabs">
+                        <em>HOME</em>
                         <b>ALL</b>
                         <em>FAVORITES</em>
                         <em>RECENT</em>
