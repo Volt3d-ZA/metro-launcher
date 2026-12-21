@@ -1,6 +1,6 @@
 import type { GamepadKind } from './gamepad'
 
-export type ControllerButton = 'confirm' | 'back' | 'favorite' | 'library' | 'settings'
+export type ControllerButton = 'confirm' | 'back' | 'favorite' | 'settings' | 'view'
 
 // The original MetroX controller glyphs, shared by every UI button hint so
 // Xbox and PlayStation pads always render their own face-button art.
@@ -9,15 +9,15 @@ const CONTROLLER_GLYPHS: Record<'xbox' | 'playstation', Record<ControllerButton,
     confirm: 'A',
     back: 'B',
     favorite: 'X',
-    library: 'Y',
-    settings: 'VIEW',
+    settings: 'Y',
+    view: 'VIEW',
   },
   playstation: {
     confirm: '✕',
     back: '○',
     favorite: '□',
-    library: '△',
-    settings: 'SHARE',
+    settings: '△',
+    view: 'SHARE',
   },
 }
 

@@ -3907,6 +3907,12 @@ input:focus-visible {
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
+.metrox-settings-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .metrox-settings svg {
   flex: none;
   transition: transform 0.25s ease;

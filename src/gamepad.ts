@@ -14,7 +14,6 @@ export type GamepadAction =
   | { type: 'section'; direction: 1 | -1 }
   | { type: 'activate' }
   | { type: 'favorite' }
-  | { type: 'library' }
   | { type: 'settings' }
   | { type: 'exit' }
 
@@ -23,10 +22,10 @@ export const PAD_BUTTON = {
   confirm: 0, // A / Cross
   back: 1, // B / Circle
   favorite: 2, // X / Square
-  library: 3, // Y / Triangle
+  settingsFace: 3, // Y / Triangle opens the MetroX control deck
   prevFilter: 4, // LB / L1
   nextFilter: 5, // RB / R1
-  settings: 8, // View / Share opens the MetroX control deck
+  settings: 8, // View / Share also opens the MetroX control deck
   up: 12,
   down: 13,
   left: 14,
@@ -248,9 +247,9 @@ export function useMetroXGamepad(
 
       if (justPressed(PAD_BUTTON.confirm)) fire({ type: 'activate' })
       else if (justPressed(PAD_BUTTON.back)) fire({ type: 'exit' })
-      else if (justPressed(PAD_BUTTON.settings)) fire({ type: 'settings' })
-      else if (justPressed(PAD_BUTTON.favorite)) fire({ type: 'favorite' })
-      else if (justPressed(PAD_BUTTON.library)) fire({ type: 'library' })
+      else if (justPressed(PAD_BUTTON.settingsFace) || justPressed(PAD_BUTTON.settings)) {
+        fire({ type: 'settings' })
+      } else if (justPressed(PAD_BUTTON.favorite)) fire({ type: 'favorite' })
       else if (justPressed(PAD_BUTTON.prevFilter)) fire({ type: 'section', direction: -1 })
       else if (justPressed(PAD_BUTTON.nextFilter)) fire({ type: 'section', direction: 1 })
 
