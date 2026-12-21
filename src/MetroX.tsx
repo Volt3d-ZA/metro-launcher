@@ -254,6 +254,9 @@ export default function MetroX({
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [browseDir, setBrowseDir] = useState<1 | -1>(1)
+  // Shelf card currently under the mouse pointer. Pressing d-pad down (or
+  // scrolling down) reveals that card's game in the stage details.
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [launching, setLaunching] = useState(false)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
     loadMetroXPreferences(),
@@ -379,6 +382,10 @@ export default function MetroX({
     )
   }, [filter])
 
+  useEffect(() => {
+    setHoveredId(null)
+  }, [tab])
+
   const activeIndex = Math.max(
     0,
     items.findIndex((game) => game.id === activeId),
@@ -434,6 +441,16 @@ export default function MetroX({
     const nextIndex = items.findIndex((entry) => entry.id === game.id)
     setBrowseDir(nextIndex >= activeIndex ? 1 : -1)
     setActiveId(game.id)
+  }
+
+  // Hovering a shelf card and pressing d-pad down (or scrolling down) shows
+  // that card's game in the stage details instead of waiting for a click.
+  const revealGame = (gameId: string | null | undefined) => {
+    if (!gameId || tab === 'home') return false
+    const game = items.find((entry) => entry.id === gameId)
+    if (!game) return false
+    selectGame(game)
+    return true
   }
 
   // METRO plays a brief "tile lift" when a game is launched. The state is
@@ -551,7 +568,15 @@ export default function MetroX({
     // With a controller connected, the top filter bar is bumper-only (LB / RB);
     // the d-pad and left stick only browse the shelf.
     else if (action.type === 'section') stepFilter(action.direction)
-    else if (action.type === 'activate') activate()
+    else if (action.type === 'filter') {
+      // D-pad / left stick down reveals the shelf card under the mouse pointer.
+      if (action.direction === 1) {
+        const hovered =
+          rootRef.current?.querySelector<HTMLElement>('.metrox-card:hover')?.dataset.gameId ??
+          hoveredId
+        revealGame(hovered)
+      }
+    } else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
     } else if (action.type === 'settings') {
@@ -675,6 +700,23 @@ export default function MetroX({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
+
+  // Scrolling down while the pointer rests on a shelf card swaps the stage
+  // details to that game. Registered natively (passive: false) so the wheel
+  // does not also scroll the shelf while the details change.
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const onWheel = (event: WheelEvent) => {
+      if (settingsOpen || event.ctrlKey || event.deltaY <= 0) return
+      const target = event.target instanceof Element ? event.target : null
+      const card = target?.closest<HTMLElement>('.metrox-card')
+      if (!card || !revealGame(card.dataset.gameId)) return
+      event.preventDefault()
+    }
+    root.addEventListener('wheel', onWheel, { passive: false })
+    return () => root.removeEventListener('wheel', onWheel)
+  })
 
   const unlockedCount = active
     ? active.achievements.filter((achievement) => achievement.unlockedAt).length
@@ -848,10 +890,6 @@ export default function MetroX({
               />
             )}
           </span>
-          <button className="metrox-view" onClick={() => openLibrary(active)}>
-            {isMetro ? 'view in library' : 'VIEW IN LIBRARY'}
-            <span aria-hidden="true">→</span>
-          </button>
         </div>
       </div>
     </div>
@@ -1246,8 +1284,13 @@ export default function MetroX({
                           else cardRefs.current.delete(game.id)
                         }}
                         className="metrox-card"
+                        data-game-id={game.id}
                         onClick={() => selectGame(game)}
                         onDoubleClick={() => launchOrStop(game)}
+                        onMouseEnter={() => setHoveredId(game.id)}
+                        onMouseLeave={() =>
+                          setHoveredId((current) => (current === game.id ? null : current))
+                        }
                         title={game.title}
                       >
                         <span className="metrox-card-art" style={cardArtStyle(game)} />
@@ -1342,8 +1385,13 @@ export default function MetroX({
                         else cardRefs.current.delete(game.id)
                       }}
                       className={`metrox-card ${active?.id === game.id ? 'active' : ''}`}
+                      data-game-id={game.id}
                       onClick={() => selectGame(game)}
                       onDoubleClick={() => launchOrStop(game)}
+                      onMouseEnter={() => setHoveredId(game.id)}
+                      onMouseLeave={() =>
+                        setHoveredId((current) => (current === game.id ? null : current))
+                      }
                       title={game.title}
                     >
                       <span className="metrox-card-art" style={cardArtStyle(game)} />
