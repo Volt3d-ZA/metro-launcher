@@ -5286,8 +5286,8 @@ input:focus-visible {
   gap: 8px;
 }
 
-/* Boxed hint-key badges: keyboard hints plus PlayStation / generic controller
-   buttons (Xbox pads use their extracted button artwork, see .has-art). */
+/* Boxed hint-key badges: keyboard hints and generic controller fallbacks
+   (Xbox and PlayStation pads use their extracted button artwork, see .has-art). */
 .metrox-hint kbd,
 .controller-glyph {
   display: inline-grid;
@@ -5311,8 +5311,9 @@ input:focus-visible {
   pointer-events: none;
 }
 
-/* Xbox pads render the console's own button artwork (colored face letters,
-   bumpers, d-pad) instead of the boxed text badge. */
+/* Xbox and PlayStation pads render the console's own button artwork (Xbox
+   colored face letters, LB/RB, d-pad; PlayStation white ✕/○/□/△, L1/R1,
+   d-pad) instead of the boxed text badge. */
 .controller-glyph.has-art {
   min-width: 0;
   padding: 0;

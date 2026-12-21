@@ -10,6 +10,17 @@ import xboxRb from './assets/controllers/xbox/rb.png'
 import xboxView from './assets/controllers/xbox/view.png'
 import xboxX from './assets/controllers/xbox/x.png'
 import xboxY from './assets/controllers/xbox/y.png'
+import psCircle from './assets/controllers/playstation/circle.png'
+import psCreate from './assets/controllers/playstation/create.png'
+import psCross from './assets/controllers/playstation/cross.png'
+import psDpadDown from './assets/controllers/playstation/dpad-down.png'
+import psDpadLeft from './assets/controllers/playstation/dpad-left.png'
+import psDpadRight from './assets/controllers/playstation/dpad-right.png'
+import psDpadUp from './assets/controllers/playstation/dpad-up.png'
+import psL1 from './assets/controllers/playstation/l1.png'
+import psR1 from './assets/controllers/playstation/r1.png'
+import psSquare from './assets/controllers/playstation/square.png'
+import psTriangle from './assets/controllers/playstation/triangle.png'
 
 export type ControllerButton =
   | 'confirm'
@@ -26,7 +37,9 @@ export type ControllerButton =
 
 // Xbox pads show the console's own button artwork (extracted from
 // build/controllers/xbox-sheet.png by build/extract-xbox-glyphs.ps1).
-// PlayStation and generic pads keep the original boxed hint-key badges.
+// PlayStation pads use the white PS5 button icons (extracted from
+// build/controllers/playstation-sheet.png by build/extract-playstation-glyphs.ps1).
+// Generic pads keep the original boxed hint-key badges.
 const XBOX_ART: Record<ControllerButton, string> = {
   confirm: xboxA,
   back: xboxB,
@@ -39,6 +52,20 @@ const XBOX_ART: Record<ControllerButton, string> = {
   dpadRight: xboxDpadRight,
   bumperLeft: xboxLb,
   bumperRight: xboxRb,
+}
+
+const PLAYSTATION_ART: Record<ControllerButton, string> = {
+  confirm: psCross,
+  back: psCircle,
+  favorite: psSquare,
+  settings: psTriangle,
+  view: psCreate,
+  dpadUp: psDpadUp,
+  dpadDown: psDpadDown,
+  dpadLeft: psDpadLeft,
+  dpadRight: psDpadRight,
+  bumperLeft: psL1,
+  bumperRight: psR1,
 }
 
 const TEXT_GLYPHS: Record<GamepadKind, Record<ControllerButton, string>> = {
@@ -91,15 +118,17 @@ export function controllerGlyph(
   return (glyphs ?? TEXT_GLYPHS.xbox)[button]
 }
 
-/** The Xbox button artwork for a hint, or null for pads that use text badges. */
-export function xboxGlyphArt(
+/** The console button artwork for a hint, or null for pads that use text badges. */
+export function controllerGlyphArt(
   kind: GamepadKind | null | undefined,
   button: ControllerButton,
 ): string | null {
-  return kind === 'xbox' ? XBOX_ART[button] : null
+  if (kind === 'xbox') return XBOX_ART[button]
+  if (kind === 'playstation') return PLAYSTATION_ART[button]
+  return null
 }
 
-/** A controller button hint: Xbox button art, or a boxed glyph for PlayStation. */
+/** A controller button hint: Xbox / PlayStation button art, or a boxed glyph for generic pads. */
 export function ControllerGlyph({
   kind,
   button,
@@ -109,7 +138,7 @@ export function ControllerGlyph({
   button: ControllerButton
   className?: string
 }) {
-  const art = xboxGlyphArt(kind, button)
+  const art = controllerGlyphArt(kind, button)
   const classes = ['controller-glyph', art ? 'has-art' : '', className ?? '']
     .filter(Boolean)
     .join(' ')
