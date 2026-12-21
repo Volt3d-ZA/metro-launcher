@@ -5286,8 +5286,8 @@ input:focus-visible {
   gap: 8px;
 }
 
-/* The original MetroX hint-key art, shared by keyboard hints and the controller
-   button badges shown on UI buttons such as the favorite star. */
+/* Boxed hint-key badges: keyboard hints plus PlayStation / generic controller
+   buttons (Xbox pads use their extracted button artwork, see .has-art). */
 .metrox-hint kbd,
 .controller-glyph {
   display: inline-grid;
@@ -5309,6 +5309,27 @@ input:focus-visible {
   font-weight: 800;
   line-height: 1;
   pointer-events: none;
+}
+
+/* Xbox pads render the console's own button artwork (colored face letters,
+   bumpers, d-pad) instead of the boxed text badge. */
+.controller-glyph.has-art {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: transparent;
+  backdrop-filter: none;
+}
+
+.controller-glyph-art {
+  display: block;
+  width: auto;
+  height: 20px;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
 .metrox-view {

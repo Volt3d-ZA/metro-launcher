@@ -1110,12 +1110,13 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
             {controller ? (
               <>
                 <div className="metrox-hint">
-                  <kbd>✚</kbd>
+                  <ControllerGlyph kind={controller.kind} button="dpadUp" />
+                  <ControllerGlyph kind={controller.kind} button="dpadDown" />
                   <span>NAVIGATE</span>
                 </div>
                 <div className="metrox-hint">
-                  <kbd>◀</kbd>
-                  <kbd>▶</kbd>
+                  <ControllerGlyph kind={controller.kind} button="dpadLeft" />
+                  <ControllerGlyph kind={controller.kind} button="dpadRight" />
                   <span>CHANGE</span>
                 </div>
                 <div className="metrox-hint">
@@ -1123,8 +1124,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   <span>SELECT</span>
                 </div>
                 <div className="metrox-hint">
-                  <kbd>LB</kbd>
-                  <kbd>RB</kbd>
+                  <ControllerGlyph kind={controller.kind} button="bumperLeft" />
+                  <ControllerGlyph kind={controller.kind} button="bumperRight" />
                   <span>SECTION</span>
                 </div>
                 <div className="metrox-hint">
