@@ -3839,6 +3839,18 @@ input:focus-visible {
   backdrop-filter: blur(16px);
 }
 
+/* LB/RB (or L1/R1) shoulder-button hints on the top navigation bar. */
+.metrox-tabs .metrox-tab-bumper {
+  display: inline-grid;
+  height: 24px;
+  padding: 0 5px;
+  opacity: 0.9;
+}
+
+.metrox-tabs .metrox-tab-bumper .controller-glyph-art {
+  height: 21px;
+}
+
 .metrox-tab {
   height: 32px;
   padding: 0 18px;
@@ -5917,16 +5929,18 @@ input:focus-visible {
 }
 
 /* Game details page: revealed from a hovered shelf or Home game card with
-   d-pad / left stick down or the mouse wheel. Like the PS4 dynamic menu, the
-   shelf / dashboard tiles slide up and out while the game's details page
-   slides up from below to fill the screen. Read-only view of that game's
-   details (version, play time, last played, trophies, genres, description). */
+   d-pad / left stick down or the mouse wheel. Closely follows the PS4 dynamic
+   menu at 1:56 of the reference video: the category shelf / dashboard rows
+   scroll up and out while the game's details page glides up from below with a
+   long deceleration, its art settling down from a slight overscale, and its
+   copy fading in row by row. Read-only view of that game's details (version,
+   play time, last played, trophies, genres, description). */
 
 .metrox:not([data-metrox-theme='metro']) .metrox-stage,
 .metrox:not([data-metrox-theme='metro']) .metrox-shelf,
 .metrox:not([data-metrox-theme='metro']) .metrox-home-view,
 .metrox[data-metrox-theme='metro'] .metrox-dashboard {
-  transition: transform 0.58s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: transform 0.46s cubic-bezier(0.5, 0, 0.75, 0.45);
   will-change: transform;
 }
 
@@ -5934,6 +5948,7 @@ input:focus-visible {
 .metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-shelf,
 .metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-home-view,
 .metrox[data-metrox-theme='metro'][data-details='open'] .metrox-dashboard {
+  transition: transform 0.8s cubic-bezier(0.17, 0.84, 0.28, 1);
   transform: translate3d(0, -104vh, 0);
   pointer-events: none;
 }
@@ -5944,14 +5959,14 @@ input:focus-visible {
   z-index: 5;
   display: flex;
   overflow: hidden;
-  background: #04070b;
-  animation: metrox-details-enter 0.58s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  background: transparent;
+  animation: metrox-details-enter 0.8s cubic-bezier(0.17, 0.84, 0.28, 1) both;
   will-change: transform;
 }
 
 .metrox-details-layer.is-closing {
   pointer-events: none;
-  animation: metrox-details-exit 0.24s cubic-bezier(0.4, 0, 0.6, 1) both;
+  animation: metrox-details-exit 0.46s cubic-bezier(0.5, 0, 0.75, 0.45) both;
 }
 
 @keyframes metrox-details-enter {
@@ -5979,9 +5994,11 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #070c12;
+  background: transparent;
 }
 
+/* The details page shares the root backdrop (no separate dark sheet seam):
+   its art and shade glide over the same backdrop the shelf sat on. */
 .metrox-details-art {
   position: absolute;
   inset: 0;
@@ -5989,18 +6006,72 @@ input:focus-visible {
   background-position: center 22%;
   background-size: cover;
   opacity: 0.95;
-  transform-origin: center;
-  animation: metrox-details-art-in 0.95s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+  transform-origin: center 30%;
+  animation: metrox-details-art-in 1.05s cubic-bezier(0.16, 0.84, 0.3, 1) both;
 }
 
 @keyframes metrox-details-art-in {
   from {
-    opacity: 0.55;
-    transform: scale(1.055);
+    opacity: 0.45;
+    transform: scale(1.065);
   }
   to {
     opacity: 0.95;
     transform: scale(1);
+  }
+}
+
+/* PS4-style row-by-row arrival: copy settles in just behind the rising page. */
+.metrox-details-head,
+.metrox-details-title,
+.metrox-details-meta,
+.metrox-details-genres,
+.metrox-details-desc,
+.metrox-details-foot {
+  animation: metrox-details-content-in 0.46s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+
+.metrox-details-head {
+  animation-delay: 0.04s;
+}
+
+.metrox-details-title {
+  animation-delay: 0.1s;
+}
+
+.metrox-details-meta {
+  animation-delay: 0.16s;
+}
+
+.metrox-details-genres {
+  animation-delay: 0.2s;
+}
+
+.metrox-details-desc {
+  animation-delay: 0.24s;
+}
+
+.metrox-details-foot {
+  animation-delay: 0.28s;
+}
+
+.metrox-details-layer.is-closing .metrox-details-head,
+.metrox-details-layer.is-closing .metrox-details-title,
+.metrox-details-layer.is-closing .metrox-details-meta,
+.metrox-details-layer.is-closing .metrox-details-genres,
+.metrox-details-layer.is-closing .metrox-details-desc,
+.metrox-details-layer.is-closing .metrox-details-foot {
+  animation: none;
+}
+
+@keyframes metrox-details-content-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -6601,6 +6672,33 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-channels .metrox-nav-item:disabled {
   opacity: 0.3;
   cursor: default;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-channels .controller-glyph {
+  align-self: center;
+  height: clamp(14px, 1.15vw, 22px);
+  opacity: 0.8;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-channels .controller-glyph.has-art {
+  border-radius: 0;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-channels .controller-glyph .controller-glyph-art {
+  height: clamp(14px, 1.15vw, 22px);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35));
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-channels .controller-glyph:not(.has-art) {
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.14);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  backdrop-filter: none;
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-bar-right {

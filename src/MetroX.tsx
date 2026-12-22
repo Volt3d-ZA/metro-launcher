@@ -250,8 +250,9 @@ export default function MetroX({
   onThemeChange,
   onExit,
 }: MetroXProps) {
-  // 'home' is the Metro desktop Home tab; the other tabs filter the shelf.
-  const [tab, setTab] = useState<MetroXTab>('all')
+  // 'home' is the Metro desktop Home tab (the default when MetroX opens); the
+  // other tabs filter the shelf. METRO redirects to its dashboard below.
+  const [tab, setTab] = useState<MetroXTab>('home')
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [browseDir, setBrowseDir] = useState<1 | -1>(1)
@@ -527,7 +528,7 @@ export default function MetroX({
       detailsTimerRef.current = window.setTimeout(() => {
         setDetailsClosingId(null)
         detailsTimerRef.current = null
-      }, 260)
+      }, 480)
     }
     rootRef.current?.focus()
   }
@@ -896,6 +897,13 @@ export default function MetroX({
   // art tile, a two-tile game column, and a bottom-left controller hint line.
   const filterTabs = (
     <nav className="metrox-tabs" aria-label="MetroX tabs">
+      {controller && (
+        <ControllerGlyph
+          kind={controller.kind}
+          button="bumperLeft"
+          className="metrox-tab-bumper"
+        />
+      )}
       {TABS.map((entry) => (
         <button
           key={entry.key}
@@ -907,6 +915,13 @@ export default function MetroX({
           {entry.label}
         </button>
       ))}
+      {controller && (
+        <ControllerGlyph
+          kind={controller.kind}
+          button="bumperRight"
+          className="metrox-tab-bumper"
+        />
+      )}
     </nav>
   )
   const settingsButton = (
@@ -1238,6 +1253,13 @@ export default function MetroX({
         {isMetro ? (
           <>
             <nav className="metrox-channels" aria-label="MetroX dashboard">
+              {controller && (
+                <ControllerGlyph
+                  kind={controller.kind}
+                  button="bumperLeft"
+                  className="metrox-channels-bumper"
+                />
+              )}
               <button
                 className="metrox-home metrox-nav-item"
                 onClick={exitMetroX}
@@ -1273,6 +1295,13 @@ export default function MetroX({
               >
                 settings
               </button>
+              {controller && (
+                <ControllerGlyph
+                  kind={controller.kind}
+                  button="bumperRight"
+                  className="metrox-channels-bumper"
+                />
+              )}
             </nav>
 
             <div className="metrox-bar-right">
