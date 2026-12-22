@@ -896,7 +896,7 @@ export default function MetroX({
   // nav row, a profile block, peeking hub tiles, two green hub tiles, a spotlight
   // art tile, a two-tile game column, and a bottom-left controller hint line.
   const filterTabs = (
-    <nav className="metrox-tabs" aria-label="MetroX tabs">
+    <div className="metrox-tabs-wrap">
       {controller && (
         <ControllerGlyph
           kind={controller.kind}
@@ -904,17 +904,19 @@ export default function MetroX({
           className="metrox-tab-bumper"
         />
       )}
-      {TABS.map((entry) => (
-        <button
-          key={entry.key}
-          className={`metrox-tab ${tab === entry.key ? 'active' : ''}`}
-          data-filter={entry.key}
-          aria-pressed={tab === entry.key}
-          onClick={() => selectFilter(entry.key)}
-        >
-          {entry.label}
-        </button>
-      ))}
+      <nav className="metrox-tabs" aria-label="MetroX tabs">
+        {TABS.map((entry) => (
+          <button
+            key={entry.key}
+            className={`metrox-tab ${tab === entry.key ? 'active' : ''}`}
+            data-filter={entry.key}
+            aria-pressed={tab === entry.key}
+            onClick={() => selectFilter(entry.key)}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </nav>
       {controller && (
         <ControllerGlyph
           kind={controller.kind}
@@ -922,7 +924,7 @@ export default function MetroX({
           className="metrox-tab-bumper"
         />
       )}
-    </nav>
+    </div>
   )
   const settingsButton = (
     <span className="metrox-settings-wrap">
