@@ -155,6 +155,7 @@ function MetroXHomeGameCard({
       {game ? (
         <button
           className="metrox-home-game"
+          data-game-id={game.id}
           onClick={() => onOpenGame(game)}
           title={`Open ${game.title} in MetroX`}
         >
@@ -257,6 +258,10 @@ export default function MetroX({
   // Shelf card currently under the mouse pointer. Pressing d-pad down (or
   // scrolling down) reveals that card's game in the stage details.
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  // Game whose details sheet is open (revealed from a hovered shelf or Home
+  // card with d-pad / left stick down or the mouse wheel).
+  const [detailsGameId, setDetailsGameId] = useState<string | null>(null)
+  const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const [launching, setLaunching] = useState(false)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
     loadMetroXPreferences(),
@@ -384,13 +389,28 @@ export default function MetroX({
 
   useEffect(() => {
     setHoveredId(null)
+    setDetailsGameId(null)
   }, [tab])
+
+  useEffect(() => {
+    const onPointerMove = (event: PointerEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY }
+      const target = event.target instanceof Element ? event.target : null
+      const card = target?.closest<HTMLElement>('.metrox-card, .metrox-home-game')
+      setHoveredId(card?.dataset.gameId ?? null)
+    }
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    return () => window.removeEventListener('pointermove', onPointerMove)
+  }, [])
 
   const activeIndex = Math.max(
     0,
     items.findIndex((game) => game.id === activeId),
   )
   const active = items[activeIndex] ?? null
+  const detailsGame = detailsGameId
+    ? games.find((game) => game.id === detailsGameId) ?? null
+    : null
   const activeIsRunning = Boolean(
     active &&
       runningGames.some(
@@ -443,14 +463,43 @@ export default function MetroX({
     setActiveId(game.id)
   }
 
-  // Hovering a shelf card and pressing d-pad down (or scrolling down) shows
-  // that card's game in the stage details instead of waiting for a click.
+  // Hovering a card and pressing d-pad down (or scrolling down) reveals that
+  // card's game: a non-active shelf card becomes active on the stage and its
+  // details sheet opens. The sheet also opens for the already-active card (and
+  // for Home dashboard cards), so the gesture always responds visibly.
   const revealGame = (gameId: string | null | undefined) => {
-    if (!gameId || tab === 'home') return false
-    const game = items.find((entry) => entry.id === gameId)
+    if (!gameId) return false
+    const game = games.find((entry) => entry.id === gameId)
     if (!game) return false
-    selectGame(game)
+    if (tab !== 'home') {
+      const shelfGame = items.find((entry) => entry.id === gameId)
+      if (!shelfGame) return false
+      if (shelfGame.id === active?.id) playMetroXSound('confirm')
+      else selectGame(shelfGame)
+    } else {
+      playMetroXSound('confirm')
+    }
+    setDetailsGameId(game.id)
     return true
+  }
+
+  const closeDetails = () => {
+    setDetailsGameId(null)
+    rootRef.current?.focus()
+  }
+
+  const openGameDetailsFromHover = () => {
+    const root = rootRef.current
+    const domHovered = root?.querySelector<HTMLElement>(
+      '.metrox-card:hover, .metrox-home-game:hover',
+    )?.dataset.gameId
+    let hovered = domHovered ?? null
+    if (!hovered && pointerRef.current) {
+      const under = document.elementFromPoint(pointerRef.current.x, pointerRef.current.y)
+      hovered =
+        under?.closest<HTMLElement>('.metrox-card, .metrox-home-game')?.dataset.gameId ?? null
+    }
+    return hovered ?? hoveredId
   }
 
   // METRO plays a brief "tile lift" when a game is launched. The state is
@@ -533,6 +582,14 @@ export default function MetroX({
   }
 
   const controller = useMetroXGamepad((action) => {
+    if (detailsGame) {
+      // While the details sheet is open, B / Circle backs out of the sheet.
+      if (action.type === 'exit') {
+        pulseHint('back')
+        closeDetails()
+      }
+      return
+    }
     // HOME is a read-only dashboard: browse, launch, and favorite act on the
     // shelf, so they wait until a library tab is selected again.
     const idleInHome =
@@ -569,13 +626,8 @@ export default function MetroX({
     // the d-pad and left stick only browse the shelf.
     else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'filter') {
-      // D-pad / left stick down reveals the shelf card under the mouse pointer.
-      if (action.direction === 1) {
-        const hovered =
-          rootRef.current?.querySelector<HTMLElement>('.metrox-card:hover')?.dataset.gameId ??
-          hoveredId
-        revealGame(hovered)
-      }
+      // D-pad / left stick down reveals the card under the mouse pointer.
+      if (action.direction === 1) revealGame(openGameDetailsFromHover())
     } else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
@@ -613,11 +665,11 @@ export default function MetroX({
   }, [active?.id, preferences.motion])
 
   useEffect(() => {
-    if (!active) {
+    if (!detailsGame && !active) {
       setGameVersion(null)
       return
     }
-    const path = active.executablePath?.trim() ?? ''
+    const path = (detailsGame ?? active)?.executablePath?.trim() ?? ''
     if (!path) {
       setGameVersion(null)
       return
@@ -641,21 +693,34 @@ export default function MetroX({
     return () => {
       cancelled = true
     }
-  }, [active?.executablePath])
+  }, [active?.executablePath, detailsGame?.executablePath])
 
   useEffect(() => {
-    if (!active) return
-    if (active.description || active.genres?.length || active.screenshots?.length) return
-    onRequestInfo(active)
+    const infoGame = detailsGame ?? active
+    if (!infoGame) return
+    if (infoGame.description || infoGame.genres?.length || infoGame.screenshots?.length) return
+    onRequestInfo(infoGame)
     // Only ask once per focused game; the library update flows back in as props.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id])
+  }, [active?.id, detailsGame?.id])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || settingsOpen) return
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
+      if (detailsGame) {
+        // The details sheet is a read-only peek; Escape or B closes just it.
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          pulseHint('back')
+          closeDetails()
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          closeDetails()
+        }
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         pulseHint('back')
@@ -699,18 +764,23 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, detailsGame])
 
-  // Scrolling down while the pointer rests on a shelf card swaps the stage
-  // details to that game. Registered natively (passive: false) so the wheel
-  // does not also scroll the shelf while the details change.
+  // Scrolling down while the pointer rests on a game card (shelf or Home)
+  // reveals that game's details. Registered natively (passive: false) so the
+  // wheel does not also scroll the shelf while the details open.
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
     const onWheel = (event: WheelEvent) => {
-      if (settingsOpen || event.ctrlKey || event.deltaY <= 0) return
+      if (settingsOpen || detailsGame || event.ctrlKey || event.deltaY <= 0) return
       const target = event.target instanceof Element ? event.target : null
-      const card = target?.closest<HTMLElement>('.metrox-card')
+      const card =
+        target?.closest<HTMLElement>('.metrox-card, .metrox-home-game') ??
+        document
+          .elementFromPoint(event.clientX, event.clientY)
+          ?.closest<HTMLElement>('.metrox-card, .metrox-home-game') ??
+        null
       if (!card || !revealGame(card.dataset.gameId)) return
       event.preventDefault()
     }
@@ -724,6 +794,34 @@ export default function MetroX({
   const achievementTotal = active?.achievements.length ?? 0
   const description = active?.description?.trim()
   const genres = active?.genres?.filter(Boolean) ?? []
+  const detailsUnlocked = detailsGame
+    ? detailsGame.achievements.filter((achievement) => achievement.unlockedAt).length
+    : 0
+  const detailsTotal = detailsGame?.achievements.length ?? 0
+  const detailsDescription = detailsGame?.description?.trim()
+  const detailsGenres = detailsGame?.genres?.filter(Boolean) ?? []
+  const detailsRunning = Boolean(
+    detailsGame &&
+      runningGames.some(
+        (entry) => entry.profileId === activeProfileId && entry.gameId === detailsGame.id,
+      ),
+  )
+  const detailsExecutable = detailsGame?.executablePath?.trim() ?? ''
+  const detailsVersion = !detailsGame
+    ? ''
+    : !detailsExecutable
+      ? 'Version unknown'
+      : gameVersion?.path === detailsExecutable
+        ? gameVersion.loading
+          ? 'Version detecting…'
+          : gameVersion.value
+            ? `v${gameVersion.value}`
+            : 'Version unknown'
+        : versionCache.has(detailsExecutable)
+          ? versionCache.get(detailsExecutable)
+            ? `v${versionCache.get(detailsExecutable)}`
+            : 'Version unknown'
+          : 'Version detecting…'
   const backgroundGame = active ?? items[0] ?? null
   const ambientImage =
     backgroundGame?.screenshots?.[0] || backgroundGame?.coverUrl || ''
@@ -1410,6 +1508,91 @@ export default function MetroX({
             </section>
           )}
         </>
+      )}
+
+      {detailsGame && (
+        <div
+          className="metrox-details-layer"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${detailsGame.title} details`}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeDetails()
+          }}
+        >
+          <div
+            className={`metrox-details-card${detailsGame.title.length > 34 ? ' is-long-title' : ''}`}
+          >
+            <div
+              className="metrox-details-art"
+              style={artStyle(detailsGame, true)}
+              aria-hidden="true"
+            />
+            <div className="metrox-details-shade" aria-hidden="true" />
+            <div className="metrox-details-head">
+              <span className="metrox-details-eyebrow">
+                {detailsRunning ? 'Running now' : 'Game details'}
+              </span>
+              <button
+                className="metrox-details-close"
+                onClick={closeDetails}
+                title="Close details"
+                aria-label="Close details"
+                autoFocus
+              >
+                CLOSE
+                <kbd>ESC</kbd>
+                {controller && (
+                  <ControllerGlyph
+                    kind={controller.kind}
+                    button="back"
+                    className="metrox-details-close-glyph"
+                  />
+                )}
+              </button>
+            </div>
+            <div className="metrox-details-body">
+              <h2 className="metrox-details-title">{detailsGame.title}</h2>
+              <div className="metrox-details-meta">
+                <span>{detailsVersion}</span>
+                <span>{formatPlayTime(detailsGame.totalPlaySeconds)} played</span>
+                <span>Last played {formatDate(detailsGame.lastPlayed)}</span>
+                {detailsTotal > 0 && (
+                  <span>
+                    {detailsUnlocked}/{detailsTotal} trophies
+                  </span>
+                )}
+                {detailsGame.favorite && <span className="is-favorite">★ Favorite</span>}
+              </div>
+              {detailsGenres.length > 0 && (
+                <div className="metrox-details-genres">
+                  {detailsGenres.slice(0, 6).map((genre) => (
+                    <span key={genre} className="metrox-genre">
+                      {genre}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className={`metrox-details-desc${detailsDescription ? '' : ' is-empty'}`}>
+                {detailsDescription ||
+                  'No description saved for this game yet. Add one from the Metro desktop app.'}
+              </p>
+            </div>
+            <div className="metrox-details-foot">
+              {controller && (
+                <span className="metrox-details-hint">
+                  <ControllerGlyph kind={controller.kind} button="back" />
+                  <span>Close</span>
+                </span>
+              )}
+              <span className="metrox-details-hint">
+                <kbd>ESC</kbd>
+                <span>Close</span>
+              </span>
+              <span className="metrox-details-hint is-muted">Click outside to close</span>
+            </div>
+          </div>
+        </div>
       )}
 
       {settingsOpen && (
