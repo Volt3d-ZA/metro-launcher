@@ -5916,28 +5916,59 @@ input:focus-visible {
   box-shadow: 0 0 7px rgba(111, 156, 255, 0.9);
 }
 
-/* Game details sheet: revealed from a hovered shelf or Home game card with
-   d-pad / left stick down or the mouse wheel. Read-only peek at that game's
+/* Game details page: revealed from a hovered shelf or Home game card with
+   d-pad / left stick down or the mouse wheel. Like the PS4 dynamic menu, the
+   shelf / dashboard tiles slide up and out while the game's details page
+   slides up from below to fill the screen. Read-only view of that game's
    details (version, play time, last played, trophies, genres, description). */
+
+.metrox:not([data-metrox-theme='metro']) .metrox-stage,
+.metrox:not([data-metrox-theme='metro']) .metrox-shelf,
+.metrox:not([data-metrox-theme='metro']) .metrox-home-view,
+.metrox[data-metrox-theme='metro'] .metrox-dashboard {
+  transition: transform 0.58s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-stage,
+.metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-shelf,
+.metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-home-view,
+.metrox[data-metrox-theme='metro'][data-details='open'] .metrox-dashboard {
+  transform: translate3d(0, -104vh, 0);
+  pointer-events: none;
+}
 
 .metrox-details-layer {
   position: absolute;
   inset: 0;
-  z-index: 24;
-  display: grid;
-  place-items: center;
-  padding: 5vh 5vw;
-  background: radial-gradient(1100px 700px at 50% 42%, rgba(4, 8, 12, 0.6), rgba(2, 4, 7, 0.86));
-  backdrop-filter: blur(10px);
-  animation: metrox-details-fade 0.18s ease both;
+  z-index: 5;
+  display: flex;
+  overflow: hidden;
+  background: #04070b;
+  animation: metrox-details-enter 0.58s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  will-change: transform;
 }
 
-@keyframes metrox-details-fade {
+.metrox-details-layer.is-closing {
+  pointer-events: none;
+  animation: metrox-details-exit 0.24s cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+
+@keyframes metrox-details-enter {
   from {
-    opacity: 0;
+    transform: translate3d(0, 100%, 0);
   }
   to {
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes metrox-details-exit {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
   }
 }
 
@@ -5945,36 +5976,32 @@ input:focus-visible {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(840px, 100%);
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
   background: #070c12;
-  box-shadow:
-    0 34px 90px rgba(0, 0, 0, 0.72),
-    0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
-  animation: metrox-details-in 0.28s cubic-bezier(0.16, 0.84, 0.3, 1) both;
-}
-
-@keyframes metrox-details-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 
 .metrox-details-art {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background-position: center 24%;
+  background-position: center 22%;
   background-size: cover;
   opacity: 0.95;
+  transform-origin: center;
+  animation: metrox-details-art-in 0.95s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+}
+
+@keyframes metrox-details-art-in {
+  from {
+    opacity: 0.55;
+    transform: scale(1.055);
+  }
+  to {
+    opacity: 0.95;
+    transform: scale(1);
+  }
 }
 
 .metrox-details-shade {
@@ -5984,23 +6011,29 @@ input:focus-visible {
   background:
     linear-gradient(
       180deg,
-      rgba(7, 12, 18, 0.1) 0%,
-      rgba(7, 12, 18, 0.52) 22%,
-      rgba(7, 12, 18, 0.93) 48%,
-      #070c12 64%,
-      #070c12 100%
+      rgba(4, 7, 11, 0.84) 0%,
+      rgba(4, 7, 11, 0.16) 18%,
+      rgba(4, 7, 11, 0) 42%,
+      rgba(4, 7, 11, 0.58) 100%
     ),
-    linear-gradient(90deg, rgba(7, 12, 18, 0.72) 0%, rgba(7, 12, 18, 0) 72%);
+    linear-gradient(
+      90deg,
+      rgba(4, 7, 11, 0.96) 0%,
+      rgba(4, 7, 11, 0.8) 34%,
+      rgba(4, 7, 11, 0.2) 66%,
+      rgba(4, 7, 11, 0.44) 100%
+    );
 }
 
 .metrox-details-head {
   position: relative;
   z-index: 2;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 22px 0 26px;
+  padding: clamp(76px, 8.4vh, 96px) clamp(44px, 3.4vw, 64px) 0;
 }
 
 .metrox-details-eyebrow {
@@ -6099,40 +6132,51 @@ input:focus-visible {
   position: relative;
   z-index: 1;
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: min(100%, 1060px);
   min-height: 0;
-  padding: 118px 32px 22px;
+  padding: clamp(22px, 5vh, 58px) clamp(44px, 3.4vw, 64px) clamp(22px, 4.5vh, 52px);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
+.metrox-details-body > * {
+  max-width: min(800px, 100%);
+}
+
 .metrox-details-title {
   margin: 0;
   color: #fff;
-  font-size: clamp(36px, 4.4vw, 62px);
+  font-size: clamp(42px, 5.2vw, 84px);
   font-weight: 800;
   line-height: 0.94;
-  letter-spacing: -1.6px;
+  letter-spacing: -1.8px;
   text-transform: uppercase;
-  text-shadow: 0 14px 44px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 16px 48px rgba(0, 0, 0, 0.72);
   overflow-wrap: anywhere;
 }
 
 .metrox-details-card.is-long-title .metrox-details-title {
-  font-size: clamp(28px, 3.4vw, 46px);
+  max-width: min(880px, 100%);
+  font-size: clamp(30px, 3.6vw, 56px);
   letter-spacing: -1px;
 }
 
 .metrox-details-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 0;
-  margin-top: 14px;
-  color: rgba(255, 255, 255, 0.74);
-  font-size: 10.5px;
+  gap: 7px 0;
+  margin-top: 18px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 1.1px;
   text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .metrox-details-meta span {
@@ -6144,7 +6188,7 @@ input:focus-visible {
   content: '';
   width: 3px;
   height: 3px;
-  margin: 0 11px;
+  margin: 0 12px;
   border-radius: 50%;
   background: var(--accent);
 }
@@ -6156,33 +6200,36 @@ input:focus-visible {
 .metrox-details-genres {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .metrox-details-desc {
-  margin: 16px 0 0;
-  color: rgba(232, 240, 247, 0.8);
-  font-size: 13.5px;
-  line-height: 1.66;
+  max-width: min(700px, 100%);
+  margin: 18px 0 0;
+  color: rgba(232, 240, 247, 0.84);
+  font-size: 15px;
+  line-height: 1.68;
   white-space: pre-line;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
 }
 
 .metrox-details-desc.is-empty {
-  color: rgba(230, 238, 245, 0.5);
+  color: rgba(230, 238, 245, 0.56);
   font-style: italic;
 }
 
 .metrox-details-foot {
   position: relative;
   z-index: 2;
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 18px;
-  padding: 12px 26px 14px;
+  padding: 13px clamp(44px, 3.4vw, 64px) 17px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(4, 8, 12, 0.72);
+  background: linear-gradient(180deg, rgba(4, 7, 11, 0), rgba(4, 7, 11, 0.78));
   color: rgba(255, 255, 255, 0.68);
   font-size: 9px;
   font-weight: 800;
@@ -6202,36 +6249,42 @@ input:focus-visible {
   font-weight: 700;
 }
 
-/* METRO keeps its dashboard tile styling for the details sheet. */
-.metrox[data-metrox-theme='metro'] .metrox-details-layer {
-  background: rgba(6, 10, 6, 0.84);
-  backdrop-filter: blur(6px);
+/* METRO keeps its dark green dashboard styling for the details page. */
+.metrox[data-metrox-theme='metro'] .metrox-details-layer,
+.metrox[data-metrox-theme='metro'] .metrox-details-card {
+  background: #1c221c;
 }
 
-.metrox[data-metrox-theme='metro'] .metrox-details-card {
-  border-radius: 2px;
-  border-color: rgba(255, 255, 255, 0.24);
-  background: #1c221c;
-  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.8);
+.metrox[data-metrox-theme='metro'] .metrox-details-head {
+  padding-top: calc(13.4vh + clamp(46px, 3.2vw, 64px));
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-details-shade {
   background:
     linear-gradient(
       180deg,
-      rgba(20, 26, 20, 0.08) 0%,
-      rgba(20, 26, 20, 0.55) 24%,
-      rgba(24, 31, 24, 0.95) 48%,
-      #1c221c 64%,
-      #1c221c 100%
+      rgba(20, 26, 20, 0.8) 0%,
+      rgba(20, 26, 20, 0.12) 22%,
+      rgba(20, 26, 20, 0) 48%,
+      rgba(20, 26, 20, 0.64) 100%
     ),
-    linear-gradient(90deg, rgba(20, 26, 20, 0.74) 0%, rgba(20, 26, 20, 0) 72%);
+    linear-gradient(
+      90deg,
+      rgba(20, 26, 20, 0.95) 0%,
+      rgba(20, 26, 20, 0.8) 36%,
+      rgba(20, 26, 20, 0.22) 68%,
+      rgba(20, 26, 20, 0.42) 100%
+    );
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-details-title {
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-details-desc {
+  color: rgba(240, 246, 240, 0.84);
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-details-close,
@@ -6243,33 +6296,45 @@ input:focus-visible {
 }
 
 .metrox[data-metrox-theme='metro'] .metrox-details-foot {
-  background: rgba(12, 16, 12, 0.84);
+  background: linear-gradient(180deg, rgba(12, 16, 12, 0), rgba(12, 16, 12, 0.86));
 }
 
 @media (max-height: 840px) {
+  .metrox-details-head {
+    padding-top: clamp(70px, 8.2vh, 82px);
+  }
+
   .metrox-details-body {
-    padding-top: 84px;
+    padding-top: 20px;
+    padding-bottom: 20px;
   }
 
   .metrox-details-title {
-    font-size: clamp(30px, 3.6vw, 48px);
+    font-size: clamp(36px, 4.6vw, 62px);
   }
 
   .metrox-details-desc {
-    margin-top: 12px;
-    font-size: 12.5px;
-    line-height: 1.55;
+    margin-top: 14px;
+    font-size: 13.5px;
+    line-height: 1.58;
+  }
+
+  .metrox-details-foot {
+    padding-top: 10px;
+    padding-bottom: 12px;
   }
 }
 
 @media (max-width: 720px) {
-  .metrox-details-card.is-long-title .metrox-details-title {
-    font-size: 26px;
-  }
-
-  .metrox-details-body {
+  .metrox-details-head,
+  .metrox-details-body,
+  .metrox-details-foot {
     padding-left: 22px;
     padding-right: 22px;
+  }
+
+  .metrox-details-card.is-long-title .metrox-details-title {
+    font-size: 26px;
   }
 
   .metrox-details-hint.is-muted {
@@ -6312,9 +6377,7 @@ input:focus-visible {
   .metrox,
   .metrox-art,
   .metrox-copy,
-  .metrox-settings-layer,
-  .metrox-details-layer,
-  .metrox-details-card {
+  .metrox-settings-layer {
     animation: none;
   }
 
