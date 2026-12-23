@@ -700,6 +700,10 @@ export default function MetroX({
     return true
   }
 
+  // Hovering a card and pressing d-pad down (or scrolling down) reveals that
+  // card's game in the stage details. With a controller and no card under the
+  // pointer, the press applies to the selected shelf game (or, on HOME, the
+  // first visible dashboard game card) so d-pad down always responds.
   const openGameDetailsFromHover = () => {
     const root = rootRef.current
     const domHovered = root?.querySelector<HTMLElement>(
@@ -711,7 +715,16 @@ export default function MetroX({
       hovered =
         under?.closest<HTMLElement>('.metrox-card, .metrox-home-game')?.dataset.gameId ?? null
     }
-    return hovered ?? hoveredId
+    if (hovered) return hovered
+    if (hoveredId) return hoveredId
+    if (tab === 'home') {
+      return (
+        root?.querySelector<HTMLElement>('.metrox-home-game[data-game-id]')?.dataset.gameId ??
+        active?.id ??
+        null
+      )
+    }
+    return active?.id ?? null
   }
 
   // METRO plays a brief "tile lift" when a game is launched. The state is
