@@ -5939,20 +5939,19 @@ input:focus-visible {
   box-shadow: 0 0 7px rgba(111, 156, 255, 0.9);
 }
 
-/* Game details page: revealed from a hovered shelf or Home game card with
-   d-pad / left stick down or the mouse wheel. Closely follows the PS4 dynamic
-   menu at 1:56 of the reference video: the category shelf / dashboard rows
-   scroll up and out while the game's details page glides up from below with a
-   long deceleration, its art settling down from a slight overscale, and its
-   copy fading in row by row. Read-only view of that game's desktop-launcher
-   details (version, added, last played, favorite, installed location, sneak
-   peeks, genres, description) plus its full achievements list. */
+/* Game details cells: revealed from a hovered shelf or Home game card with
+   d-pad / left stick down or the mouse wheel. Follows the PS4 dynamic menu in
+   the reference clip: the game's backdrop art stays fixed while the hero shelf
+   exits upward and the details cells (stats cards, horizontal achievements
+   rail, sneak peeks and info panels) shift up from below with a long
+   deceleration. D-pad / stick up returns to the game shelf. Read-only view of
+   the desktop launcher's details and achievements. */
 
 .metrox:not([data-metrox-theme='metro']) .metrox-stage,
 .metrox:not([data-metrox-theme='metro']) .metrox-shelf,
 .metrox:not([data-metrox-theme='metro']) .metrox-home-view,
 .metrox[data-metrox-theme='metro'] .metrox-dashboard {
-  transition: transform 0.46s cubic-bezier(0.5, 0, 0.75, 0.45);
+  transition: transform 0.54s cubic-bezier(0.16, 0.9, 0.24, 1) 0.08s;
   will-change: transform;
 }
 
@@ -5960,132 +5959,98 @@ input:focus-visible {
 .metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-shelf,
 .metrox:not([data-metrox-theme='metro'])[data-details='open'] .metrox-home-view,
 .metrox[data-metrox-theme='metro'][data-details='open'] .metrox-dashboard {
-  transition: transform 0.8s cubic-bezier(0.17, 0.84, 0.28, 1);
-  transform: translate3d(0, -104vh, 0);
+  transition: transform 0.46s cubic-bezier(0.3, 0.04, 0.2, 1);
+  transform: translate3d(0, -106vh, 0);
   pointer-events: none;
 }
 
 .metrox-details-layer {
+  --details-pad-x: clamp(32px, 3.4vw, 64px);
   position: absolute;
   inset: 0;
   z-index: 5;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
   background: transparent;
-  animation: metrox-details-enter 0.8s cubic-bezier(0.17, 0.84, 0.28, 1) both;
-  will-change: transform;
 }
 
 .metrox-details-layer.is-closing {
   pointer-events: none;
-  animation: metrox-details-exit 0.46s cubic-bezier(0.5, 0, 0.75, 0.45) both;
 }
 
-@keyframes metrox-details-enter {
-  from {
-    transform: translate3d(0, 100%, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes metrox-details-exit {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 100%, 0);
-  }
-}
-
-.metrox-details-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: transparent;
-}
-
-/* The details page shares the root backdrop (no separate dark sheet seam):
-   its art and shade glide over the same backdrop the shelf sat on. */
-.metrox-details-art {
+/* Fixed hero art + shade: the cells move over this, never the other way. */
+.metrox-details-backdrop {
   position: absolute;
   inset: 0;
   z-index: 0;
+  pointer-events: none;
+}
+
+.metrox-details-art {
+  position: absolute;
+  inset: 0;
   background-position: center 22%;
   background-size: cover;
-  opacity: 0.95;
-  transform-origin: center 30%;
-  animation: metrox-details-art-in 1.05s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+  filter: saturate(1.04) brightness(0.76);
+  animation: metrox-details-fade-in 0.4s ease both;
 }
 
-@keyframes metrox-details-art-in {
+.metrox-details-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(4, 7, 11, 0.86) 0%,
+      rgba(4, 7, 11, 0.2) 17%,
+      rgba(4, 7, 11, 0) 38%,
+      rgba(4, 7, 11, 0.56) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(4, 7, 11, 0.94) 0%,
+      rgba(4, 7, 11, 0.74) 38%,
+      rgba(4, 7, 11, 0.12) 74%,
+      rgba(4, 7, 11, 0.42) 100%
+    );
+  animation: metrox-details-fade-in 0.4s ease both;
+}
+
+@keyframes metrox-details-fade-in {
   from {
-    opacity: 0.45;
-    transform: scale(1.065);
+    opacity: 0;
   }
   to {
-    opacity: 0.95;
-    transform: scale(1);
+    opacity: 1;
   }
 }
 
-/* PS4-style row-by-row arrival: copy settles in just behind the rising page. */
-.metrox-details-head,
-.metrox-details-title,
-.metrox-details-meta,
-.metrox-details-genres,
-.metrox-details-desc,
-.metrox-details-grid,
-.metrox-details-foot {
-  animation: metrox-details-content-in 0.46s cubic-bezier(0.16, 0.84, 0.3, 1) both;
+@keyframes metrox-details-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 .metrox-details-head {
-  animation-delay: 0.04s;
+  position: relative;
+  z-index: 4;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: clamp(74px, 8vh, 92px) var(--details-pad-x) 0;
+  animation: metrox-details-chrome-in 0.36s cubic-bezier(0.16, 0.84, 0.3, 1) both;
 }
 
-.metrox-details-title {
-  animation-delay: 0.1s;
-}
-
-.metrox-details-meta {
-  animation-delay: 0.16s;
-}
-
-.metrox-details-genres {
-  animation-delay: 0.2s;
-}
-
-.metrox-details-desc {
-  animation-delay: 0.24s;
-}
-
-.metrox-details-grid {
-  animation-delay: 0.3s;
-}
-
-.metrox-details-foot {
-  animation-delay: 0.28s;
-}
-
-.metrox-details-layer.is-closing .metrox-details-head,
-.metrox-details-layer.is-closing .metrox-details-title,
-.metrox-details-layer.is-closing .metrox-details-meta,
-.metrox-details-layer.is-closing .metrox-details-genres,
-.metrox-details-layer.is-closing .metrox-details-desc,
-.metrox-details-layer.is-closing .metrox-details-grid,
-.metrox-details-layer.is-closing .metrox-details-foot {
-  animation: none;
-}
-
-@keyframes metrox-details-content-in {
+@keyframes metrox-details-chrome-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 18px, 0);
+    transform: translate3d(0, -10px, 0);
   }
   to {
     opacity: 1;
@@ -6093,63 +6058,113 @@ input:focus-visible {
   }
 }
 
-.metrox-details-shade {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background:
-    linear-gradient(
-      180deg,
-      rgba(4, 7, 11, 0.84) 0%,
-      rgba(4, 7, 11, 0.16) 18%,
-      rgba(4, 7, 11, 0) 42%,
-      rgba(4, 7, 11, 0.58) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(4, 7, 11, 0.96) 0%,
-      rgba(4, 7, 11, 0.8) 34%,
-      rgba(4, 7, 11, 0.2) 66%,
-      rgba(4, 7, 11, 0.44) 100%
-    );
+@keyframes metrox-details-chrome-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
 }
 
-.metrox-details-head {
-  position: relative;
-  z-index: 2;
-  flex: 0 0 auto;
+.metrox-details-ident {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: clamp(76px, 8.4vh, 96px) clamp(44px, 3.4vw, 64px) 0;
+  gap: clamp(10px, 1vw, 16px);
+  min-width: 0;
+}
+
+.metrox-details-ident-art {
+  flex: 0 0 auto;
+  width: clamp(40px, 3.4vw, 52px);
+  height: clamp(40px, 3.4vw, 52px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background-color: rgba(8, 13, 19, 0.7);
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.metrox-details-ident-copy {
+  min-width: 0;
 }
 
 .metrox-details-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   color: var(--accent-bright);
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 2.6px;
+  letter-spacing: 2.4px;
   text-transform: uppercase;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
 .metrox-details-eyebrow::before {
   content: '';
-  width: 26px;
+  width: 22px;
   height: 2px;
   background: var(--accent);
   box-shadow: 0 0 10px var(--accent);
 }
 
+.metrox-details-title {
+  max-width: min(56vw, 920px);
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(21px, 2vw, 32px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: 0.6px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  text-shadow: 0 10px 34px rgba(0, 0, 0, 0.68);
+  white-space: nowrap;
+}
+
+.metrox-details-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin-top: 5px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.metrox-details-meta span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.metrox-details-meta span + span::before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  margin: 0 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.metrox-details-meta .is-favorite {
+  color: var(--accent-bright);
+}
+
 .metrox-details-close {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 34px;
+  margin-top: 2px;
   padding: 0 10px 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 999px;
@@ -6217,131 +6232,522 @@ input:focus-visible {
   backdrop-filter: none;
 }
 
-.metrox-details-body {
+/* Vertical scroll for the cells; the track below carries the shift-up entry
+   and slide-down exit while the backdrop stays put. */
+.metrox-details-scroll {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  width: min(100%, 1360px);
   min-height: 0;
-  padding: clamp(22px, 5vh, 58px) clamp(44px, 3.4vw, 64px) clamp(22px, 4.5vh, 52px);
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 
-.metrox-details-content {
+.metrox-details-track {
+  width: 100%;
+  padding: clamp(10px, 1.7vh, 20px) var(--details-pad-x) clamp(26px, 4vh, 46px);
+  animation: metrox-details-cells-in 0.64s cubic-bezier(0.16, 0.9, 0.24, 1) both;
+  will-change: transform;
+}
+
+.metrox-details-cells {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  gap: clamp(18px, 2.8vh, 32px);
   width: 100%;
-  margin: auto 0;
+  max-width: 1900px;
+  margin: 0 auto;
 }
 
-.metrox-details-content > * {
-  max-width: min(800px, 100%);
+@keyframes metrox-details-cells-in {
+  from {
+    transform: translate3d(0, 66vh, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
 }
 
-.metrox-details-title {
-  margin: 0;
-  color: #fff;
-  font-size: clamp(42px, 5.2vw, 84px);
-  font-weight: 800;
-  line-height: 0.94;
-  letter-spacing: -1.8px;
-  text-transform: uppercase;
-  text-shadow: 0 16px 48px rgba(0, 0, 0, 0.72);
-  overflow-wrap: anywhere;
+@keyframes metrox-details-cells-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 84vh, 0);
+  }
 }
 
-.metrox-details-card.is-long-title .metrox-details-title {
-  max-width: min(880px, 100%);
-  font-size: clamp(30px, 3.6vw, 56px);
-  letter-spacing: -1px;
+.metrox-details-layer.is-closing .metrox-details-art,
+.metrox-details-layer.is-closing .metrox-details-shade {
+  animation: metrox-details-fade-out 0.34s ease both;
 }
 
-.metrox-details-meta {
+.metrox-details-layer.is-closing .metrox-details-head,
+.metrox-details-layer.is-closing .metrox-details-foot {
+  animation: metrox-details-chrome-out 0.26s ease both;
+}
+
+.metrox-details-layer.is-closing .metrox-details-track {
+  animation: metrox-details-cells-out 0.42s cubic-bezier(0.5, 0, 0.78, 0.42) both;
+}
+
+/* PS4-style summary cells: dark glass stat cards sitting above the
+   achievements rail. */
+.metrox-details-stat-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px 0;
-  margin-top: 18px;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 1.1px;
-  text-transform: uppercase;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  align-items: stretch;
+  gap: clamp(10px, 1vw, 16px);
 }
 
-.metrox-details-meta span {
+.metrox-details-stat-card {
+  position: relative;
+  flex: 0 1 clamp(300px, 30.5vw, 440px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: clamp(12px, 1.5vh, 18px) clamp(16px, 1.45vw, 22px);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(13, 18, 25, 0.84), rgba(7, 11, 16, 0.74));
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.32);
+  color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(14px);
+}
+
+.metrox-details-stat-icons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 15px;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.metrox-details-stat-icons span {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
 }
 
-.metrox-details-meta span + span::before {
-  content: '';
-  width: 3px;
-  height: 3px;
-  margin: 0 12px;
-  border-radius: 50%;
-  background: var(--accent);
+.metrox-details-stat-icons svg {
+  width: 14px;
+  height: 14px;
 }
 
-.metrox-details-meta .is-favorite {
-  color: var(--accent-bright);
+.metrox-details-stat-trophies .metrox-details-stat-icons span:first-child svg {
+  color: #f0c46a;
 }
 
-.metrox-details-genres {
+.metrox-details-stat-line {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.metrox-details-stat-label {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+}
+
+.metrox-details-stat-value {
+  display: block;
+  margin-top: 2px;
+  color: #fff;
+  font-size: clamp(16px, 1.5vw, 23px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: 0.2px;
+}
+
+.metrox-details-stat-percent {
+  color: #fff;
+  font-size: clamp(15px, 1.35vw, 21px);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.metrox-details-stat-summary {
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.metrox-details-stat-tags {
   display: flex;
   flex-wrap: wrap;
+  gap: 5px;
+}
+
+.metrox-details-stat-tags span {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.metrox-details-stat-tags .is-version {
+  color: var(--accent-bright);
+  border-color: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1));
+}
+
+.metrox-details-stat-tags .is-favorite {
+  color: #ffd66b;
+}
+
+.metrox-details-stat-tags .is-running {
+  color: #9ad66f;
+}
+
+.metrox-details-stat-title {
+  overflow: hidden;
+  margin-top: 0;
+  font-size: clamp(14px, 1.2vw, 19px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrox-details-stat-sub {
+  margin: 0;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrox-details-progress {
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(8, 14, 21, 0.82);
+}
+
+.metrox-details-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #56ab2f, #a8e063);
+  box-shadow: 0 0 12px rgba(139, 195, 74, 0.4);
+}
+
+/* Section heads: ACHIEVEMENTS / SNEAK PEEKS. */
+.metrox-details-section {
+  min-width: 0;
+}
+
+.metrox-details-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 14px;
+  margin-bottom: 10px;
+}
+
+.metrox-details-section-head h3 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(11px, 0.95vw, 14px);
+  font-weight: 800;
+  letter-spacing: 1.9px;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.62);
+}
+
+.metrox-details-ach-count {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.metrox-details-ach-source {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  background: rgba(6, 10, 15, 0.52);
+  color: var(--accent-bright);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.metrox-details-section-note {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  white-space: nowrap;
+}
+
+.metrox-details-ach-empty {
+  margin: 0;
+  max-width: 640px;
+  padding: 18px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(6, 10, 15, 0.56);
+  color: rgba(232, 240, 247, 0.6);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* Horizontal Activities rail: PS4-style trophy cards, cut off at the right
+   edge of the screen; scrolls sideways for the full read-only list. */
+.metrox-details-ach-rail {
+  display: flex;
+  gap: clamp(10px, 1vw, 16px);
+  margin: 0 calc(-1 * var(--details-pad-x)) 0 -2px;
+  padding: 2px var(--details-pad-x) 12px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.metrox-details-ach-card {
+  position: relative;
+  flex: 0 0 clamp(206px, 17vw, 300px);
+  height: clamp(236px, 36vh, 392px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: clamp(12px, 1.5vh, 18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 82% 34%, rgba(196, 112, 70, 0.22), transparent 58%),
+    linear-gradient(180deg, rgba(13, 18, 25, 0.88), rgba(7, 10, 15, 0.92));
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
+  color: #cf8a62;
+  scroll-snap-align: start;
+  transition: border-color 0.18s ease;
+}
+
+.metrox-details-ach-card::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  height: 64%;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(6, 9, 14, 0) 0%, rgba(6, 9, 14, 0.88) 58%, rgba(5, 8, 12, 0.96) 100%);
+}
+
+.metrox-details-ach-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.metrox-details-ach-card.unlocked {
+  border-color: rgba(240, 196, 106, 0.34);
+  background:
+    radial-gradient(120% 90% at 82% 34%, rgba(242, 196, 92, 0.28), transparent 60%),
+    linear-gradient(180deg, rgba(19, 20, 17, 0.9), rgba(9, 10, 9, 0.94));
+  color: #f4cc74;
+}
+
+.metrox-details-ach-card.is-auto {
+  border-style: dashed;
+}
+
+.metrox-details-ach-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-top: 16px;
 }
 
-.metrox-details-desc {
-  max-width: min(700px, 100%);
-  margin: 18px 0 0;
-  color: rgba(232, 240, 247, 0.84);
-  font-size: 15px;
-  line-height: 1.68;
-  white-space: pre-line;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+.metrox-details-ach-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
-.metrox-details-desc.is-empty {
-  color: rgba(230, 238, 245, 0.56);
+.metrox-details-ach-state svg {
+  flex: 0 0 auto;
+}
+
+.metrox-details-ach-card.unlocked .metrox-details-ach-state {
+  color: #ffe4a3;
+}
+
+.metrox-details-ach-auto {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(6, 10, 15, 0.55);
+  color: var(--accent-bright);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.metrox-details-ach-art {
+  position: absolute;
+  top: 15%;
+  right: -7%;
+  z-index: 0;
+  width: 64%;
+  max-width: 196px;
+  height: auto;
+  opacity: 0.74;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.48));
+  pointer-events: none;
+}
+
+.metrox-details-ach-card.unlocked .metrox-details-ach-art {
+  opacity: 0.94;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, 0.4))
+    drop-shadow(0 0 18px rgba(244, 204, 116, 0.32));
+}
+
+.metrox-details-ach-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+
+.metrox-details-ach-kind {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.metrox-details-ach-name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(13px, 1.02vw, 16px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.1px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.metrox-details-ach-copy p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: rgba(235, 242, 248, 0.68);
+  font-size: clamp(10px, 0.78vw, 11.5px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.metrox-details-ach-card.is-hidden .metrox-details-ach-copy p {
   font-style: italic;
 }
 
-/* Desktop-launcher details & achievements, read-only inside the open page. */
-.metrox-details-content > .metrox-details-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
-  align-items: start;
-  gap: clamp(16px, 2vw, 26px);
-  width: 100%;
-  max-width: min(1260px, 100%);
-  margin-top: clamp(22px, 3.2vh, 34px);
+.metrox-details-ach-copy small {
+  display: block;
+  margin-top: 1px;
+  color: #9ad66f;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
 }
 
-.metrox-details-main,
-.metrox-details-side {
+.metrox-details-ach-copy small.is-locked {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* Captured game clips: horizontal screenshot cards under the achievements. */
+.metrox-details-shot-rail {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
+  gap: clamp(10px, 1vw, 16px);
+  margin: 0 -2px;
+  padding: 2px 2px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.metrox-details-shot-card {
+  flex: 0 0 clamp(280px, 27vw, 520px);
+  margin: 0;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(8, 13, 19, 0.7);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
+  scroll-snap-align: start;
+}
+
+.metrox-details-shot-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Desktop launcher parity panels: game details, about, file location. */
+.metrox-details-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.95fr) minmax(0, 1.35fr) minmax(250px, 0.95fr);
+  align-items: start;
+  gap: clamp(12px, 1.2vw, 18px);
 }
 
 .metrox-details-panel {
   min-width: 0;
-  padding: 18px 20px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: clamp(16px, 2vh, 22px) clamp(16px, 1.5vw, 22px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 14px;
-  background: rgba(6, 10, 15, 0.6);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  background: rgba(6, 10, 15, 0.64);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.26);
   color: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(14px);
 }
@@ -6361,168 +6767,6 @@ input:focus-visible {
   font-weight: 800;
   letter-spacing: 1.8px;
   text-transform: uppercase;
-}
-
-.metrox-details-ach-count {
-  color: rgba(255, 255, 255, 0.58);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.9px;
-  white-space: nowrap;
-}
-
-.metrox-details-progress {
-  height: 6px;
-  margin-bottom: 12px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  background: rgba(8, 14, 21, 0.78);
-}
-
-.metrox-details-progress span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #56ab2f, #a8e063);
-  box-shadow: 0 0 12px rgba(139, 195, 74, 0.4);
-}
-
-.metrox-details-ach-source {
-  margin-bottom: 10px;
-  color: rgba(255, 255, 255, 0.46);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-}
-
-.metrox-details-ach-empty {
-  margin: 0;
-  color: rgba(232, 240, 247, 0.56);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.metrox-details-ach-list {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  max-height: clamp(250px, 52vh, 600px);
-  padding-right: 6px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
-}
-
-.metrox-details-ach-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  background: rgba(8, 14, 21, 0.55);
-}
-
-.metrox-details-ach-row.unlocked {
-  border-color: rgba(139, 195, 74, 0.42);
-  background: rgba(139, 195, 74, 0.08);
-}
-
-.metrox-details-ach-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(15, 23, 33, 0.9);
-}
-
-.metrox-details-ach-icon svg {
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-
-.metrox-details-ach-icon.locked {
-  color: rgba(255, 255, 255, 0.38);
-}
-
-.metrox-details-ach-icon.unlocked {
-  border-color: rgba(139, 195, 74, 0.55);
-  color: #f5c542;
-  box-shadow: 0 0 12px rgba(139, 195, 74, 0.22);
-}
-
-.metrox-details-ach-check {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  margin-top: 1px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  background: rgba(22, 32, 44, 0.9);
-  color: #9ad66f;
-  font-size: 13px;
-  line-height: 1;
-}
-
-.metrox-details-ach-check.is-auto {
-  border-style: dashed;
-}
-
-.metrox-details-ach-row.unlocked .metrox-details-ach-check {
-  border-color: #8bc34a;
-  box-shadow: 0 0 12px rgba(139, 195, 74, 0.25);
-}
-
-.metrox-details-ach-copy {
-  flex: 1;
-  min-width: 0;
-}
-
-.metrox-details-ach-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.metrox-details-ach-title strong {
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.metrox-details-ach-title em {
-  padding: 1px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
-  color: var(--accent-bright);
-  font-size: 8px;
-  font-style: normal;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-}
-
-.metrox-details-ach-copy p {
-  margin: 4px 0 0;
-  color: rgba(232, 240, 247, 0.66);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.metrox-details-ach-copy small {
-  display: block;
-  margin-top: 5px;
-  color: #9ad66f;
-  font-size: 10px;
 }
 
 .metrox-details-info dl {
@@ -6564,6 +6808,26 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.metrox-details-about .metrox-details-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.metrox-details-desc {
+  margin: 0;
+  color: rgba(232, 240, 247, 0.84);
+  font-size: 12.5px;
+  line-height: 1.66;
+  white-space: pre-line;
+}
+
+.metrox-details-desc.is-empty {
+  color: rgba(230, 238, 245, 0.56);
+  font-style: italic;
+}
+
 .metrox-details-location-label {
   margin: 0;
   color: rgba(255, 255, 255, 0.46);
@@ -6589,30 +6853,15 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.metrox-details-shot-grid {
-  display: grid;
-  gap: 8px;
-}
-
-.metrox-details-shot-grid img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.3);
-}
-
 .metrox-details-foot {
   position: relative;
-  z-index: 2;
+  z-index: 4;
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 18px;
-  padding: 13px clamp(44px, 3.4vw, 64px) 17px;
+  gap: 8px 20px;
+  padding: 11px var(--details-pad-x) 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   background: linear-gradient(180deg, rgba(4, 7, 11, 0), rgba(4, 7, 11, 0.78));
   color: rgba(255, 255, 255, 0.68);
@@ -6620,6 +6869,7 @@ input:focus-visible {
   font-weight: 800;
   letter-spacing: 1.4px;
   text-transform: uppercase;
+  animation: metrox-details-chrome-in 0.36s cubic-bezier(0.16, 0.84, 0.3, 1) 0.06s both;
 }
 
 .metrox-details-hint {
@@ -6634,9 +6884,8 @@ input:focus-visible {
   font-weight: 700;
 }
 
-/* METRO keeps its dark green dashboard styling for the details page. */
-.metrox[data-metrox-theme='metro'] .metrox-details-layer,
-.metrox[data-metrox-theme='metro'] .metrox-details-card {
+/* METRO keeps its dark green dashboard styling for the details cells. */
+.metrox[data-metrox-theme='metro'] .metrox-details-layer {
   background: #1c221c;
 }
 
@@ -6648,16 +6897,16 @@ input:focus-visible {
   background:
     linear-gradient(
       180deg,
-      rgba(20, 26, 20, 0.8) 0%,
-      rgba(20, 26, 20, 0.12) 22%,
-      rgba(20, 26, 20, 0) 48%,
-      rgba(20, 26, 20, 0.64) 100%
+      rgba(20, 26, 20, 0.82) 0%,
+      rgba(20, 26, 20, 0.14) 23%,
+      rgba(20, 26, 20, 0) 46%,
+      rgba(20, 26, 20, 0.62) 100%
     ),
     linear-gradient(
       90deg,
-      rgba(20, 26, 20, 0.95) 0%,
-      rgba(20, 26, 20, 0.8) 36%,
-      rgba(20, 26, 20, 0.22) 68%,
+      rgba(20, 26, 20, 0.94) 0%,
+      rgba(20, 26, 20, 0.74) 40%,
+      rgba(20, 26, 20, 0.18) 76%,
       rgba(20, 26, 20, 0.42) 100%
     );
 }
@@ -6676,7 +6925,8 @@ input:focus-visible {
 .metrox[data-metrox-theme='metro'] .metrox-details-close .controller-glyph,
 .metrox[data-metrox-theme='metro'] .metrox-details-close kbd,
 .metrox[data-metrox-theme='metro'] .metrox-details-hint .controller-glyph,
-.metrox[data-metrox-theme='metro'] .metrox-details-hint kbd {
+.metrox[data-metrox-theme='metro'] .metrox-details-hint kbd,
+.metrox[data-metrox-theme='metro'] .metrox-details-ident-art {
   border-radius: 2px;
 }
 
@@ -6684,84 +6934,117 @@ input:focus-visible {
   background: linear-gradient(180deg, rgba(12, 16, 12, 0), rgba(12, 16, 12, 0.86));
 }
 
-.metrox[data-metrox-theme='metro'] .metrox-details-panel {
+.metrox[data-metrox-theme='metro'] .metrox-details-stat-card,
+.metrox[data-metrox-theme='metro'] .metrox-details-ach-card,
+.metrox[data-metrox-theme='metro'] .metrox-details-panel,
+.metrox[data-metrox-theme='metro'] .metrox-details-shot-card,
+.metrox[data-metrox-theme='metro'] .metrox-details-ach-empty {
   border-radius: 2px;
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(20, 26, 20, 0.76);
 }
 
-.metrox[data-metrox-theme='metro'] .metrox-details-panel-head h3 {
+.metrox[data-metrox-theme='metro'] .metrox-details-stat-card {
+  background: rgba(20, 26, 20, 0.8);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-details-ach-card {
+  background:
+    radial-gradient(120% 90% at 82% 34%, rgba(196, 112, 70, 0.2), transparent 58%),
+    linear-gradient(180deg, rgba(24, 32, 24, 0.9), rgba(12, 17, 12, 0.94));
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-details-ach-card.unlocked {
+  background:
+    radial-gradient(120% 90% at 82% 34%, rgba(242, 196, 92, 0.26), transparent 60%),
+    linear-gradient(180deg, rgba(30, 34, 26, 0.92), rgba(14, 17, 13, 0.95));
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-details-panel {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(20, 26, 20, 0.78);
+}
+
+.metrox[data-metrox-theme='metro'] .metrox-details-panel-head h3,
+.metrox[data-metrox-theme='metro'] .metrox-details-section-head h3 {
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0.4px;
 }
 
-.metrox[data-metrox-theme='metro'] .metrox-details-ach-row {
-  border-radius: 2px;
-  background: rgba(12, 18, 12, 0.6);
-}
-
-.metrox[data-metrox-theme='metro'] .metrox-details-ach-row.unlocked {
-  background: rgba(139, 195, 74, 0.1);
-}
-
-.metrox[data-metrox-theme='metro'] .metrox-details-shot-grid img {
+.metrox[data-metrox-theme='metro'] .metrox-details-stat-tags span,
+.metrox[data-metrox-theme='metro'] .metrox-details-ach-source {
   border-radius: 2px;
 }
 
 @media (max-height: 840px) {
   .metrox-details-head {
-    padding-top: clamp(70px, 8.2vh, 82px);
+    padding-top: clamp(70px, 8vh, 80px);
   }
 
-  .metrox-details-body {
-    padding-top: 20px;
-    padding-bottom: 20px;
+  .metrox-details-track {
+    padding-top: 9px;
+    padding-bottom: 22px;
   }
 
-  .metrox-details-title {
-    font-size: clamp(36px, 4.6vw, 62px);
+  .metrox-details-cells {
+    gap: 17px;
   }
 
-  .metrox-details-desc {
-    margin-top: 14px;
-    font-size: 13.5px;
-    line-height: 1.58;
+  .metrox-details-stat-card {
+    padding-top: 11px;
+    padding-bottom: 11px;
+    gap: 4px;
   }
 
-  .metrox-details-grid {
-    margin-top: 18px;
+  .metrox-details-ach-card {
+    height: clamp(228px, 36vh, 300px);
   }
 
   .metrox-details-foot {
-    padding-top: 10px;
-    padding-bottom: 12px;
+    padding-top: 9px;
+    padding-bottom: 11px;
   }
 }
 
-@media (max-width: 980px) {
-  .metrox-details-content > .metrox-details-grid {
+@media (max-width: 1180px) {
+  .metrox-details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metrox-details-about {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+@media (max-width: 860px) {
+  .metrox-details-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .metrox-details-side {
-    order: -1;
+  .metrox-details-stat-card {
+    flex-basis: 100%;
+  }
+
+  .metrox-details-title {
+    max-width: 54vw;
   }
 }
 
 @media (max-width: 720px) {
-  .metrox-details-head,
-  .metrox-details-body,
-  .metrox-details-foot {
-    padding-left: 22px;
-    padding-right: 22px;
+  .metrox-details-layer {
+    --details-pad-x: 22px;
   }
 
-  .metrox-details-card.is-long-title .metrox-details-title {
-    font-size: 26px;
+  .metrox-details-title {
+    max-width: 52vw;
+    font-size: 18px;
   }
 
   .metrox-details-hint.is-muted {
+    display: none;
+  }
+
+  .metrox-details-section-note {
     display: none;
   }
 }

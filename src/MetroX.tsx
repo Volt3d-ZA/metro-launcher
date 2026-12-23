@@ -190,41 +190,120 @@ interface MetroXHomeTrophyCardProps {
   latest?: { name: string; gameTitle: string }
 }
 
-// Read-only achievement row mirroring the Metro desktop launcher panel.
+function MetroXDetailsLockIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  )
+}
+
+function MetroXDetailsCheckIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12.5l4.4 4.4L19 7.4" />
+    </svg>
+  )
+}
+
+// Large bronze/gold cup behind each achievement card, echoing the PS4
+// Activities trophy artwork. Sized and tinted by CSS per unlock state.
+function MetroXAchievementTrophy({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <path d="M36 12h48v25c0 17.5-10.8 31-24 31S36 54.5 36 37V12Z" fill="currentColor" />
+      <path
+        d="M36 19H18v11c0 13.5 7.4 23.4 20.4 25.6"
+        stroke="currentColor"
+        strokeWidth="7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M84 19h18v11c0 13.5-7.4 23.4-20.4 25.6"
+        stroke="currentColor"
+        strokeWidth="7"
+        strokeLinecap="round"
+      />
+      <path d="M54 68h12v16H54z" fill="currentColor" />
+      <path d="M38 83h44l8 22H30l8-22Z" fill="currentColor" />
+      <path
+        d="M60 25l5.3 10.6 11.7 1.7-8.5 8.3 2 11.8L60 51.8 49.5 57.4l2-11.8-8.5-8.3 11.7-1.7L60 25Z"
+        fill="rgba(10, 6, 4, 0.32)"
+      />
+    </svg>
+  )
+}
+
+// Read-only achievement card mirroring the PS4 Activities layout: lock/tick
+// badge in the top-left, oversized trophy artwork, and the name, description
+// and unlock date anchored at the bottom. Desktop launcher data (hidden
+// achievements, AUTO milestones, descriptions, unlock dates) stays visible.
 function MetroXDetailsAchievement({ achievement }: { achievement: Achievement }) {
-  const hidden = Boolean(achievement.hidden && !achievement.unlockedAt)
+  const unlocked = Boolean(achievement.unlockedAt)
+  const hidden = Boolean(achievement.hidden && !unlocked)
   const isAuto = Boolean(achievement.auto)
   const isImported = Boolean(achievement.source)
+  const kind = isImported ? 'Trophy' : 'Milestone'
   return (
-    <div
-      className={`metrox-details-ach-row${achievement.unlockedAt ? ' unlocked' : ''}`}
+    <article
+      className={`metrox-details-ach-card${unlocked ? ' unlocked' : ' locked'}${
+        isAuto ? ' is-auto' : ''
+      }${hidden ? ' is-hidden' : ''}`}
+      title={hidden ? 'Hidden achievement' : achievement.name}
     >
-      {isImported ? (
-        <span
-          className={`metrox-details-ach-icon ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
-          aria-hidden="true"
-        >
-          <MetroXTrophyIcon />
+      <div className="metrox-details-ach-top">
+        <span className="metrox-details-ach-state">
+          {unlocked ? <MetroXDetailsCheckIcon /> : <MetroXDetailsLockIcon />}
+          <span>{unlocked ? 'Unlocked' : 'Locked'}</span>
         </span>
-      ) : (
-        <span
-          className={`metrox-details-ach-check${isAuto ? ' is-auto' : ''}`}
-          title={isAuto ? 'Unlocked automatically from play milestones' : undefined}
-          aria-hidden="true"
-        >
-          {achievement.unlockedAt ? '✓' : ''}
-        </span>
-      )}
-      <div className="metrox-details-ach-copy">
-        <div className="metrox-details-ach-title">
-          <strong>{hidden ? 'Hidden achievement' : achievement.name}</strong>
-          {isAuto && <em>AUTO</em>}
-        </div>
-        {!hidden && achievement.description && <p>{achievement.description}</p>}
-        {hidden && <p>Unlock this achievement to reveal its details.</p>}
-        {achievement.unlockedAt && <small>Unlocked {formatDate(achievement.unlockedAt)}</small>}
+        {isAuto && (
+          <em
+            className="metrox-details-ach-auto"
+            title="Unlocked automatically from play milestones"
+          >
+            AUTO
+          </em>
+        )}
       </div>
-    </div>
+      <MetroXAchievementTrophy className="metrox-details-ach-art" />
+      <div className="metrox-details-ach-copy">
+        <span className="metrox-details-ach-kind">{kind}</span>
+        <strong className="metrox-details-ach-name">
+          {hidden ? 'Hidden achievement' : achievement.name}
+        </strong>
+        {hidden ? (
+          <p>Unlock this achievement to reveal its details.</p>
+        ) : achievement.description ? (
+          <p>{achievement.description}</p>
+        ) : null}
+        {achievement.unlockedAt ? (
+          <small>Unlocked {formatDate(achievement.unlockedAt)}</small>
+        ) : (
+          <small className="is-locked">Not unlocked yet</small>
+        )}
+      </div>
+    </article>
   )
 }
 
@@ -303,12 +382,15 @@ export default function MetroX({
   // scrolling down) reveals that card's game in the stage details.
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   // Game whose details page is open (revealed from a hovered shelf or Home
-  // card with d-pad / left stick down or the mouse wheel). The page slides up
-  // from below while the shelf / dashboard slides up and out, like the PS4
-  // dynamic menu. `detailsClosingId` keeps the page mounted for its slide-out.
+  // card with d-pad / left stick down or the mouse wheel). Like the PS4
+  // dynamic menu, the backdrop art stays put while the shelf / dashboard exits
+  // upward and the details cells (stats, achievements, screens, panels) shift
+  // up from below. `detailsClosingId` keeps the cells mounted for their
+  // slide-out while the shelf returns.
   const [detailsGameId, setDetailsGameId] = useState<string | null>(null)
   const [detailsClosingId, setDetailsClosingId] = useState<string | null>(null)
   const detailsTimerRef = useRef<number | null>(null)
+  const detailsScrollRef = useRef<HTMLDivElement>(null)
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const [launching, setLaunching] = useState(false)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
@@ -532,12 +614,20 @@ export default function MetroX({
     }
     setDetailsClosingId(null)
     setDetailsGameId(gameId)
+    // Reopening while the previous page is still sliding away keeps the old
+    // DOM node, so always start the cells back at the top.
+    window.requestAnimationFrame(() => {
+      const scroller = detailsScrollRef.current
+      if (scroller) scroller.scrollTop = 0
+    })
   }
 
   // Hovering a card and pressing d-pad down (or scrolling down) reveals that
-  // card's game: a non-active shelf card becomes active on the stage and its
-  // details page slides up. The page also opens for the already-active card
-  // (and for Home dashboard cards), so the gesture always responds visibly.
+  // card's game: a non-active shelf card becomes active on the stage and the
+  // details cells (stats, achievements, screens, info panels) shift up over
+  // the fixed backdrop, while the shelf exits upward. The page also opens for
+  // the already-active card (and for Home dashboard cards), so the gesture
+  // always responds visibly.
   const revealGame = (gameId: string | null | undefined) => {
     if (!gameId) return false
     const game = games.find((entry) => entry.id === gameId)
@@ -583,6 +673,31 @@ export default function MetroX({
     }
     setDetailsClosingId(null)
     setDetailsGameId(null)
+  }
+
+  // One d-pad / arrow step through the details cells. Returns false when the
+  // page is already at the top (so up can return to the game shelf) or has
+  // nowhere further to scroll.
+  const scrollDetailsBy = (direction: 1 | -1) => {
+    const scroller = detailsScrollRef.current
+    if (!scroller) return false
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    if (max <= 4) return false
+    const step = Math.max(180, Math.round(scroller.clientHeight * 0.72))
+    if (direction === 1) {
+      if (scroller.scrollTop >= max - 4) return false
+      scroller.scrollBy({
+        top: step,
+        behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
+      })
+      return true
+    }
+    if (scroller.scrollTop <= 6) return false
+    scroller.scrollBy({
+      top: -step,
+      behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
+    })
+    return true
   }
 
   const openGameDetailsFromHover = () => {
@@ -681,11 +796,20 @@ export default function MetroX({
 
   const controller = useMetroXGamepad((action) => {
     if (detailsGame || detailsClosingId) {
-      // While the details page is open (or sliding away), B / Circle backs
-      // out of the page only; it must not exit MetroX.
+      // The details page is a read-only cells view: d-pad / left stick up
+      // flashes back out (scrolling the cells up first if they are scrolled,
+      // otherwise returning to the game shelf), down scrolls further, and
+      // B / Circle closes it. Every other action is swallowed so it cannot
+      // leak into the shelf or exit MetroX.
       if (detailsGame && action.type === 'exit') {
         pulseHint('back')
         closeDetails()
+      } else if (detailsGame && action.type === 'filter') {
+        if (action.direction === -1) {
+          if (!scrollDetailsBy(-1)) closeDetails()
+        } else {
+          scrollDetailsBy(1)
+        }
       }
       return
     }
@@ -809,12 +933,19 @@ export default function MetroX({
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
       if (detailsGame || detailsClosingId) {
-        // The details page is a read-only peek; Escape or Enter closes just it.
-        // While it slides away, keys are swallowed so they cannot exit MetroX.
+        // The details page is a read-only peek; up returns to the game shelf,
+        // down scrolls the cells, and Escape / Enter / Space close it. While
+        // it slides away, keys are swallowed so they cannot exit MetroX.
         if (detailsGame && event.key === 'Escape') {
           event.preventDefault()
           pulseHint('back')
           closeDetails()
+        } else if (detailsGame && event.key === 'ArrowUp') {
+          event.preventDefault()
+          if (!scrollDetailsBy(-1)) closeDetails()
+        } else if (detailsGame && event.key === 'ArrowDown') {
+          event.preventDefault()
+          scrollDetailsBy(1)
         } else if (detailsGame && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           closeDetails()
@@ -873,8 +1004,24 @@ export default function MetroX({
     const root = rootRef.current
     if (!root) return
     const onWheel = (event: WheelEvent) => {
-      if (settingsOpen || detailsGame || detailsClosingId || event.ctrlKey || event.deltaY <= 0)
+      if (settingsOpen || detailsClosingId || event.ctrlKey) return
+      if (detailsGame) {
+        // Native wheel scrolling walks the details cells; wheeling up at the
+        // very top returns to the game shelf, mirroring d-pad up.
+        const scroller = detailsScrollRef.current
+        if (
+          event.deltaY < 0 &&
+          scroller &&
+          scroller.scrollTop <= 2 &&
+          event.target instanceof Element &&
+          event.target.closest('.metrox-details-scroll')
+        ) {
+          closeDetails()
+          event.preventDefault()
+        }
         return
+      }
+      if (event.deltaY <= 0) return
       const target = event.target instanceof Element ? event.target : null
       const card =
         target?.closest<HTMLElement>('.metrox-card, .metrox-home-game') ??
@@ -1661,46 +1808,37 @@ export default function MetroX({
             const target = event.target instanceof Element ? event.target : null
             if (
               target?.closest(
-                '.metrox-details-close, .metrox-details-title, .metrox-details-meta, .metrox-details-genres, .metrox-details-desc, .metrox-details-grid',
+                '.metrox-details-close, .metrox-details-ident, .metrox-details-stat-card, .metrox-details-section, .metrox-details-panel, .metrox-details-foot, button, a, img',
               )
             )
               return
             closeDetails()
           }}
         >
-          <div
-            className={`metrox-details-card${detailsPageGame.title.length > 34 ? ' is-long-title' : ''}`}
-          >
-            <div
-              className="metrox-details-art"
-              style={artStyle(detailsPageGame, true)}
-              aria-hidden="true"
-            />
-            <div className="metrox-details-shade" aria-hidden="true" />
-            <div className="metrox-details-head">
-              <span className="metrox-details-eyebrow">
-                {detailsRunning ? 'Running now' : 'Game details'}
-              </span>
-              <button
-                className="metrox-details-close"
-                onClick={closeDetails}
-                title="Close details"
-                aria-label="Close details"
-                autoFocus
-              >
-                CLOSE
-                <kbd>ESC</kbd>
-                {controller && (
-                  <ControllerGlyph
-                    kind={controller.kind}
-                    button="back"
-                    className="metrox-details-close-glyph"
-                  />
-                )}
-              </button>
-            </div>
-            <div className="metrox-details-body">
-              <div className="metrox-details-content">
+          <div className="metrox-details-backdrop" aria-hidden="true">
+            <div className="metrox-details-art" style={artStyle(detailsPageGame, true)} />
+            <div className="metrox-details-shade" />
+          </div>
+
+          <header className="metrox-details-head">
+            <div className="metrox-details-ident">
+              <span
+                className="metrox-details-ident-art"
+                style={
+                  detailsPageGame.coverUrl
+                    ? {
+                        backgroundImage: `url("${detailsPageGame.coverUrl}")`,
+                        backgroundSize: 'cover',
+                        backgroundPosition: 'center',
+                      }
+                    : artStyle(detailsPageGame, false)
+                }
+                aria-hidden="true"
+              />
+              <div className="metrox-details-ident-copy">
+                <span className="metrox-details-eyebrow">
+                  {detailsRunning ? 'Running now' : 'Game details'}
+                </span>
                 <h2 className="metrox-details-title">{detailsPageGame.title}</h2>
                 <div className="metrox-details-meta">
                   <span>{detailsVersion}</span>
@@ -1713,147 +1851,231 @@ export default function MetroX({
                   )}
                   {detailsPageGame.favorite && <span className="is-favorite">★ Favorite</span>}
                 </div>
-                {detailsGenres.length > 0 && (
-                  <div className="metrox-details-genres">
-                    {detailsGenres.slice(0, 6).map((genre) => (
-                      <span key={genre} className="metrox-genre">
-                        {genre}
+              </div>
+            </div>
+            <button
+              className="metrox-details-close"
+              onClick={closeDetails}
+              title="Close details"
+              aria-label="Close details"
+              autoFocus
+            >
+              CLOSE
+              <kbd>ESC</kbd>
+              {controller && (
+                <ControllerGlyph
+                  kind={controller.kind}
+                  button="back"
+                  className="metrox-details-close-glyph"
+                />
+              )}
+            </button>
+          </header>
+
+          <div className="metrox-details-scroll" ref={detailsScrollRef}>
+            <div className="metrox-details-track">
+              <div className="metrox-details-cells">
+                <div className="metrox-details-stat-row">
+                  <article className="metrox-details-stat-card metrox-details-stat-trophies">
+                    <div className="metrox-details-stat-icons" aria-hidden="true">
+                      <span>
+                        <MetroXTrophyIcon />
+                        {detailsUnlocked}
                       </span>
-                    ))}
+                      <span>
+                        <MetroXDetailsLockIcon />
+                        {Math.max(0, detailsTotal - detailsUnlocked)}
+                      </span>
+                      <span>
+                        <MetroXDetailsCheckIcon />
+                        {detailsTotal}
+                      </span>
+                    </div>
+                    <div className="metrox-details-stat-line">
+                      <div>
+                        <p className="metrox-details-stat-label">Achievements</p>
+                        <strong className="metrox-details-stat-value">
+                          {detailsUnlocked}/{detailsTotal}
+                        </strong>
+                      </div>
+                      <span className="metrox-details-stat-percent">{detailsPercent}%</span>
+                    </div>
+                    <div className="metrox-details-progress" aria-hidden="true">
+                      <span style={{ width: `${detailsPercent}%` }} />
+                    </div>
+                  </article>
+                  <article className="metrox-details-stat-card metrox-details-stat-summary">
+                    <div className="metrox-details-stat-tags">
+                      <span className="is-version">{detailsVersion}</span>
+                      <span>Added {formatDate(detailsPageGame.addedAt)}</span>
+                      {detailsPageGame.favorite && <span className="is-favorite">★ Favorite</span>}
+                      {detailsRunning && <span className="is-running">● Running</span>}
+                    </div>
+                    <p className="metrox-details-stat-label">
+                      {detailsPageGame.genres?.filter(Boolean).slice(0, 2).join(' · ') ||
+                        'Game details'}
+                    </p>
+                    <strong className="metrox-details-stat-value metrox-details-stat-title">
+                      {detailsPageGame.title}
+                    </strong>
+                    <p className="metrox-details-stat-sub">
+                      {formatPlayTime(detailsPageGame.totalPlaySeconds)} played · Last played{' '}
+                      {formatDate(detailsPageGame.lastPlayed)}
+                    </p>
+                  </article>
+                </div>
+
+                <section
+                  className="metrox-details-section metrox-details-achievements"
+                  aria-label="Achievements"
+                >
+                  <div className="metrox-details-section-head">
+                    <h3>ACHIEVEMENTS</h3>
+                    <span className="metrox-details-ach-count">
+                      {detailsUnlocked} / {detailsTotal} UNLOCKED
+                    </span>
+                    {detailsSourceLabel !== '' && (
+                      <span className="metrox-details-ach-source">
+                        {detailsSourceLabel ?? 'LOCAL MILESTONES'}
+                      </span>
+                    )}
                   </div>
+                  {detailsAchievements.length === 0 ? (
+                    <p className="metrox-details-ach-empty">
+                      No achievements found yet. Use SYNC ACHIEVEMENTS in the Metro desktop
+                      app to check for Steam data.
+                    </p>
+                  ) : (
+                    <div className="metrox-details-ach-rail">
+                      {detailsAchievements.map((achievement) => (
+                        <MetroXDetailsAchievement key={achievement.id} achievement={achievement} />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {detailsShots.length > 0 && (
+                  <section className="metrox-details-section metrox-details-shots">
+                    <div className="metrox-details-section-head">
+                      <h3>SNEAK PEEKS</h3>
+                      <span className="metrox-details-section-note">CAPTURED ON THIS PC</span>
+                    </div>
+                    <div className="metrox-details-shot-rail">
+                      {detailsShots.slice(0, 3).map((url, index) => (
+                        <figure key={url} className="metrox-details-shot-card">
+                          <img
+                            src={url}
+                            alt={`${detailsPageGame.title} sneak peek ${index + 1}`}
+                          />
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
                 )}
-                <p className={`metrox-details-desc${detailsDescription ? '' : ' is-empty'}`}>
-                  {detailsDescription ||
-                    'No description saved for this game yet. Add one from the Metro desktop app.'}
-                </p>
 
                 <div className="metrox-details-grid">
-                  <div className="metrox-details-main">
-                    <section className="metrox-details-panel metrox-details-achievements">
-                      <div className="metrox-details-panel-head">
-                        <h3>ACHIEVEMENTS</h3>
-                        <span className="metrox-details-ach-count">
-                          {detailsUnlocked} / {detailsTotal} UNLOCKED
-                        </span>
+                  <section className="metrox-details-panel metrox-details-info">
+                    <div className="metrox-details-panel-head">
+                      <h3>GAME DETAILS</h3>
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>Title</dt>
+                        <dd>{detailsPageGame.title}</dd>
                       </div>
-                      <div className="metrox-details-progress" aria-hidden="true">
-                        <span style={{ width: `${detailsPercent}%` }} />
+                      <div>
+                        <dt>Version</dt>
+                        <dd>{detailsVersion}</dd>
                       </div>
-                      {detailsSourceLabel !== '' && (
-                        <div className="metrox-details-ach-source">
-                          {detailsSourceLabel ?? 'LOCAL MILESTONES'}
-                        </div>
-                      )}
-                      {detailsAchievements.length === 0 ? (
-                        <p className="metrox-details-ach-empty">
-                          No achievements found yet. Use SYNC ACHIEVEMENTS in the Metro desktop
-                          app to check for Steam data.
-                        </p>
-                      ) : (
-                        <div className="metrox-details-ach-list">
-                          {detailsAchievements.map((achievement) => (
-                            <MetroXDetailsAchievement
-                              key={achievement.id}
-                              achievement={achievement}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-                  <aside className="metrox-details-side">
-                    <section className="metrox-details-panel metrox-details-info">
-                      <div className="metrox-details-panel-head">
-                        <h3>GAME DETAILS</h3>
+                      <div>
+                        <dt>Added</dt>
+                        <dd>{formatDate(detailsPageGame.addedAt)}</dd>
                       </div>
-                      <dl>
-                        <div>
-                          <dt>Title</dt>
-                          <dd>{detailsPageGame.title}</dd>
-                        </div>
-                        <div>
-                          <dt>Version</dt>
-                          <dd>{detailsVersion}</dd>
-                        </div>
-                        <div>
-                          <dt>Added</dt>
-                          <dd>{formatDate(detailsPageGame.addedAt)}</dd>
-                        </div>
-                        <div>
-                          <dt>Last played</dt>
-                          <dd>{formatDate(detailsPageGame.lastPlayed)}</dd>
-                        </div>
-                        <div>
-                          <dt>Play time</dt>
-                          <dd>{formatPlayTime(detailsPageGame.totalPlaySeconds)}</dd>
-                        </div>
-                        <div>
-                          <dt>Favorite</dt>
-                          <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
-                        </div>
-                        <div>
-                          <dt>Achievements</dt>
-                          <dd>
-                            {detailsUnlocked}/{detailsTotal}
-                          </dd>
-                        </div>
-                      </dl>
-                    </section>
+                      <div>
+                        <dt>Last played</dt>
+                        <dd>{formatDate(detailsPageGame.lastPlayed)}</dd>
+                      </div>
+                      <div>
+                        <dt>Play time</dt>
+                        <dd>{formatPlayTime(detailsPageGame.totalPlaySeconds)}</dd>
+                      </div>
+                      <div>
+                        <dt>Favorite</dt>
+                        <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
+                      </div>
+                      <div>
+                        <dt>Achievements</dt>
+                        <dd>
+                          {detailsUnlocked}/{detailsTotal}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
 
-                    <section className="metrox-details-panel metrox-details-location">
-                      <div className="metrox-details-panel-head">
-                        <h3>FILE LOCATION</h3>
+                  <section className="metrox-details-panel metrox-details-about">
+                    <div className="metrox-details-panel-head">
+                      <h3>ABOUT</h3>
+                    </div>
+                    {detailsGenres.length > 0 && (
+                      <div className="metrox-details-genres">
+                        {detailsGenres.slice(0, 6).map((genre) => (
+                          <span key={genre} className="metrox-genre">
+                            {genre}
+                          </span>
+                        ))}
                       </div>
-                      <p className="metrox-details-location-label">Installed on</p>
-                      <p className="metrox-details-drive">
-                        {driveLetterForPath(detailsPageGame.executablePath)}
-                      </p>
-                      <p
-                        className="metrox-details-path"
-                        title={detailsPageGame.executablePath || undefined}
-                      >
-                        {detailsPageGame.executablePath || 'No executable path saved'}
-                      </p>
-                    </section>
-
-                    {detailsShots.length > 0 && (
-                      <section className="metrox-details-panel metrox-details-shots">
-                        <div className="metrox-details-panel-head">
-                          <h3>SNEAK PEEKS</h3>
-                        </div>
-                        <div className="metrox-details-shot-grid">
-                          {detailsShots.slice(0, 3).map((url, index) => (
-                            <img
-                              key={url}
-                              src={url}
-                              alt={`${detailsPageGame.title} sneak peek ${index + 1}`}
-                              loading="lazy"
-                            />
-                          ))}
-                        </div>
-                      </section>
                     )}
-                  </aside>
+                    <p className={`metrox-details-desc${detailsDescription ? '' : ' is-empty'}`}>
+                      {detailsDescription ||
+                        'No description saved for this game yet. Add one from the Metro desktop app.'}
+                    </p>
+                  </section>
+
+                  <section className="metrox-details-panel metrox-details-location">
+                    <div className="metrox-details-panel-head">
+                      <h3>FILE LOCATION</h3>
+                    </div>
+                    <p className="metrox-details-location-label">Installed on</p>
+                    <p className="metrox-details-drive">
+                      {driveLetterForPath(detailsPageGame.executablePath)}
+                    </p>
+                    <p
+                      className="metrox-details-path"
+                      title={detailsPageGame.executablePath || undefined}
+                    >
+                      {detailsPageGame.executablePath || 'No executable path saved'}
+                    </p>
+                  </section>
                 </div>
               </div>
             </div>
-            <div className="metrox-details-foot">
-              {controller && (
-                <span className="metrox-details-hint">
-                  <ControllerGlyph kind={controller.kind} button="back" />
-                  <span>Close</span>
-                </span>
-              )}
+          </div>
+
+          <footer className="metrox-details-foot">
+            {controller && (
               <span className="metrox-details-hint">
-                <kbd>ESC</kbd>
+                <ControllerGlyph kind={controller.kind} button="dpadUp" />
+                <span>Return to shelf</span>
+              </span>
+            )}
+            <span className="metrox-details-hint">
+              <kbd>↑</kbd>
+              <span>Return to shelf</span>
+            </span>
+            {controller && (
+              <span className="metrox-details-hint">
+                <ControllerGlyph kind={controller.kind} button="back" />
                 <span>Close</span>
               </span>
-              <span className="metrox-details-hint is-muted">Click outside to close</span>
-            </div>
-          </div>
+            )}
+            <span className="metrox-details-hint">
+              <kbd>ESC</kbd>
+              <span>Close</span>
+            </span>
+            <span className="metrox-details-hint is-muted">Click outside to close</span>
+          </footer>
         </div>
       )}
-
       {settingsOpen && (
         <MetroXSettings
           ref={settingsRef}
