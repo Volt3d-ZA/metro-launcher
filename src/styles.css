@@ -5449,15 +5449,6 @@ input:focus-visible {
   text-shadow: 0 16px 46px rgba(0, 0, 0, 0.55);
 }
 
-.metrox-home-note {
-  max-width: 380px;
-  margin: 0 0 4px;
-  color: rgba(230, 238, 245, 0.6);
-  font-size: 12px;
-  line-height: 1.55;
-  text-align: right;
-}
-
 .metrox-home-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(330px, 1fr);
@@ -5979,11 +5970,14 @@ input:focus-visible {
   pointer-events: none;
 }
 
-/* Fixed hero art + shade: the cells move over this, never the other way. */
+/* Fixed hero art + shade: the cells move over this, never the other way.
+   The backdrop carries an opaque base so the exiting shelf / home view never
+   shows through the rising cells or the fading art (no seam or ghosting). */
 .metrox-details-backdrop {
   position: absolute;
   inset: 0;
   z-index: 0;
+  background: #04070b;
   pointer-events: none;
 }
 
@@ -5993,7 +5987,17 @@ input:focus-visible {
   background-position: center 22%;
   background-size: cover;
   filter: saturate(1.04) brightness(0.76);
-  animation: metrox-details-fade-in 0.4s ease both;
+  transform-origin: center 22%;
+  animation: metrox-details-art-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes metrox-details-art-in {
+  from {
+    transform: scale(1.018);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 
 .metrox-details-shade {
@@ -6014,16 +6018,6 @@ input:focus-visible {
       rgba(4, 7, 11, 0.12) 74%,
       rgba(4, 7, 11, 0.42) 100%
     );
-  animation: metrox-details-fade-in 0.4s ease both;
-}
-
-@keyframes metrox-details-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 @keyframes metrox-details-fade-out {
@@ -6242,8 +6236,14 @@ input:focus-visible {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.metrox-details-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 .metrox-details-track {
@@ -6280,8 +6280,7 @@ input:focus-visible {
   }
 }
 
-.metrox-details-layer.is-closing .metrox-details-art,
-.metrox-details-layer.is-closing .metrox-details-shade {
+.metrox-details-layer.is-closing .metrox-details-backdrop {
   animation: metrox-details-fade-out 0.34s ease both;
 }
 
@@ -6550,7 +6549,9 @@ input:focus-visible {
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
   color: #cf8a62;
   scroll-snap-align: start;
-  transition: border-color 0.18s ease;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
 .metrox-details-ach-card::after {
@@ -6573,6 +6574,14 @@ input:focus-visible {
     radial-gradient(120% 90% at 82% 34%, rgba(242, 196, 92, 0.28), transparent 60%),
     linear-gradient(180deg, rgba(19, 20, 17, 0.9), rgba(9, 10, 9, 0.94));
   color: #f4cc74;
+}
+
+.metrox-details-ach-card.is-focused,
+.metrox-details-ach-card.is-focused:hover {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 72%, transparent),
+    0 18px 44px rgba(0, 0, 0, 0.44);
 }
 
 .metrox-details-ach-card.is-auto {
@@ -6724,6 +6733,16 @@ input:focus-visible {
   background: rgba(8, 13, 19, 0.7);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
   scroll-snap-align: start;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.metrox-details-shot-card.is-focused {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 72%, transparent),
+    0 18px 44px rgba(0, 0, 0, 0.44);
 }
 
 .metrox-details-shot-card img {
@@ -6885,7 +6904,7 @@ input:focus-visible {
 }
 
 /* METRO keeps its dark green dashboard styling for the details cells. */
-.metrox[data-metrox-theme='metro'] .metrox-details-layer {
+.metrox[data-metrox-theme='metro'] .metrox-details-backdrop {
   background: #1c221c;
 }
 

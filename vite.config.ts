@@ -16,4 +16,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
   },
+  build: {
+    // Keep controller glyphs as cacheable files (some small white icons would
+    // otherwise be inlined as data URLs and reload with every hint render).
+    assetsInlineLimit: 0,
+  },
 })

@@ -18,9 +18,10 @@ import type { Achievement, Game, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites' | 'recent'
 type MetroXTab = 'home' | MetroXFilter
+type MetroXDetailsRail = 'achievements' | 'shots'
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
-  { key: 'all', label: 'ALL GAMES' },
+  { key: 'all', label: 'GAME SHELF' },
   { key: 'favorites', label: 'FAVORITES' },
   { key: 'recent', label: 'RECENT' },
 ]
@@ -259,7 +260,13 @@ function MetroXAchievementTrophy({ className }: { className?: string }) {
 // badge in the top-left, oversized trophy artwork, and the name, description
 // and unlock date anchored at the bottom. Desktop launcher data (hidden
 // achievements, AUTO milestones, descriptions, unlock dates) stays visible.
-function MetroXDetailsAchievement({ achievement }: { achievement: Achievement }) {
+function MetroXDetailsAchievement({
+  achievement,
+  focused,
+}: {
+  achievement: Achievement
+  focused?: boolean
+}) {
   const unlocked = Boolean(achievement.unlockedAt)
   const hidden = Boolean(achievement.hidden && !unlocked)
   const isAuto = Boolean(achievement.auto)
@@ -269,7 +276,8 @@ function MetroXDetailsAchievement({ achievement }: { achievement: Achievement })
     <article
       className={`metrox-details-ach-card${unlocked ? ' unlocked' : ' locked'}${
         isAuto ? ' is-auto' : ''
-      }${hidden ? ' is-hidden' : ''}`}
+      }${hidden ? ' is-hidden' : ''}${focused ? ' is-focused' : ''}`}
+      data-focused={focused ? 'true' : undefined}
       title={hidden ? 'Hidden achievement' : achievement.name}
     >
       <div className="metrox-details-ach-top">
@@ -391,6 +399,16 @@ export default function MetroX({
   const [detailsClosingId, setDetailsClosingId] = useState<string | null>(null)
   const detailsTimerRef = useRef<number | null>(null)
   const detailsScrollRef = useRef<HTMLDivElement>(null)
+  const achRailRef = useRef<HTMLDivElement>(null)
+  const shotRailRef = useRef<HTMLDivElement>(null)
+  // Focused card in the two horizontal details rails: d-pad / arrow left and
+  // right cycle the achievements rail or the sneak peeks rail, whichever is
+  // most visible in the scroll viewport.
+  const [detailsRailFocus, setDetailsRailFocus] = useState<{
+    achievements: number
+    shots: number
+    active: MetroXDetailsRail
+  }>({ achievements: 0, shots: 0, active: 'achievements' })
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const [launching, setLaunching] = useState(false)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
@@ -588,7 +606,7 @@ export default function MetroX({
   }
 
   // HOME's Recently Played / Longest Played cards jump straight to that game
-  // in the ALL GAMES view so its hero and shelf are ready to launch.
+  // in the GAME SHELF view so its hero and shelf are ready to launch.
   const openHomeGame = (game: Game) => {
     playMetroXSound('confirm')
     const sorted = [...games].sort((a, b) => a.title.localeCompare(b.title))
@@ -614,6 +632,14 @@ export default function MetroX({
     }
     setDetailsClosingId(null)
     setDetailsGameId(gameId)
+    const target = games.find((entry) => entry.id === gameId)
+    const hasAchievements = (target?.achievements?.length ?? 0) > 0
+    const hasShots = (target?.screenshots?.filter(Boolean).length ?? 0) > 0
+    setDetailsRailFocus({
+      achievements: 0,
+      shots: 0,
+      active: !hasAchievements && hasShots ? 'shots' : 'achievements',
+    })
     // Reopening while the previous page is still sliding away keeps the old
     // DOM node, so always start the cells back at the top.
     window.requestAnimationFrame(() => {
@@ -807,16 +833,104 @@ export default function MetroX({
       })
   }
 
+  useEffect(() => {
+    if (!detailsGameId) return
+    const rail = detailsRailFocus.active === 'shots' ? shotRailRef.current : achRailRef.current
+    if (!rail) return
+    const index =
+      detailsRailFocus.active === 'shots' ? detailsRailFocus.shots : detailsRailFocus.achievements
+    const card = rail.children[index] as HTMLElement | undefined
+    if (!card) return
+    const railRect = rail.getBoundingClientRect()
+    const cardRect = card.getBoundingClientRect()
+    const centered =
+      rail.scrollLeft + (cardRect.left - railRect.left) - (rail.clientWidth - cardRect.width) / 2
+    const max = Math.max(0, rail.scrollWidth - rail.clientWidth)
+    rail.scrollTo({
+      left: Math.max(0, Math.min(max, centered)),
+      behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
+    })
+  }, [detailsGameId, detailsRailFocus, preferences.motion])
+
+  // Which horizontal details rail is currently in view: the achievements rail
+  // at the top, or the sneak peeks rail once the page is scrolled down to it.
+  const pickDetailsRail = (): MetroXDetailsRail | null => {
+    const scroller = detailsScrollRef.current
+    const achRail = achRailRef.current
+    const shotRail = shotRailRef.current
+    if (!achRail && !shotRail) return null
+    if (!achRail) return 'shots'
+    if (!shotRail) return 'achievements'
+    if (!scroller) return 'achievements'
+    const view = scroller.getBoundingClientRect()
+    const visibleShare = (rail: HTMLElement) => {
+      const rect = rail.getBoundingClientRect()
+      if (rect.height <= 0) return 0
+      const overlap = Math.max(
+        0,
+        Math.min(rect.bottom, view.bottom) - Math.max(rect.top, view.top),
+      )
+      return overlap / rect.height
+    }
+    return visibleShare(shotRail) > visibleShare(achRail) + 0.05 ? 'shots' : 'achievements'
+  }
+
+  // Keep the focused rail in sync with vertical scrolling so moving down to
+  // SNEAK PEEKS highlights its first screenshot, and scrolling back up
+  // highlights the achievements rail again.
+  useEffect(() => {
+    const scroller = detailsScrollRef.current
+    if (!scroller || !detailsGameId) return
+    let frame = 0
+    const syncRail = () => {
+      frame = 0
+      const railKind = pickDetailsRail()
+      if (!railKind) return
+      setDetailsRailFocus((current) =>
+        current.active === railKind ? current : { ...current, active: railKind },
+      )
+    }
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(syncRail)
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      scroller.removeEventListener('scroll', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
+  }, [detailsGameId, detailsRailFocus.achievements, detailsRailFocus.shots])
+
+  // D-pad / left stick left and right (and keyboard Left / Right) cycle the
+  // focused card in the visible rail, wrapping around at either end.
+  const cycleDetailsRail = (direction: 1 | -1) => {
+    const railKind = pickDetailsRail()
+    if (!railKind) return false
+    const rail = railKind === 'achievements' ? achRailRef.current : shotRailRef.current
+    const count = rail?.children.length ?? 0
+    if (count <= 0) return false
+    playMetroXSound('browse')
+    setDetailsRailFocus((current) => {
+      const next = (current[railKind] + direction + count) % count
+      return railKind === 'achievements'
+        ? { ...current, active: 'achievements', achievements: next }
+        : { ...current, active: 'shots', shots: next }
+    })
+    return true
+  }
+
   const controller = useMetroXGamepad((action) => {
     if (detailsGame || detailsClosingId) {
       // The details page is a read-only cells view: d-pad / left stick up
       // flashes back out (scrolling the cells up first if they are scrolled,
-      // otherwise returning to the game shelf), down scrolls further, and
-      // B / Circle closes it. Every other action is swallowed so it cannot
-      // leak into the shelf or exit MetroX.
+      // otherwise returning to the game shelf), down scrolls further, left and
+      // right cycle the achievement / sneak peek rails, and B / Circle closes
+      // it. Every other action is swallowed so it cannot leak into the shelf or
+      // exit MetroX.
       if (detailsGame && action.type === 'exit') {
         pulseHint('back')
         closeDetails()
+      } else if (detailsGame && action.type === 'browse') {
+        cycleDetailsRail(action.direction)
       } else if (detailsGame && action.type === 'filter') {
         if (action.direction === -1) {
           if (!scrollDetailsBy(-1)) closeDetails()
@@ -959,6 +1073,9 @@ export default function MetroX({
         } else if (detailsGame && event.key === 'ArrowDown') {
           event.preventDefault()
           scrollDetailsBy(1)
+        } else if (detailsGame && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault()
+          cycleDetailsRail(event.key === 'ArrowRight' ? 1 : -1)
         } else if (detailsGame && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault()
           closeDetails()
@@ -1299,7 +1416,7 @@ export default function MetroX({
         ) : (
           <button className="metrox-play" onClick={activate}>
             <span className="metrox-play-glyph">↺</span>
-            SHOW ALL GAMES
+            SHOW GAME SHELF
           </button>
         )}
         <button className="metrox-view" onClick={exitMetroX}>
@@ -1342,9 +1459,6 @@ export default function MetroX({
                 <span className="metrox-eyebrow">PLAYER HOME</span>
                 <h1 className="metrox-home-title">HOME</h1>
               </div>
-              <p className="metrox-home-note">
-                Recent sessions, play time, and trophy progress for {profileName}.
-              </p>
             </header>
 
             <div className="metrox-home-layout">
@@ -1959,9 +2073,16 @@ export default function MetroX({
                       app to check for Steam data.
                     </p>
                   ) : (
-                    <div className="metrox-details-ach-rail">
-                      {detailsAchievements.map((achievement) => (
-                        <MetroXDetailsAchievement key={achievement.id} achievement={achievement} />
+                    <div className="metrox-details-ach-rail" ref={achRailRef}>
+                      {detailsAchievements.map((achievement, index) => (
+                        <MetroXDetailsAchievement
+                          key={achievement.id}
+                          achievement={achievement}
+                          focused={
+                            detailsRailFocus.active === 'achievements' &&
+                            index === detailsRailFocus.achievements
+                          }
+                        />
                       ))}
                     </div>
                   )}
@@ -1973,9 +2094,23 @@ export default function MetroX({
                       <h3>SNEAK PEEKS</h3>
                       <span className="metrox-details-section-note">CAPTURED ON THIS PC</span>
                     </div>
-                    <div className="metrox-details-shot-rail">
+                    <div className="metrox-details-shot-rail" ref={shotRailRef}>
                       {detailsShots.slice(0, 3).map((url, index) => (
-                        <figure key={url} className="metrox-details-shot-card">
+                        <figure
+                          key={url}
+                          className={`metrox-details-shot-card${
+                            detailsRailFocus.active === 'shots' &&
+                            index === detailsRailFocus.shots
+                              ? ' is-focused'
+                              : ''
+                          }`}
+                          data-focused={
+                            detailsRailFocus.active === 'shots' &&
+                            index === detailsRailFocus.shots
+                              ? 'true'
+                              : undefined
+                          }
+                        >
                           <img
                             src={url}
                             alt={`${detailsPageGame.title} sneak peek ${index + 1}`}
@@ -2065,6 +2200,18 @@ export default function MetroX({
           </div>
 
           <footer className="metrox-details-foot">
+            {controller && (
+              <span className="metrox-details-hint">
+                <ControllerGlyph kind={controller.kind} button="dpadLeft" />
+                <ControllerGlyph kind={controller.kind} button="dpadRight" />
+                <span>Browse cards</span>
+              </span>
+            )}
+            <span className="metrox-details-hint">
+              <kbd>←</kbd>
+              <kbd>→</kbd>
+              <span>Browse cards</span>
+            </span>
             {controller && (
               <span className="metrox-details-hint">
                 <ControllerGlyph kind={controller.kind} button="dpadUp" />

@@ -35,8 +35,9 @@ export type ControllerButton =
   | 'bumperLeft'
   | 'bumperRight'
 
-// Xbox pads show the console's own button artwork (extracted from
-// build/controllers/xbox-sheet.png by build/extract-xbox-glyphs.ps1).
+// Xbox pads show the console's own button artwork: the white outlined Xbox
+// Series buttons, LB/RB, View and d-pad glyphs rendered from
+// build/render-xbox-series-glyphs.cjs into src/assets/controllers/xbox/.
 // PlayStation pads use the white PS5 button icons (extracted from
 // build/controllers/playstation-sheet.png by build/extract-playstation-glyphs.ps1).
 // Generic pads keep the original boxed hint-key badges.
