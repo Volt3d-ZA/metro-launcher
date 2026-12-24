@@ -2,6 +2,7 @@ import browseUrl from './assets/sounds/metrox-browse.wav'
 import confirmUrl from './assets/sounds/metrox-confirm.wav'
 import accentUrl from './assets/sounds/metrox-accent.wav'
 import backUrl from './assets/sounds/metrox-back.wav'
+import { isMetroXControllerInput, vibrateMetroX } from './gamepad'
 
 export type MetroXSound = 'browse' | 'confirm' | 'accent' | 'back'
 
@@ -67,15 +68,19 @@ export function playMetroXSound(
   name: MetroXSound,
   options: { force?: boolean; volume?: number } = {},
 ) {
-  if (!interfaceSoundsEnabled && !options.force) return
   const spec = SOUNDS[name]
-  const player = getPlayer(name)
   const master =
     options.volume === undefined
       ? interfaceVolume
       : Number.isFinite(options.volume)
         ? Math.min(1, Math.max(0, options.volume))
         : interfaceVolume
+  // Controller rumble follows the cue that is being played: the effective cue
+  // volume (its relative level multiplied by the master volume) becomes the
+  // vibration percentage. Haptics stay independent of the sound mute toggle.
+  if (isMetroXControllerInput()) vibrateMetroX(Math.max(0, Math.min(1, spec.volume * master)))
+  if (!interfaceSoundsEnabled && !options.force) return
+  const player = getPlayer(name)
   try {
     if (!player.paused) player.pause()
     player.currentTime = 0

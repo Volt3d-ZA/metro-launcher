@@ -74,6 +74,72 @@ function readGamepads(): Gamepad[] {
   }
 }
 
+interface HapticActuatorLike {
+  playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> | void
+  reset?: () => Promise<unknown> | void
+}
+
+let controllerInputDepth = 0
+let vibrationEnabled = true
+
+/** True while a gamepad callback is dispatching an action (not keyboard/mouse input). */
+export function isMetroXControllerInput() {
+  return controllerInputDepth > 0
+}
+
+/** Applies the controller vibration option chosen in MetroX settings. */
+export function configureMetroXVibration(enabled: boolean) {
+  vibrationEnabled = Boolean(enabled)
+  if (!vibrationEnabled) stopMetroXVibration()
+}
+
+function activeHapticActuator(): HapticActuatorLike | null {
+  const pad = readGamepads()[0]
+  if (!pad) return null
+  try {
+    const actuator = (pad as unknown as { vibrationActuator?: HapticActuatorLike | null })
+      .vibrationActuator
+    return actuator && typeof actuator.playEffect === 'function' ? actuator : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Rumble the active controller. `level` is the 0..1 effective volume of the
+ * MetroX navigation cue that triggered the feedback, so stronger sounds pulse
+ * the motors harder. Browsers without haptics (or pads without motors) no-op.
+ */
+export function vibrateMetroX(level: number) {
+  if (!vibrationEnabled) return
+  const strength = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0
+  if (strength <= 0) return
+  const actuator = activeHapticActuator()
+  if (!actuator?.playEffect) return
+  try {
+    const result = actuator.playEffect('dual-rumble', {
+      startDelay: 0,
+      duration: Math.round(70 + strength * 80),
+      strongMagnitude: strength,
+      weakMagnitude: strength,
+    })
+    if (result && typeof result.catch === 'function') result.catch(() => undefined)
+  } catch {
+    /* haptics are best-effort and must never interrupt input */
+  }
+}
+
+function stopMetroXVibration() {
+  const actuator = activeHapticActuator()
+  if (!actuator?.reset) return
+  try {
+    const result = actuator.reset()
+    if (result && typeof result.catch === 'function') result.catch(() => undefined)
+  } catch {
+    /* haptics are best-effort */
+  }
+}
+
 function describePad(pad: Gamepad) {
   return (
     `#${pad.index} "${pad.id}" mapping=${pad.mapping || 'none'} ` +
@@ -116,7 +182,12 @@ export function useMetroXGamepad(
       const detail =
         'direction' in action ? ` ${action.direction > 0 ? '+' : '-'}1` : ''
       log(`action ${action.type}${detail}`)
-      actionRef.current(action)
+      controllerInputDepth += 1
+      try {
+        actionRef.current(action)
+      } finally {
+        controllerInputDepth = Math.max(0, controllerInputDepth - 1)
+      }
     }
 
     const repeat = (key: string, active: boolean, now: number, action: () => void) => {

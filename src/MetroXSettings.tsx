@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { CSSProperties, ReactNode } from 'react'
 import { api } from './api'
 import type { ConnectedGamepad } from './gamepad'
+import { configureMetroXVibration } from './gamepad'
 import { configureMetroXSound, playMetroXSound } from './metrox-sounds'
 import type { MetroXSound } from './metrox-sounds'
 import {
@@ -47,8 +48,9 @@ const SECTIONS: {
   {
     key: 'audio',
     label: 'AUDIO',
-    hint: 'Interface sounds',
-    description: 'Navigation ticks and cues are taken from the reference launcher recording.',
+    hint: 'Interface sounds & rumble',
+    description:
+      'Navigation ticks and cues are taken from the reference launcher recording. Controller vibration follows those cues and can be turned off here.',
   },
   {
     key: 'system',
@@ -281,12 +283,18 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       if (next) playMetroXSound('confirm', { force: true, volume: preferences.soundVolume })
     }
 
+    const setVibrationEnabled = (next: boolean) => {
+      onPreferencesChange({ vibrationEnabled: next })
+      configureMetroXVibration(next)
+    }
+
     const resetCustomization = () => {
       onPreferencesChange({ ...DEFAULT_METROX_PREFERENCES })
       configureMetroXSound(
         DEFAULT_METROX_PREFERENCES.soundsEnabled,
         DEFAULT_METROX_PREFERENCES.soundVolume,
       )
+      configureMetroXVibration(DEFAULT_METROX_PREFERENCES.vibrationEnabled)
       setNotice('MetroX customization restored to defaults.')
     }
 
@@ -551,6 +559,26 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                       force: true,
                       volume: preferences.soundVolume,
                     }),
+                },
+                {
+                  key: 'vibrationEnabled',
+                  label: 'CONTROLLER VIBRATION',
+                  description:
+                    'Rumble while navigating with a controller. Strength follows each navigation sound cue.',
+                  kind: 'toggle',
+                  sound: 'none',
+                  value: (
+                    <span
+                      className={`metrox-setting-toggle ${
+                        preferences.vibrationEnabled ? 'is-on' : ''
+                      }`}
+                    >
+                      <i />
+                      {preferences.vibrationEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  ),
+                  activate: () => setVibrationEnabled(!preferences.vibrationEnabled),
+                  adjust: (direction) => setVibrationEnabled(direction > 0),
                 },
               ]
             : [

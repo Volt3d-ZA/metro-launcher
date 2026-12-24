@@ -65,6 +65,9 @@ export interface MetroXPreferences {
   showShelf: boolean
   soundsEnabled: boolean
   soundVolume: number
+  vibrationEnabled: boolean
+  /** Per-game sneak-peek index selected as that game's MetroX background. */
+  gameBackgrounds: Record<string, number>
 }
 
 export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
@@ -83,6 +86,8 @@ export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
   showShelf: true,
   soundsEnabled: true,
   soundVolume: 0.8,
+  vibrationEnabled: true,
+  gameBackgrounds: {},
 }
 
 export const METROX_CARD_WIDTHS: Record<MetroXCardSize, string> = {
@@ -105,17 +110,30 @@ function readBoolean(value: unknown, fallback: boolean) {
   return typeof value === 'boolean' ? value : fallback
 }
 
+function readGameBackgrounds(value: unknown): Record<string, number> {
+  const result: Record<string, number> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result
+  for (const [gameId, rawIndex] of Object.entries(value as Record<string, unknown>)) {
+    if (!gameId || typeof rawIndex !== 'number' || !Number.isInteger(rawIndex) || rawIndex < 0) {
+      continue
+    }
+    result[gameId] = rawIndex
+  }
+  return result
+}
+
 /**
  * MetroX UI customization lives next to the launcher theme in localStorage, so
  * it survives restarts and upgrades without touching profiles or libraries.
  */
 export function loadMetroXPreferences(): MetroXPreferences {
   const defaults = DEFAULT_METROX_PREFERENCES
+  const fallback = { ...defaults, gameBackgrounds: {} }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return { ...defaults }
+    if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<Record<keyof MetroXPreferences, unknown>>
-    if (!parsed || typeof parsed !== 'object') return { ...defaults }
+    if (!parsed || typeof parsed !== 'object') return fallback
     const volume = Number(parsed.soundVolume)
     return {
       metroxTheme: pickOption(METROX_THEMES, parsed.metroxTheme, defaults.metroxTheme),
@@ -135,9 +153,11 @@ export function loadMetroXPreferences(): MetroXPreferences {
       soundVolume: Number.isFinite(volume)
         ? Math.min(1, Math.max(0, Math.round(volume * 100) / 100))
         : defaults.soundVolume,
+      vibrationEnabled: readBoolean(parsed.vibrationEnabled, defaults.vibrationEnabled),
+      gameBackgrounds: readGameBackgrounds(parsed.gameBackgrounds),
     }
   } catch {
-    return { ...defaults }
+    return fallback
   }
 }
 

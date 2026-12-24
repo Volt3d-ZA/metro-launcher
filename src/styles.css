@@ -6724,6 +6724,7 @@ input:focus-visible {
 }
 
 .metrox-details-shot-card {
+  position: relative;
   flex: 0 0 clamp(280px, 27vw, 520px);
   margin: 0;
   overflow: hidden;
@@ -6743,6 +6744,38 @@ input:focus-visible {
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--accent) 72%, transparent),
     0 18px 44px rgba(0, 0, 0, 0.44);
+}
+
+.metrox-details-shot-card.is-background {
+  border-color: color-mix(in srgb, var(--accent) 78%, white);
+}
+
+.metrox-details-shot-card.is-background.is-focused {
+  border-color: var(--accent-bright);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent-bright) 82%, transparent),
+    0 18px 44px rgba(0, 0, 0, 0.44);
+}
+
+.metrox-details-shot-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(4, 8, 12, 0.78);
+  color: var(--accent-bright);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+  line-height: 1;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 
 .metrox-details-shot-card img {
@@ -6901,6 +6934,21 @@ input:focus-visible {
   margin-left: auto;
   color: rgba(255, 255, 255, 0.4);
   font-weight: 700;
+}
+
+.metrox-details-hint-background {
+  opacity: 0.5;
+  transition: opacity 0.18s ease, color 0.18s ease;
+}
+
+.metrox-details-hint-background.is-active {
+  opacity: 1;
+  color: #fff;
+}
+
+.metrox-details-hint-background.is-active .controller-glyph {
+  border-color: color-mix(in srgb, var(--accent) 64%, rgba(255, 255, 255, 0.28));
+  color: var(--accent-bright);
 }
 
 /* METRO keeps its dark green dashboard styling for the details cells. */
