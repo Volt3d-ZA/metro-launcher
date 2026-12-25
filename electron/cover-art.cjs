@@ -10,8 +10,8 @@ const APP_VERSION = (() => {
 
 const USER_AGENT = `Metro Launcher/${APP_VERSION} (local game library)`
 const TIMEOUT_MS = 12000
-// Bump when art lookup improves so existing library games refresh once.
-const ART_VERSION = 2
+// Bump when art/info lookup improves so existing library games refresh once.
+const ART_VERSION = 3
 
 function request(url, { redirects = 0, binary = false, accept, method = 'GET', payload = null, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -540,6 +540,21 @@ async function fetchGameInfo(rawTitle, rawAppId) {
     const wideArtUrl =
       epicArt?.wideUrl || steamRawWide || gogArt?.horizontalUrl || steamCapsule
     const cover = await resolveCoverArtwork({ steamAppId: appId, epicArt, gogArt })
+    const categories = Array.isArray(data.categories) ? data.categories : []
+    const hasFullControllerSupport = categories.some(
+      (category) =>
+        Number(category?.id) === 28 || /full controller support/i.test(String(category?.description ?? '')),
+    )
+    const hasPartialControllerSupport = categories.some(
+      (category) =>
+        Number(category?.id) === 27 ||
+        /partial controller support/i.test(String(category?.description ?? '')),
+    )
+    const controllerSupport = hasFullControllerSupport
+      ? 'full'
+      : hasPartialControllerSupport
+        ? 'partial'
+        : 'none'
 
     return {
       appId,
@@ -550,6 +565,7 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       wideArtUrl,
       coverUrl: cover?.dataUrl,
       artVersion: ART_VERSION,
+      controllerSupport,
     }
   } catch (error) {
     return { appId, matchedName, error: error instanceof Error ? error.message : 'Game details lookup failed.' }

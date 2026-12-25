@@ -10308,6 +10308,10 @@ input:focus-visible {
   font-size: 10.5px;
 }
 
+.input-assignment-hint.is-kbm {
+  color: #f2c46d;
+}
+
 .input-assignment-default {
   border-bottom-color: var(--line-strong);
 }

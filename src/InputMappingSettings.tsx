@@ -262,7 +262,9 @@ export default function InputMappingSettings() {
           <p className="muted-copy settings-copy">
             A Steam Input-style controller layer for games launched from Metro. Choose a profile per
             game (or use the default); profiles can present a virtual Xbox 360 controller, keyboard
-            and mouse, or both while the game runs. Only active for games started from Metro.
+            and mouse, or both while the game runs. Only active for games started from Metro. Games
+            with no native controller support are skipped automatically so no controller is pushed
+            to them; an explicit per-game choice overrides that.
           </p>
         </div>
         <span className={`input-save-state is-${saveLabel.toLowerCase().replace(/[^a-z]/g, '')}`}>
@@ -346,6 +348,16 @@ export default function InputMappingSettings() {
           {games.length === 0 && <p className="muted-copy">Add games to your library to assign per-game profiles.</p>}
           {games.map((game) => {
             const selection = config.gameProfiles[game.id] ?? 'default'
+            const supportHint =
+              game.controllerSupport === 'none'
+                ? selection === 'default'
+                  ? 'No native controller support: Metro Input is off (no controller is pushed)'
+                  : 'No native controller support: explicit profile override'
+                : game.controllerSupport === 'full'
+                  ? 'Native controller support'
+                  : game.controllerSupport === 'partial'
+                    ? 'Partial controller support'
+                    : ''
             return (
               <div className="input-assignment-row" key={game.id}>
                 <label htmlFor={`input-game-${game.id}`} title={game.title}>
@@ -370,6 +382,9 @@ export default function InputMappingSettings() {
                     </option>
                   ))}
                 </select>
+                <span className={`input-assignment-hint${game.controllerSupport === 'none' ? ' is-kbm' : ''}`}>
+                  {supportHint}
+                </span>
               </div>
             )
           })}

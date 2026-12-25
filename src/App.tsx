@@ -175,8 +175,8 @@ function newId() {
 function hasGameInfo(game: Game) {
   const hasData = Boolean(game.description || game.genres?.length || game.screenshots?.length)
   if (!hasData) return false
-  // Steam games refresh once when the artwork lookup expands (artVersion 2).
-  return !game.steamAppId || Boolean(game.artVersion && game.artVersion >= 2)
+  // Steam games refresh once when the artwork/info lookup expands (artVersion 3).
+  return !game.steamAppId || Boolean(game.artVersion && game.artVersion >= 3)
 }
 
 function driveLetterForPath(path?: string) {
@@ -454,7 +454,8 @@ export default function App() {
         result.genres?.length ||
         result.screenshots?.length ||
         result.wideArtUrl ||
-        result.artVersion,
+        result.artVersion ||
+        result.controllerSupport,
     )
     if (result.error && !hasData) {
       setInfoState({ gameId: game.id, status: 'error', message: result.error })
@@ -477,6 +478,7 @@ export default function App() {
             coverUrl: result.coverUrl ?? item.coverUrl,
             wideArtUrl: result.wideArtUrl ?? item.wideArtUrl,
             artVersion: result.artVersion ?? item.artVersion,
+            controllerSupport: result.controllerSupport ?? item.controllerSupport,
             steamAppId: result.appId ?? item.steamAppId,
             infoFetchedAt: new Date().toISOString(),
           }

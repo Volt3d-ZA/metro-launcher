@@ -3606,7 +3606,9 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
     }
 
     try {
-      const inputProfile = await metroInput.resolveProfileForGame(gameId)
+      const inputProfile = await metroInput.resolveProfileForGame(gameId, {
+        controllerSupport: libraryGame?.controllerSupport,
+      })
       if (inputProfile) {
         inputSession = await metroInput.startInputSession({
           profile: inputProfile,

@@ -181,13 +181,21 @@ function normalizeConfig(raw) {
   }
 }
 
-function resolveProfileForGame(config, gameId) {
+function resolveProfileForGame(config, gameId, options = {}) {
   if (!config || !config.enabled) return null
   const selection = config.gameProfiles ? config.gameProfiles[gameId] : undefined
   if (selection === 'none') return null
-  const wanted = selection && selection !== 'default' ? selection : config.globalProfileId
-  if (!wanted || wanted === 'none') return null
-  return config.profiles.find((profile) => profile.id === wanted) ?? null
+  const useDefault = !selection || selection === 'default'
+  if (useDefault) {
+    if (!config.globalProfileId || config.globalProfileId === 'none') return null
+    // Keyboard & mouse-only games have no native controller support. Do not
+    // push a virtual controller or translated controller input to them; Metro
+    // Input is simply skipped unless the user assigns a per-game override.
+    if (options.controllerSupport === 'none') return null
+    return config.profiles.find((profile) => profile.id === config.globalProfileId) ?? null
+  }
+  // Explicit per-game profile choices always win, even for KBM-only games.
+  return config.profiles.find((profile) => profile.id === selection) ?? null
 }
 
 function helperProfile(profile) {
@@ -867,9 +875,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
   }
 
-  async function resolveLaunchProfile(gameId) {
+  async function resolveLaunchProfile(gameId, options = {}) {
     const config = getConfigSync()
-    return resolveProfileForGame(config, gameId)
+    return resolveProfileForGame(config, gameId, options)
   }
 
   ipcMain.handle('input:get-config', () => getConfig())

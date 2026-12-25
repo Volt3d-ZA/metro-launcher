@@ -18,8 +18,12 @@ export interface GameInfoResult {
   /** High-resolution portrait cover art as a data URL when found. */
   coverUrl?: string
   artVersion?: number
+  /** Native controller support reported by Steam. */
+  controllerSupport?: ControllerSupport
   error?: string
 }
+
+export type ControllerSupport = 'full' | 'partial' | 'none'
 
 export interface AchievementSyncResult {
   ok: boolean
@@ -145,6 +149,8 @@ export interface Game {
   infoFetchedAt?: string
   /** Cover/artwork lookup version; bumped when higher-resolution sources are added. */
   artVersion?: number
+  /** Native controller support from Steam (none means KBM-only). */
+  controllerSupport?: ControllerSupport
   steamAppId?: number
   achievementSource?: 'steam' | 'emulator' | 'schema'
   achievementSteamId?: string

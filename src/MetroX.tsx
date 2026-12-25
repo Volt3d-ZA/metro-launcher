@@ -1226,7 +1226,7 @@ export default function MetroX({
     if (!infoGame) return
     if (
       (infoGame.description || infoGame.genres?.length || infoGame.screenshots?.length) &&
-      (!infoGame.steamAppId || (infoGame.artVersion ?? 0) >= 2)
+      (!infoGame.steamAppId || (infoGame.artVersion ?? 0) >= 3)
     )
       return
     onRequestInfo(infoGame)
