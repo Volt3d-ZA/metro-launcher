@@ -7,6 +7,7 @@
 
 const fs = require('fs')
 const fsp = require('fs/promises')
+const os = require('os')
 const path = require('path')
 const readline = require('readline')
 const { spawn, spawnSync, execFile } = require('child_process')
@@ -275,12 +276,45 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     return null
   }
 
+  // HidHide's installer creates a "HidHide Configuration Client" shortcut on
+  // the desktop. Metro installs HidHide automatically and configures it
+  // inside Metro, so remove that shortcut after running the HidHide setup.
+  function removeHidHideDesktopShortcut() {
+    const directories = new Set()
+    if (process.env.PUBLIC) directories.add(path.join(process.env.PUBLIC, 'Desktop'))
+    if (process.env.OneDrive) directories.add(path.join(process.env.OneDrive, 'Desktop'))
+    try {
+      directories.add(path.join(os.homedir(), 'Desktop'))
+    } catch {
+      /* best effort for the current user profile */
+    }
+    for (const directory of directories) {
+      try {
+        fs.rmSync(path.join(directory, 'HidHide Configuration Client.lnk'), { force: true })
+      } catch {
+        /* removing the shortcut is best effort */
+      }
+    }
+  }
+
+  function programFilesPathExists(...parts) {
+    const bases = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean)
+    return bases.some((base) => fs.existsSync(path.join(base, ...parts)))
+  }
+
   function driverStatus() {
     const vigemInstaller = installerPath('ViGEmBus_Setup.exe')
     const hidHideInstaller = installerPath('HidHide_Setup.exe')
+    // Require the installed driver files as well as the running service: an
+    // uninstall without a reboot can leave the kernel service running even
+    // though its files and uninstall entry are gone.
+    const vigemInstalled =
+      serviceRunning('ViGEmBus') &&
+      programFilesPathExists('Nefarius Software Solutions', 'ViGEm Bus Driver', 'ViGEmBus.sys')
+    const hidHideInstalled = serviceRunning('HidHide') && Boolean(hidHideCliPath())
     return {
-      vigem: serviceRunning('ViGEmBus'),
-      hidHide: serviceRunning('HidHide'),
+      vigem: vigemInstalled,
+      hidHide: hidHideInstalled,
       hidHideCli: hidHideCliPath(),
       helper: fs.existsSync(helperPath()),
       sdl: fs.existsSync(path.join(helperDir(), 'SDL3.dll')),
@@ -306,21 +340,68 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script],
         { windowsHide: true, timeout: 180000 },
-        (error) => resolve(!error),
+        (error) => {
+          // 3010 / 1641 mean the installer succeeded and needs a reboot.
+          const code = Number(error?.code)
+          resolve(!error || code === 3010 || code === 1641)
+        },
       )
     })
   }
 
+  // Runs a PowerShell script elevated (one UAC prompt). Used for HidHide so
+  // deleting the desktop shortcut happens with the same elevated token that
+  // installed it; a non-elevated process cannot remove files from the public
+  // desktop.
+  function runElevatedPowerShell(script, timeout = 180000) {
+    return new Promise((resolve) => {
+      const encoded = Buffer.from(script, 'utf16le').toString('base64')
+      const launcher =
+        `try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','${encoded}' ` +
+        `-Verb RunAs -Wait -PassThru -WindowStyle Hidden; exit $p.ExitCode } catch { exit 1 }`
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', launcher],
+        { windowsHide: true, timeout },
+        (error) => {
+          const code = Number(error?.code)
+          resolve(!error || code === 3010 || code === 1641)
+        },
+      )
+    })
+  }
+
+  function installHidHide(file, args) {
+    if (!fs.existsSync(file)) return Promise.resolve(false)
+    const quote = (value) => `'${String(value).replace(/'/g, "''")}'`
+    const inner = [
+      `$ErrorActionPreference = 'Stop'`,
+      `try {`,
+      `  $p = Start-Process -FilePath ${quote(file)} -ArgumentList ${args.map(quote).join(', ')} -Wait -PassThru -WindowStyle Hidden`,
+      `  $code = $p.ExitCode`,
+      `} catch { $code = 1 }`,
+      `foreach ($dir in @([Environment]::GetFolderPath('CommonDesktopDirectory'), [Environment]::GetFolderPath('Desktop'))) {`,
+      `  try { Remove-Item -LiteralPath (Join-Path $dir 'HidHide Configuration Client.lnk') -Force -ErrorAction SilentlyContinue } catch {}`,
+      `}`,
+      `exit $code`,
+    ].join('\n')
+    return runElevatedPowerShell(inner)
+  }
+
   async function installDrivers() {
     const before = driverStatus()
+    // Both bundled setups are Advanced Installer bootstrappers: /exenoui hides
+    // the bootstrapper UI and /qn hides the inner MSI UI.
+    const silentArgs = ['/exenoui', '/qn', '/norestart']
     if (!before.vigem) {
-      const ok = await runElevatedInstaller(installerPath('ViGEmBus_Setup.exe'), ['/quiet', '/norestart'])
+      const ok = await runElevatedInstaller(installerPath('ViGEmBus_Setup.exe'), silentArgs)
       logLine(`[metro-input] ViGEmBus driver install ${ok ? 'finished' : 'did not complete'}`)
     }
     if (!before.hidHide) {
-      const ok = await runElevatedInstaller(installerPath('HidHide_Setup.exe'), ['/quiet', '/norestart'])
+      const ok = await installHidHide(installerPath('HidHide_Setup.exe'), silentArgs)
       logLine(`[metro-input] HidHide driver install ${ok ? 'finished' : 'did not complete'}`)
     }
+    removeHidHideDesktopShortcut()
     await delay(1200)
     return driverStatus()
   }

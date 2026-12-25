@@ -312,10 +312,10 @@ export default function InputMappingSettings({
           <div>
             <strong>Controller drivers are not fully installed.</strong>
             <p>
-              Metro bundles the official ViGEmBus and HidHide installers. Driver installation needs
-              Windows administrator approval; reconnect any controller that was connected during
-              setup (or restart Windows) so HidHide can filter it. The game still launches without
-              the drivers.
+              Metro installs the bundled ViGEmBus and HidHide drivers automatically during setup.
+              If they are still missing, install them here with Windows administrator approval, then
+              reconnect any controller that was connected during setup (or restart Windows) so
+              HidHide can filter it. The game still launches without the drivers.
             </p>
           </div>
           <button className="primary-button" disabled={busy} onClick={() => void installDrivers()}>

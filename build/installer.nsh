@@ -96,6 +96,47 @@
     CreateDirectory "$APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"
     CreateShortcut "$APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Metro.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--startup"
   metroStartupInstalled:
+  ; Bundle ViGEmBus and HidHide so Metro Input works on a fresh PC without a
+  ; separate manual driver setup. Both installers are Advanced Installer EXE
+  ; bootstrappers: /exenoui hides the bootstrapper UI, /qn hides the MSI UI.
+  !insertmacro installMetroInputDrivers
+!macroend
+
+!macro installMetroInputDrivers
+  ; ViGEmBus provides the virtual Xbox 360 controller. Check the installed
+  ; driver files as well as the service: an uninstall without a reboot can
+  ; leave the service entry behind, which must not make setup skip the driver.
+  IfFileExists "$PROGRAMFILES64\Nefarius Software Solutions\ViGEm Bus Driver\ViGEmBus.sys" 0 metroVigemInstall
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" query ViGEmBus'
+    Pop $R9
+    Pop $R8
+    StrCmp $R9 "0" metroVigemPresent
+  metroVigemInstall:
+    IfFileExists "$INSTDIR\resources\MetroInput\drivers\ViGEmBus_Setup.exe" 0 metroVigemPresent
+      DetailPrint "Installing ViGEmBus for Metro Input..."
+      ExecWait '"$INSTDIR\resources\MetroInput\drivers\ViGEmBus_Setup.exe" /exenoui /qn /norestart' $R9
+      DetailPrint "ViGEmBus installer exit code: $R9"
+  metroVigemPresent:
+
+  ; HidHide hides the physical controller from games while Metro Input maps it.
+  IfFileExists "$PROGRAMFILES64\Nefarius Software Solutions\HidHide\x64\HidHideCLI.exe" 0 metroHidHideInstall
+    nsExec::ExecToStack '"$SYSDIR\sc.exe" query HidHide'
+    Pop $R9
+    Pop $R8
+    StrCmp $R9 "0" metroHidHideInstalled
+  metroHidHideInstall:
+    IfFileExists "$INSTDIR\resources\MetroInput\drivers\HidHide_Setup.exe" 0 metroHidHideInstalled
+      DetailPrint "Installing HidHide for Metro Input..."
+      ExecWait '"$INSTDIR\resources\MetroInput\drivers\HidHide_Setup.exe" /exenoui /qn /norestart' $R9
+      DetailPrint "HidHide installer exit code: $R9"
+  metroHidHideInstalled:
+
+  ; HidHide's installer creates this desktop shortcut. Metro Input is
+  ; configured inside Metro, so setup must not leave an extra desktop icon.
+  SetShellVarContext all
+  Delete "$DESKTOP\HidHide Configuration Client.lnk"
+  SetShellVarContext current
+  Delete "$DESKTOP\HidHide Configuration Client.lnk"
 !macroend
 
 !macro removeLegacySail
