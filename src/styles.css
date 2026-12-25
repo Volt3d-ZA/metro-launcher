@@ -3839,6 +3839,13 @@ input:focus-visible {
   outline: none;
 }
 
+/* With a controller connected, MetroX is controller-driven: hide the mouse
+   cursor along with the keyboard/mouse button hints. */
+.metrox[data-controller='true'],
+.metrox[data-controller='true'] * {
+  cursor: none !important;
+}
+
 /* MetroX appearance preferences (set in the MetroX control deck). */
 
 .metrox[data-backdrop='minimal'] {

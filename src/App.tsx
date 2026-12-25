@@ -864,6 +864,7 @@ export default function App() {
   const exitMetroX = () => {
     setMetroXLaunchFx(null)
     setMetroX(false)
+    void api.window.clearMetroXReturn().catch(() => undefined)
     void api.window.releaseLaunchSplash().catch(() => undefined)
     void api.window.hideFullscreenCover().catch(() => undefined)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
@@ -871,9 +872,9 @@ export default function App() {
 
   // Console-style game launch handoff: keep the fullscreen cover artwork above
   // the incoming game, then fade it straight into the now-focused game window
-  // and minimize Metro. The window stays covered/invisible throughout so the
-  // desktop never flashes between them.
-  const handoffMetroXToGame = async () => {
+  // and minimize Metro. MetroX stays mounted in the background; when the game
+  // closes the main process restores and focuses it fullscreen again.
+  const handoffMetroXToGame = async (gameId: string | null) => {
     setMetroXLaunchFx(null)
     void api.window.hideFullscreenCover().catch(() => undefined)
     let fadeMs = 420
@@ -887,6 +888,8 @@ export default function App() {
       handedOff = await api.window.handoffToGame({
         fadeMs,
         wasFullscreen: metroXWasFullscreen.current,
+        profileId: profileState?.activeId,
+        gameId: gameId ?? undefined,
       })
     } catch {
       handedOff = false
@@ -904,7 +907,6 @@ export default function App() {
         /* minimizing is best effort */
       }
     }
-    setMetroX(false)
   }
 
   const openGameFromMetroX = (game: Game) => {
@@ -1781,7 +1783,7 @@ export default function App() {
           }}
           wishlist={wishlist}
           onRequestInfo={fetchInfoForGame}
-          onGameHandoff={() => void handoffMetroXToGame()}
+          onGameHandoff={(gameId) => handoffMetroXToGame(gameId)}
           inputConfig={inputConfig}
           onToggleMetroInput={handleToggleMetroInput}
           theme={theme}

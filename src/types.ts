@@ -434,7 +434,10 @@ export interface LauncherAPI {
     handoffToGame: (options?: {
       fadeMs?: number
       wasFullscreen?: boolean
+      profileId?: string
+      gameId?: string
     }) => Promise<boolean>
+    clearMetroXReturn: () => Promise<boolean>
     watchGameFocus: (profileId: string, gameId: string) => Promise<boolean>
     stopGameFocusWatch: () => Promise<boolean>
   }

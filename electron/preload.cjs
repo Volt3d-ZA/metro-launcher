@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('launcher', {
     holdLaunchSplash: () => ipcRenderer.invoke('window:hold-launch-splash'),
     releaseLaunchSplash: () => ipcRenderer.invoke('window:release-launch-splash'),
     handoffToGame: (options) => ipcRenderer.invoke('window:handoff-to-game', options),
+    clearMetroXReturn: () => ipcRenderer.invoke('window:clear-metrox-return'),
     watchGameFocus: (profileId, gameId) =>
       ipcRenderer.invoke('window:watch-game-focus', profileId, gameId),
     stopGameFocusWatch: () => ipcRenderer.invoke('window:stop-game-focus-watch'),

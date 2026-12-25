@@ -34,6 +34,7 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 
 let mainWindow = null
 let controllerBridgeActive = false
+let activeMetroXHandoff = null
 let profilesCache = null
 let preferencesCache = null
 const fileVersionCache = new Map()
@@ -3441,6 +3442,13 @@ async function handleChildExit(key, entry, info) {
 async function finishGameSession(key, entry, options = {}) {
   if (entry.finished) return
   entry.finished = true
+  const returnToMetroX = Boolean(entry.returnToMetroX)
+  entry.returnToMetroX = false
+  if (returnToMetroX) {
+    // Bring MetroX back immediately when a MetroX-launched game closes; the
+    // remaining save/achievement work runs in the background.
+    void restoreMetroXAfterGame()
+  }
   if (entry.visibleTimer) {
     clearTimeout(entry.visibleTimer)
     entry.visibleTimer = null
@@ -4186,50 +4194,134 @@ ipcMain.handle('window:release-launch-splash', (event) => {
   win.setOpacity(1)
   return true
 })
-ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
-  stopGameFocusWatcher()
-  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
-  if (!win || win.isDestroyed()) return false
-  const targetFullscreen = Boolean(options?.wasFullscreen)
+// Console-style return to MetroX: after a game launched from MetroX closes,
+// restore and focus the launcher fullscreen with the mounted MetroX UI. Wait
+// for a handoff fade/minimize to finish first so a very short game cannot be
+// minimized after this restore runs.
+async function restoreMetroXAfterGame() {
+  if (isQuitting) return
+  if (activeMetroXHandoff) {
+    try {
+      await activeMetroXHandoff
+    } catch {
+      /* handoff failure is handled by its own fallback */
+    }
+  }
+  if (isQuitting) return
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return
   try {
-    // Keep the cover above the incoming game while it fades out, revealing
-    // the already-focused game underneath instead of the desktop.
+    win.setIgnoreMouseEvents(false)
+    win.setOpacity(0)
+    // Stay above the closing game/desktop while handing focus back to MetroX.
     win.setAlwaysOnTop(true, 'screen-saver')
+    if (!win.isFullScreen()) {
+      const settled = waitForWindowTransition(win, 'enter-full-screen', 900)
+      win.setFullScreen(true)
+      await Promise.race([settled, sleepFor(1000)])
+    }
+    if (win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    if (!win.isVisible()) win.show()
     win.moveTop()
-    win.setIgnoreMouseEvents(true)
-    await fadeWindowForGame(win, options?.fadeMs)
-    if (win.isDestroyed()) return false
-    await sleepFor(16)
-    if (!win.isDestroyed() && win.isFullScreen() !== targetFullscreen) {
-      const transition = targetFullscreen ? 'enter-full-screen' : 'leave-full-screen'
-      const settled = waitForWindowTransition(win, transition, 1000)
-      win.setFullScreen(targetFullscreen)
-      await settled
-    }
-    if (win.isDestroyed()) return false
-    // Opacity is 0 while the fullscreen state is restored and the window is
-    // minimized, so the window manager never paints the desktop or launcher.
-    win.minimize()
-    await sleepFor(40)
+    win.show()
+    win.focus()
+    await sleepFor(45)
     if (!win.isDestroyed()) {
-      win.setAlwaysOnTop(false)
-      win.setIgnoreMouseEvents(false)
       win.setOpacity(1)
+      win.moveTop()
+      win.focus()
+      for (let attempt = 0; attempt < 8 && !win.isDestroyed() && !win.isFocused(); attempt += 1) {
+        await sleepFor(50)
+        if (win.isDestroyed()) break
+        win.moveTop()
+        win.focus()
+      }
+      if (!win.isDestroyed()) {
+        win.setAlwaysOnTop(false)
+        win.setIgnoreMouseEvents(false)
+        win.focus()
+      }
     }
-    return true
   } catch {
     if (!win.isDestroyed()) {
       try {
         win.setAlwaysOnTop(false)
         win.setIgnoreMouseEvents(false)
         win.setOpacity(1)
-        win.minimize()
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
       } catch {
         /* best effort */
       }
     }
-    return false
   }
+}
+
+ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
+  stopGameFocusWatcher()
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  if (!win || win.isDestroyed()) return false
+  const profileId = typeof options?.profileId === 'string' ? options.profileId : ''
+  const gameId = typeof options?.gameId === 'string' ? options.gameId : ''
+  if (profileId && gameId) {
+    const entry = runningGames.get(`${profileId}:${gameId}`)
+    if (entry) entry.returnToMetroX = true
+  }
+  const targetFullscreen = Boolean(options?.wasFullscreen)
+  const work = (async () => {
+    try {
+      // Keep the cover above the incoming game while it fades out, revealing
+      // the already-focused game underneath instead of the desktop.
+      win.setAlwaysOnTop(true, 'screen-saver')
+      win.moveTop()
+      win.setIgnoreMouseEvents(true)
+      await fadeWindowForGame(win, options?.fadeMs)
+      if (win.isDestroyed()) return false
+      await sleepFor(16)
+      if (!win.isDestroyed() && win.isFullScreen() !== targetFullscreen) {
+        const transition = targetFullscreen ? 'enter-full-screen' : 'leave-full-screen'
+        const settled = waitForWindowTransition(win, transition, 1000)
+        win.setFullScreen(targetFullscreen)
+        await settled
+      }
+      if (win.isDestroyed()) return false
+      // Opacity is 0 while the fullscreen state is restored and the window is
+      // minimized, so the window manager never paints the desktop or launcher.
+      win.minimize()
+      await sleepFor(40)
+      if (!win.isDestroyed()) {
+        win.setAlwaysOnTop(false)
+        win.setIgnoreMouseEvents(false)
+        win.setOpacity(1)
+      }
+      return true
+    } catch {
+      if (!win.isDestroyed()) {
+        try {
+          win.setAlwaysOnTop(false)
+          win.setIgnoreMouseEvents(false)
+          win.setOpacity(1)
+          win.minimize()
+        } catch {
+          /* best effort */
+        }
+      }
+      return false
+    }
+  })()
+  activeMetroXHandoff = work
+  try {
+    return await work
+  } finally {
+    if (activeMetroXHandoff === work) activeMetroXHandoff = null
+  }
+})
+
+ipcMain.handle('window:clear-metrox-return', () => {
+  for (const entry of runningGames.values()) entry.returnToMetroX = false
+  return true
 })
 
 ipcMain.handle('window:minimize', () => {

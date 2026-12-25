@@ -585,6 +585,7 @@ const browserApi: LauncherAPI = {
     holdLaunchSplash: async () => false,
     releaseLaunchSplash: async () => true,
     handoffToGame: async () => false,
+    clearMetroXReturn: async () => true,
     watchGameFocus: async () => false,
     stopGameFocusWatch: async () => true,
   },

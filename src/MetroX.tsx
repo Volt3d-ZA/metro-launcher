@@ -552,8 +552,8 @@ interface MetroXProps {
   onOpenLibrary: (game: Game) => void
   onAddGame: (category?: GameCategory) => void
   onRequestInfo: (game: Game) => void
-  /** Leaves MetroX and minimizes Metro so the launched game takes over. */
-  onGameHandoff: () => void
+  /** Leaves MetroX visually for the game and minimizes Metro; returns when the handoff settles. */
+  onGameHandoff: (gameId: string | null) => void | Promise<void>
   /** Shared Metro Input config so the per-game toggle stays in sync with Metro/Settings. */
   inputConfig: InputConfig | null
   onToggleMetroInput: (game: Game) => void
@@ -624,6 +624,7 @@ export default function MetroX({
   type LaunchPhase = 'idle' | 'pending' | 'waiting' | 'leaving'
   const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('idle')
   const [launchGameId, setLaunchGameId] = useState<string | null>(null)
+  const launchGameIdRef = useRef<string | null>(null)
   const launchPhaseRef = useRef<LaunchPhase>('idle')
   const launchFlowRef = useRef(0)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
@@ -1203,7 +1204,15 @@ export default function MetroX({
   const beginLeavingMetroX = (flow: number) => {
     if (launchFlowRef.current !== flow || launchPhaseRef.current !== 'waiting') return
     setLaunchStage('leaving')
-    onGameHandoff()
+    void Promise.resolve(onGameHandoff(launchGameIdRef.current)).finally(() => {
+      if (launchFlowRef.current !== flow) return
+      // MetroX stays mounted in the background while the game runs. Clear the
+      // launch splash/phase once the fade handoff has settled so the same UI
+      // is ready when the main process restores it after the game closes.
+      launchGameIdRef.current = null
+      setLaunchGameId(null)
+      setLaunchStage('idle')
+    })
   }
 
   const startLaunch = async (game: Game) => {
@@ -1211,6 +1220,7 @@ export default function MetroX({
     setSidebarOpen(false)
     setSidebarFocus(0)
     const flow = ++launchFlowRef.current
+    launchGameIdRef.current = game.id
     setLaunchGameId(game.id)
     setLaunchStage('pending')
     playMetroXSound('confirm')
@@ -1223,6 +1233,7 @@ export default function MetroX({
     }
     if (launchFlowRef.current !== flow) return
     if (!result || !result.ok) {
+      launchGameIdRef.current = null
       setLaunchGameId(null)
       setLaunchStage('idle')
       return
@@ -2439,6 +2450,7 @@ export default function MetroX({
       className="metrox"
       style={rootStyle}
       data-metrox-theme={preferences.metroxTheme}
+      data-controller={controller ? 'true' : undefined}
       data-tab={tab}
       data-backdrop={preferences.backdrop}
       data-art-brightness={preferences.artBrightness}
@@ -2896,7 +2908,7 @@ export default function MetroX({
               autoFocus
             >
               CLOSE
-              <kbd>ESC</kbd>
+              {!controller && <kbd>ESC</kbd>}
               {controller && (
                 <ControllerGlyph
                   kind={controller.kind}
@@ -3179,11 +3191,13 @@ export default function MetroX({
                 <span>Browse cards</span>
               </span>
             )}
-            <span className="metrox-details-hint">
-              <kbd>←</kbd>
-              <kbd>→</kbd>
-              <span>Browse cards</span>
-            </span>
+            {!controller && (
+              <span className="metrox-details-hint">
+                <kbd>←</kbd>
+                <kbd>→</kbd>
+                <span>Browse cards</span>
+              </span>
+            )}
             {controller && (
               <span className="metrox-details-hint">
                 <ControllerGlyph kind={controller.kind} button="metroInput" />
@@ -3210,21 +3224,27 @@ export default function MetroX({
                 <span>Return to shelf</span>
               </span>
             )}
-            <span className="metrox-details-hint">
-              <kbd>↑</kbd>
-              <span>Return to shelf</span>
-            </span>
+            {!controller && (
+              <span className="metrox-details-hint">
+                <kbd>↑</kbd>
+                <span>Return to shelf</span>
+              </span>
+            )}
             {controller && (
               <span className="metrox-details-hint">
                 <ControllerGlyph kind={controller.kind} button="back" />
                 <span>Close</span>
               </span>
             )}
-            <span className="metrox-details-hint">
-              <kbd>ESC</kbd>
-              <span>Close</span>
-            </span>
-            <span className="metrox-details-hint is-muted">Click outside to close</span>
+            {!controller && (
+              <>
+                <span className="metrox-details-hint">
+                  <kbd>ESC</kbd>
+                  <span>Close</span>
+                </span>
+                <span className="metrox-details-hint is-muted">Click outside to close</span>
+              </>
+            )}
           </footer>
         </div>
       )}
