@@ -385,7 +385,7 @@ export function useMetroXGamepad(
     window.addEventListener('gamepaddisconnected', onDisconnected)
 
     // Ask the main process to keep the native SDL input bridge running while
-    // MetroX is open (it may already be running for the Home button option).
+    // MetroX is open.
     ensureNativeControllerBridge()
     void api.setControllerBridgeActive(true).catch(() => undefined)
 

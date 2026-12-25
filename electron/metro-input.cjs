@@ -223,7 +223,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot, log, guideTestMode = false }) {
+function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot, log, padTestMode = false }) {
   const logLine = (message) => {
     try {
       void Promise.resolve(log ? log(message) : null).catch(() => undefined)
@@ -507,49 +507,51 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   }
 
   let activeSession = null
-  let homeListener = null
-  let homeListenerDesired = false
-  let homeGuideHandler = null
-  let homePadHandler = null
+  let padListener = null
+  let padListenerDesired = false
+  let padStateHandler = null
   let latestPadState = { connected: false }
-  let homeRestartTimer = null
-  const homeTestMode = Boolean(guideTestMode)
+  let padRestartTimer = null
+  const testMode = Boolean(padTestMode)
 
-  function publishHomePad(state, listener) {
+  function publishPad(state, listener) {
     latestPadState = state
     if (listener) listener.padConnected = Boolean(state && state.connected)
     try {
-      if (homePadHandler) homePadHandler(state)
+      if (padStateHandler) padStateHandler(state)
     } catch (error) {
       logLine(`[controller-bridge] pad handler failed: ${error?.message || error}`)
     }
   }
 
-  function disconnectHomePad(listener) {
+  function disconnectPad(listener) {
     if (listener && !listener.padConnected && !latestPadState.connected) return
-    publishHomePad({ connected: false }, listener)
+    publishPad({ connected: false }, listener)
   }
 
-  function homeListenerArgs() {
-    return homeTestMode ? ['--guide-watch', '--test-guide'] : ['--guide-watch']
+  function padListenerArgs() {
+    // MetroInput.exe --guide-watch streams the physical pad through SDL3 for
+    // MetroX's controller bridge. --test-guide also enables the test-pad
+    // command used by automated tests.
+    return testMode ? ['--guide-watch', '--test-guide'] : ['--guide-watch']
   }
 
-  function startHomeListener() {
-    if (homeListener) return
+  function startPadListener() {
+    if (padListener) return
     if (!fs.existsSync(helperPath())) {
-      logLine('[controller-home] native helper is missing; Home button listener unavailable')
+      logLine('[controller-bridge] native helper is missing; pad bridge unavailable')
       return
     }
-    if (homeRestartTimer) {
-      clearTimeout(homeRestartTimer)
-      homeRestartTimer = null
+    if (padRestartTimer) {
+      clearTimeout(padRestartTimer)
+      padRestartTimer = null
     }
     latestPadState = { connected: false }
     let child
     try {
-      child = spawn(helperPath(), homeListenerArgs(), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      child = spawn(helperPath(), padListenerArgs(), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     } catch (error) {
-      logLine(`[controller-home] listener could not start: ${error?.message || error}`)
+      logLine(`[controller-bridge] listener could not start: ${error?.message || error}`)
       return
     }
     const listener = {
@@ -558,10 +560,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       sdl: null,
       stopping: false,
       stderr: '',
-      lastGuideAt: 0,
       padConnected: false,
     }
-    homeListener = listener
+    padListener = listener
     const reader = readline.createInterface({ input: child.stdout })
     reader.on('line', (line) => {
       let message
@@ -574,19 +575,8 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       if (message.type === 'ready') {
         listener.ready = true
         listener.sdl = message.sdl !== false
-        logLine(`[controller-home] listener ready (sdl=${listener.sdl}${homeTestMode ? ', test mode' : ''})`)
-        if (!listener.sdl) logLine('[controller-home] SDL gamepad input unavailable; Home button cannot be detected')
-      } else if (message.type === 'guide') {
-        const now = Date.now()
-        if (now - listener.lastGuideAt < 350) return
-        listener.lastGuideAt = now
-        const label = message.name ? ` on "${message.name}"` : ''
-        logLine(`[controller-home] Home button pressed${label}${message.test ? ' (simulated)' : ''}`)
-        try {
-          if (homeGuideHandler) homeGuideHandler(message)
-        } catch (error) {
-          logLine(`[controller-home] Home button handler failed: ${error?.message || error}`)
-        }
+        logLine(`[controller-bridge] listener ready (sdl=${listener.sdl}${testMode ? ', test mode' : ''})`)
+        if (!listener.sdl) logLine('[controller-bridge] SDL gamepad input unavailable; native pad bridge cannot stream input')
       } else if (message.type === 'pad') {
         const state = message.connected
           ? {
@@ -608,46 +598,48 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
               : '[controller-bridge] disconnected',
           )
         }
-        publishHomePad(state, listener)
+        publishPad(state, listener)
       } else if (message.type === 'error') {
-        logLine(`[controller-home] ${message.message || 'helper error'}`)
+        logLine(`[controller-bridge] ${message.message || 'helper error'}`)
       } else if (message.type === 'log') {
-        logLine(`[controller-home] ${message.message}`)
+        logLine(`[controller-bridge] ${message.message}`)
       }
+      // Native "guide" events are ignored: the controller Home / Guide button
+      // no longer opens MetroX.
     })
     child.stderr.on('data', (chunk) => {
       listener.stderr = (listener.stderr + String(chunk)).slice(-2000)
     })
     child.once('error', (error) => {
-      logLine(`[controller-home] listener error: ${error?.message || error}`)
+      logLine(`[controller-bridge] listener error: ${error?.message || error}`)
     })
     child.once('exit', (code) => {
-      if (homeListener === listener) homeListener = null
-      disconnectHomePad(listener)
+      if (padListener === listener) padListener = null
+      disconnectPad(listener)
       if (listener.stopping) return
       logLine(
-        `[controller-home] listener exited unexpectedly (code ${code}${listener.stderr.trim() ? `; ${listener.stderr.trim()}` : ''})`,
+        `[controller-bridge] listener exited unexpectedly (code ${code}${listener.stderr.trim() ? `; ${listener.stderr.trim()}` : ''})`,
       )
-      if (homeListenerDesired) {
-        homeRestartTimer = setTimeout(() => {
-          homeRestartTimer = null
-          if (homeListenerDesired && !homeListener) startHomeListener()
+      if (padListenerDesired) {
+        padRestartTimer = setTimeout(() => {
+          padRestartTimer = null
+          if (padListenerDesired && !padListener) startPadListener()
         }, 1500)
-        homeRestartTimer.unref?.()
+        padRestartTimer.unref?.()
       }
     })
   }
 
-  function stopHomeListener() {
-    if (homeRestartTimer) {
-      clearTimeout(homeRestartTimer)
-      homeRestartTimer = null
+  function stopPadListener() {
+    if (padRestartTimer) {
+      clearTimeout(padRestartTimer)
+      padRestartTimer = null
     }
-    const listener = homeListener
+    const listener = padListener
     if (!listener) return
-    homeListener = null
+    padListener = null
     listener.stopping = true
-    disconnectHomePad(listener)
+    disconnectPad(listener)
     try {
       if (listener.child.exitCode === null) {
         listener.child.stdin.write('{"type":"stop"}\n')
@@ -660,19 +652,19 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       if (listener.child.exitCode === null) killChildSync(listener.child)
     }, 900)
     timer.unref?.()
-    logLine('[controller-home] Home button listener stopped')
+    logLine('[controller-bridge] listener stopped')
   }
 
-  function stopHomeListenerSync() {
-    if (homeRestartTimer) {
-      clearTimeout(homeRestartTimer)
-      homeRestartTimer = null
+  function stopPadListenerSync() {
+    if (padRestartTimer) {
+      clearTimeout(padRestartTimer)
+      padRestartTimer = null
     }
-    const listener = homeListener
+    const listener = padListener
     if (!listener) return
-    homeListener = null
+    padListener = null
     listener.stopping = true
-    disconnectHomePad(listener)
+    disconnectPad(listener)
     try {
       if (listener.child.exitCode === null) {
         try {
@@ -687,26 +679,14 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
   }
 
-  function configureHomeButton({ enabled, onGuide, onPad } = {}) {
-    if (typeof onGuide === 'function') homeGuideHandler = onGuide
-    if (typeof onPad === 'function') homePadHandler = onPad
-    homeListenerDesired = Boolean(enabled)
-    if (!homeListenerDesired) {
-      stopHomeListener()
+  function configurePadBridge({ enabled, onPad } = {}) {
+    if (typeof onPad === 'function') padStateHandler = onPad
+    padListenerDesired = Boolean(enabled)
+    if (!padListenerDesired) {
+      stopPadListener()
       return
     }
-    startHomeListener()
-  }
-
-  function getHomeButtonStatus() {
-    return {
-      enabled: homeListenerDesired,
-      running: Boolean(homeListener),
-      ready: Boolean(homeListener?.ready),
-      sdl: homeListener?.sdl ?? null,
-      testMode: homeTestMode,
-      padConnected: Boolean(latestPadState?.connected),
-    }
+    startPadListener()
   }
 
   function getControllerState() {
@@ -714,7 +694,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   }
 
   function simulatePadForTest(input) {
-    if (!homeTestMode || !homeListener || homeListener.child.exitCode !== null) return false
+    if (!testMode || !padListener || padListener.child.exitCode !== null) return false
     try {
       const payload = {
         type: 'test-pad',
@@ -722,17 +702,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
         buttons: Array.isArray(input && input.buttons) ? input.buttons.map(String) : [],
         axes: Array.isArray(input && input.axes) ? input.axes.map(Number) : [0, 0, 0, 0],
       }
-      homeListener.child.stdin.write(JSON.stringify(payload) + '\n')
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  function simulateHomePressForTest() {
-    if (!homeTestMode || !homeListener || homeListener.child.exitCode !== null) return false
-    try {
-      homeListener.child.stdin.write('{"type":"test-guide"}\n')
+      padListener.child.stdin.write(JSON.stringify(payload) + '\n')
       return true
     } catch {
       return false
@@ -799,7 +769,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   }
 
   function stopAllSync() {
-    stopHomeListenerSync()
+    stopPadListenerSync()
     if (activeSession) stopInputSessionSync(activeSession)
   }
 
@@ -1000,9 +970,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     stopInputSession,
     stopAllSync,
     getActiveSessionInfo,
-    configureHomeButton,
-    getHomeButtonStatus,
-    simulateHomePressForTest,
+    configurePadBridge,
     getControllerState,
     simulatePadForTest,
   }

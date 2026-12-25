@@ -264,7 +264,6 @@ export type UpdateState =
 export interface AppPreferences {
   startMinimized: boolean
   launchIntoMetroX: boolean
-  controllerHomeOpensMetroX: boolean
 }
 
 export interface UpdateStatus {
@@ -403,8 +402,6 @@ export interface LauncherAPI {
   getPreferences: () => Promise<AppPreferences>
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   setLaunchIntoMetroX: (launchIntoMetroX: boolean) => Promise<AppPreferences>
-  setControllerHomeOpensMetroX: (enabled: boolean) => Promise<AppPreferences>
-  onOpenMetroX: (callback: (payload?: { source?: string }) => void) => () => void
   getNativeControllerState: () => Promise<NativeControllerState>
   setControllerBridgeActive: (active: boolean) => Promise<boolean>
   onNativeControllerState: (callback: (state: NativeControllerState) => void) => () => void

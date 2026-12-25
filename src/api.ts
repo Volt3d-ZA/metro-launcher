@@ -68,10 +68,9 @@ function browserPreferences(): AppPreferences {
     return {
       startMinimized: Boolean(parsed.startMinimized),
       launchIntoMetroX: Boolean(parsed.launchIntoMetroX),
-      controllerHomeOpensMetroX: parsed.controllerHomeOpensMetroX !== false,
     }
   } catch {
-    return { startMinimized: false, launchIntoMetroX: false, controllerHomeOpensMetroX: true }
+    return { startMinimized: false, launchIntoMetroX: false }
   }
 }
 
@@ -519,12 +518,6 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
     return next
   },
-  setControllerHomeOpensMetroX: async (enabled) => {
-    const next = { ...browserPreferences(), controllerHomeOpensMetroX: Boolean(enabled) }
-    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
-    return next
-  },
-  onOpenMetroX: () => () => undefined,
   getNativeControllerState: async (): Promise<NativeControllerState> => ({ connected: false }),
   setControllerBridgeActive: async () => false,
   onNativeControllerState: () => () => undefined,

@@ -18,7 +18,8 @@ const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login
 
 const isDev = !app.isPackaged
 const launchedFromStartup = process.argv.includes('--startup')
-const guideTestMode = process.argv.includes('--test-guide')
+const padTestMode =
+  process.argv.includes('--test-pad') || process.argv.includes('--test-guide')
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
 const profilesPath = path.join(userDataPath, 'profiles.json')
@@ -32,8 +33,6 @@ const gameBackupStatusPath = path.join(saveBackupDir, 'last-backups.json')
 const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '#4dd0e1']
 
 let mainWindow = null
-let pendingGuideOpen = false
-let lastGuideOpenAt = 0
 let controllerBridgeActive = false
 let profilesCache = null
 let preferencesCache = null
@@ -112,7 +111,6 @@ async function readJsonFile(filePath, fallback) {
 const DEFAULT_PREFERENCES = {
   startMinimized: false,
   launchIntoMetroX: false,
-  controllerHomeOpensMetroX: true,
 }
 
 function normalizePreferences(value) {
@@ -120,9 +118,6 @@ function normalizePreferences(value) {
   const preferences = {
     startMinimized: Boolean(source.startMinimized),
     launchIntoMetroX: Boolean(source.launchIntoMetroX),
-    // Opt-out: when a connected controller's Home / Guide / PS button is
-    // pressed, MetroX opens (starting or focusing Metro when needed).
-    controllerHomeOpensMetroX: source.controllerHomeOpensMetroX !== false,
   }
   // Keep "not chosen yet" distinct from an explicit off so the first launch
   // can adopt an existing Run entry.
@@ -183,7 +178,7 @@ const metroInput = require('./metro-input.cjs').initialize({
   resourcesPath: process.resourcesPath,
   appRoot: path.join(__dirname, '..'),
   log: logGamepad,
-  guideTestMode,
+  padTestMode,
 })
 
 // The installer cannot parse preferences.json, so it reads this marker when
@@ -2542,40 +2537,12 @@ function showMainWindow() {
   showRequested = false
   if (mainWindow.isMinimized()) mainWindow.restore()
   // A launch handoff restores these while minimized; make sure a manual
-  // restore (tray, second-instance shortcut, Home button) is interactive.
+  // restore (tray, second-instance shortcut) is interactive.
   mainWindow.setAlwaysOnTop(false)
   mainWindow.setIgnoreMouseEvents(false)
   mainWindow.setOpacity(1)
   mainWindow.show()
   mainWindow.focus()
-}
-
-// Sends the renderer request to enter MetroX. If the window is still loading,
-// the request is queued and sent once the page has finished loading.
-function sendOpenMetroXRequest() {
-  const win = mainWindow
-  if (!win || win.isDestroyed()) return false
-  if (win.webContents.isLoading()) {
-    pendingGuideOpen = true
-    return false
-  }
-  win.webContents.send('metrox:open', { source: 'controller-home' })
-  return true
-}
-
-function openMetroXFromControllerHome(details = {}) {
-  if (isQuitting) return
-  const now = Date.now()
-  if (now - lastGuideOpenAt < 350) return
-  lastGuideOpenAt = now
-  try {
-    const label = details && details.name ? ` on "${details.name}"` : ''
-    void logGamepad(`[controller-home] opening MetroX from Home button${label}`)
-  } catch {
-    /* logging is best effort */
-  }
-  showMainWindow()
-  sendOpenMetroXRequest()
 }
 
 function forwardNativeControllerState(state) {
@@ -2584,28 +2551,16 @@ function forwardNativeControllerState(state) {
   mainWindow.webContents.send('controller:native-state', state || { connected: false })
 }
 
-function syncControllerHomeListener() {
-  let guideEnabled = true
+function syncControllerBridgeListener() {
   try {
-    guideEnabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
-  } catch {
-    guideEnabled = true
-  }
-  try {
-    // The native watcher runs while Home-button opening is enabled and also
-    // while MetroX is open, where it streams the physical pad to the renderer
-    // independently of Chromium's Gamepad API / HidHide state.
-    metroInput.configureHomeButton({
-      enabled: guideEnabled || controllerBridgeActive,
-      onGuide: (details) => {
-        const enabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
-        if (!enabled) return
-        openMetroXFromControllerHome(details)
-      },
+    // While MetroX is open, the native watcher streams the physical pad to the
+    // renderer independently of Chromium's Gamepad API / HidHide state.
+    metroInput.configurePadBridge({
+      enabled: controllerBridgeActive,
       onPad: (state) => forwardNativeControllerState(state),
     })
   } catch (error) {
-    console.warn('Controller Home listener could not be configured:', error instanceof Error ? error.message : error)
+    console.warn('Controller bridge listener could not be configured:', error instanceof Error ? error.message : error)
   }
 }
 
@@ -2749,15 +2704,6 @@ function createWindow() {
     maybeFinishStartup()
   })
 
-  mainWindow.webContents.on('did-finish-load', () => {
-    if (!pendingGuideOpen) return
-    pendingGuideOpen = false
-    setTimeout(() => {
-      if (isQuitting) return
-      sendOpenMetroXRequest()
-    }, 900)
-  })
-
   // Closing the window keeps Metro running in the tray. Exit from the tray menu.
   mainWindow.on('close', (event) => {
     if (isQuitting) return
@@ -2898,9 +2844,9 @@ if (!isPrimaryInstance) {
     createTray()
     restartWatcher()
     setupAutoUpdater()
-    syncControllerHomeListener()
+    syncControllerBridgeListener()
     await logStartup(
-      `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}; controllerHome=${preferencesCache?.controllerHomeOpensMetroX !== false}`,
+      `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}`,
     )
     if (startInMetroX) {
       await logStartup(
@@ -2981,24 +2927,13 @@ ipcMain.handle('app:set-launch-into-metrox', (_event, launchIntoMetroX) =>
   savePreferences({ launchIntoMetroX: Boolean(launchIntoMetroX) }),
 )
 
-ipcMain.handle('app:set-controller-home-opens-metrox', async (_event, enabled) => {
-  const next = await savePreferences({ controllerHomeOpensMetroX: Boolean(enabled) })
-  syncControllerHomeListener()
-  return next
-})
-
-ipcMain.handle('controller-home:test-guide', () => {
-  if (preferencesCache && preferencesCache.controllerHomeOpensMetroX === false) return false
-  return metroInput.simulateHomePressForTest()
-})
-ipcMain.handle('controller-home:status', () => metroInput.getHomeButtonStatus())
 ipcMain.handle('controller:get-native-state', () => metroInput.getControllerState())
 ipcMain.handle('controller:set-bridge-active', (_event, active) => {
   controllerBridgeActive = Boolean(active)
-  syncControllerHomeListener()
+  syncControllerBridgeListener()
   return true
 })
-ipcMain.handle('controller-home:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
+ipcMain.handle('controller:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
 
 // -------------------------------------------------------------- save backup
 
