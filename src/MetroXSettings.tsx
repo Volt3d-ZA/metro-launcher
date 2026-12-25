@@ -1135,10 +1135,10 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                       <span className="metrox-preview-tabs">
                         <em>HOME</em>
                         <em>FAVORITES</em>
-                        <b>PC Games</b>
+                        <b>PC GAMES</b>
                         <em>ReComps</em>
-                        <em>Apps</em>
-                        <em>Wishlist</em>
+                        <em>APPS</em>
+                        <em>WISHLIST</em>
                       </span>
                       <span className="metrox-preview-bar-right">
                         {preferences.showClock && <em>18:42</em>}

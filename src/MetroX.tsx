@@ -41,14 +41,14 @@ type MetroXDetailsRail = 'achievements' | 'shots'
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
   { key: 'favorites', label: 'FAVORITES' },
-  { key: 'pc', label: 'PC Games' },
+  { key: 'pc', label: 'PC GAMES' },
   { key: 'recomp', label: 'ReComps' },
-  { key: 'app', label: 'Apps' },
-  { key: 'wishlist', label: 'Wishlist' },
+  { key: 'app', label: 'APPS' },
+  { key: 'wishlist', label: 'WISHLIST' },
 ]
 
 // HOME mirrors the Metro desktop top-bar tab, with FAVORITES sitting directly
-// to its right, followed by PC Games, ReComps, Apps, and Wishlist last.
+// to its right, followed by PC GAMES, ReComps, APPS, and WISHLIST last.
 const TABS: { key: MetroXTab; label: string }[] = [
   { key: 'home', label: 'HOME' },
   ...FILTERS,
@@ -1660,7 +1660,7 @@ export default function MetroX({
           return
         }
         if (event.key === 'Enter' || event.key === ' ') {
-          if (target?.closest('.metrox-wishlist-card button, .metrox-wishlist-refresh')) return
+          if (target?.closest('.metrox-wishlist-card button')) return
           event.preventDefault()
           pulseHint('confirm')
           openWishlistBestDeal()
@@ -2074,16 +2074,6 @@ export default function MetroX({
           <h1>Wishlist</h1>
           <p>{wishlistPriceSummary}</p>
         </div>
-        {wishlist.length > 0 && (
-          <button
-            type="button"
-            className="metrox-wishlist-refresh"
-            onClick={() => loadWishlistPrices(true)}
-            disabled={wishlistPriceLoading}
-          >
-            {wishlistPriceLoading ? 'CHECKING PRICES…' : 'REFRESH PRICES'}
-          </button>
-        )}
       </div>
       {controller && wishlist.length > 0 && (
         <div className="metrox-wishlist-hints">
