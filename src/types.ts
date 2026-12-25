@@ -230,6 +230,7 @@ export type UpdateState =
 export interface AppPreferences {
   startMinimized: boolean
   launchIntoMetroX: boolean
+  controllerHomeOpensMetroX: boolean
 }
 
 export interface UpdateStatus {
@@ -359,6 +360,8 @@ export interface LauncherAPI {
   getPreferences: () => Promise<AppPreferences>
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   setLaunchIntoMetroX: (launchIntoMetroX: boolean) => Promise<AppPreferences>
+  setControllerHomeOpensMetroX: (enabled: boolean) => Promise<AppPreferences>
+  onOpenMetroX: (callback: (payload?: { source?: string }) => void) => () => void
   logGamepad: (message: string) => Promise<void>
   /** Lets the app silently access PlayStation HID reports for controller rumble. */
   requestPlayStationHid: () => Promise<boolean>

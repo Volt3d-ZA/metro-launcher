@@ -18,6 +18,7 @@ const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login
 
 const isDev = !app.isPackaged
 const launchedFromStartup = process.argv.includes('--startup')
+const guideTestMode = process.argv.includes('--test-guide')
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
 const profilesPath = path.join(userDataPath, 'profiles.json')
@@ -31,6 +32,8 @@ const gameBackupStatusPath = path.join(saveBackupDir, 'last-backups.json')
 const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '#4dd0e1']
 
 let mainWindow = null
+let pendingGuideOpen = false
+let lastGuideOpenAt = 0
 let profilesCache = null
 let preferencesCache = null
 const fileVersionCache = new Map()
@@ -105,13 +108,20 @@ async function readJsonFile(filePath, fallback) {
   }
 }
 
-const DEFAULT_PREFERENCES = { startMinimized: false, launchIntoMetroX: false }
+const DEFAULT_PREFERENCES = {
+  startMinimized: false,
+  launchIntoMetroX: false,
+  controllerHomeOpensMetroX: true,
+}
 
 function normalizePreferences(value) {
   const source = value && typeof value === 'object' ? value : {}
   const preferences = {
     startMinimized: Boolean(source.startMinimized),
     launchIntoMetroX: Boolean(source.launchIntoMetroX),
+    // Opt-out: when a connected controller's Home / Guide / PS button is
+    // pressed, MetroX opens (starting or focusing Metro when needed).
+    controllerHomeOpensMetroX: source.controllerHomeOpensMetroX !== false,
   }
   // Keep "not chosen yet" distinct from an explicit off so the first launch
   // can adopt an existing Run entry.
@@ -172,6 +182,7 @@ const metroInput = require('./metro-input.cjs').initialize({
   resourcesPath: process.resourcesPath,
   appRoot: path.join(__dirname, '..'),
   log: logGamepad,
+  guideTestMode,
 })
 
 // The installer cannot parse preferences.json, so it reads this marker when
@@ -2533,6 +2544,51 @@ function showMainWindow() {
   mainWindow.focus()
 }
 
+// Sends the renderer request to enter MetroX. If the window is still loading,
+// the request is queued and sent once the page has finished loading.
+function sendOpenMetroXRequest() {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  if (win.webContents.isLoading()) {
+    pendingGuideOpen = true
+    return false
+  }
+  win.webContents.send('metrox:open', { source: 'controller-home' })
+  return true
+}
+
+function openMetroXFromControllerHome(details = {}) {
+  if (isQuitting) return
+  const now = Date.now()
+  if (now - lastGuideOpenAt < 350) return
+  lastGuideOpenAt = now
+  try {
+    const label = details && details.name ? ` on "${details.name}"` : ''
+    void logGamepad(`[controller-home] opening MetroX from Home button${label}`)
+  } catch {
+    /* logging is best effort */
+  }
+  showMainWindow()
+  sendOpenMetroXRequest()
+}
+
+function syncControllerHomeListener() {
+  let enabled = true
+  try {
+    enabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
+  } catch {
+    enabled = true
+  }
+  try {
+    metroInput.configureHomeButton({
+      enabled,
+      onGuide: (details) => openMetroXFromControllerHome(details),
+    })
+  } catch (error) {
+    console.warn('Controller Home listener could not be configured:', error instanceof Error ? error.message : error)
+  }
+}
+
 const LAUNCH_COVER_ACCENT = '#66c0f4'
 let launchCover = null
 let launchCoverReady = null
@@ -2672,6 +2728,15 @@ function createWindow() {
     maybeFinishStartup()
   })
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!pendingGuideOpen) return
+    pendingGuideOpen = false
+    setTimeout(() => {
+      if (isQuitting) return
+      sendOpenMetroXRequest()
+    }, 900)
+  })
+
   // Closing the window keeps Metro running in the tray. Exit from the tray menu.
   mainWindow.on('close', (event) => {
     if (isQuitting) return
@@ -2699,14 +2764,22 @@ if (!isPrimaryInstance) {
   app.quit()
 } else {
   app.on('second-instance', (_event, commandLine) => {
+    // A desktop shortcut created by Metro asks this running instance to launch
+    // the game through Metro instead of starting the game executable directly.
+    const shortcutGamePath = gamePathFromCommandLine(commandLine)
     // Both startup mechanisms pass --startup. If they race at sign-in, keep
     // the first instance quiet instead of popping its window open twice.
     const startupLaunch = Array.isArray(commandLine) && commandLine.includes('--startup')
     logStartup(
-      `Second instance ignored; startup=${startupLaunch}; argv=${JSON.stringify(
+      `Second instance ignored; startup=${startupLaunch}; shortcutGame=${shortcutGamePath ?? 'none'}; argv=${JSON.stringify(
         Array.isArray(commandLine) ? commandLine.slice(1) : [],
       )}`,
     )
+    if (shortcutGamePath) {
+      logStartup(`Shortcut launch requested: "${shortcutGamePath}"`)
+      void launchGameFromShortcut(shortcutGamePath)
+      return
+    }
     if (startupLaunch) return
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow()
   })
@@ -2785,19 +2858,38 @@ if (!isPrimaryInstance) {
       console.warn('Startup item sync failed:', error instanceof Error ? error.message : error)
     }
 
+    try {
+      const migratedShortcuts = await migrateLegacyDesktopShortcuts()
+      if (migratedShortcuts > 0) {
+        await logStartup(
+          `Migrated ${migratedShortcuts} legacy desktop shortcut(s) to launch through Metro`,
+        )
+      }
+    } catch (error) {
+      await logStartup(
+        `Legacy desktop shortcut migration failed: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
     Menu.setApplicationMenu(null)
     prepareLaunchCover()
     beginStartup()
     createTray()
     restartWatcher()
     setupAutoUpdater()
+    syncControllerHomeListener()
     await logStartup(
-      `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}`,
+      `Ready: tray=${Boolean(tray)}; hidden=${startHidden}; userData=${userDataPath}; controllerHome=${preferencesCache?.controllerHomeOpensMetroX !== false}`,
     )
     if (startInMetroX) {
       await logStartup(
         `Launch into MetroX: opening fullscreen (startup=${launchedFromStartup})`,
       )
+    }
+    const startupShortcutGamePath = gamePathFromCommandLine(process.argv)
+    if (startupShortcutGamePath) {
+      await logStartup(`Shortcut launch requested: "${startupShortcutGamePath}"`)
+      void launchGameFromShortcut(startupShortcutGamePath)
     }
 
     app.on('activate', () => {
@@ -2866,6 +2958,15 @@ ipcMain.handle('app:set-start-minimized', (_event, startMinimized) =>
 ipcMain.handle('app:set-launch-into-metrox', (_event, launchIntoMetroX) =>
   savePreferences({ launchIntoMetroX: Boolean(launchIntoMetroX) }),
 )
+
+ipcMain.handle('app:set-controller-home-opens-metrox', async (_event, enabled) => {
+  const next = await savePreferences({ controllerHomeOpensMetroX: Boolean(enabled) })
+  syncControllerHomeListener()
+  return next
+})
+
+ipcMain.handle('controller-home:test-guide', () => metroInput.simulateHomePressForTest())
+ipcMain.handle('controller-home:status', () => metroInput.getHomeButtonStatus())
 
 // -------------------------------------------------------------- save backup
 
@@ -3415,7 +3516,7 @@ async function finishGameSession(key, entry, options = {}) {
   ])
 }
 
-ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) => {
+async function launchGame(profileId, gameId, executablePath) {
   let state = null
   try {
     state = await getProfileState()
@@ -3560,7 +3661,70 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
       `${error instanceof Error ? error.message : String(error)}\n\nWindows could not create the game process. Check that the file is still accessible and not blocked by security software.`,
     )
   }
-})
+}
+
+ipcMain.handle('game:launch', (_event, profileId, gameId, executablePath) =>
+  launchGame(profileId, gameId, executablePath),
+)
+
+/**
+ * Launches a game requested by a Metro desktop shortcut. The game is matched
+ * against the profile libraries by executable path so its per-game controller
+ * profile, play time and save backups still apply; if it was removed from the
+ * library, the executable is launched under the active profile.
+ */
+async function launchGameFromShortcut(executablePath) {
+  const raw = normalizeCommandLinePath(executablePath)
+  if (!raw) return { ok: false, error: 'No game path was provided by the shortcut.' }
+  let resolved = raw
+  try {
+    resolved = path.resolve(raw)
+  } catch {
+    /* use the supplied path */
+  }
+
+  let state = null
+  try {
+    state = await getProfileState()
+  } catch {
+    state = null
+  }
+  if (!state || !state.activeId) {
+    return { ok: false, error: 'No profile is active.' }
+  }
+
+  const profileIds = []
+  if (Array.isArray(state.profiles)) {
+    for (const profile of state.profiles) {
+      if (profile && typeof profile.id === 'string' && profile.id) profileIds.push(profile.id)
+    }
+  }
+  const orderedIds = [state.activeId, ...profileIds.filter((id) => id !== state.activeId)]
+  const wanted = normalizePathForCompare(resolved)
+  for (const profileId of orderedIds) {
+    let games = []
+    try {
+      games = await readLibraryFile(profileId)
+    } catch {
+      games = []
+    }
+    const match = games.find(
+      (game) =>
+        game &&
+        typeof game.executablePath === 'string' &&
+        game.executablePath.trim() &&
+        normalizePathForCompare(game.executablePath) === wanted,
+    )
+    if (match) {
+      return launchGame(profileId, match.id, resolved)
+    }
+  }
+
+  // The shortcut outlived the library entry: still run it through Metro so
+  // the launcher process is always open first.
+  const fallbackId = `shortcut:${wanted}`
+  return launchGame(state.activeId, fallbackId, resolved)
+}
 
 ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
   try {
@@ -3631,6 +3795,138 @@ ipcMain.handle('game:open-folder', async (_event, targetPath) => {
   return result === ''
 })
 
+const SHORTCUT_DESCRIPTION_SUFFIX = ' - added by Metro'
+
+function normalizePathForCompare(value) {
+  try {
+    return path.resolve(String(value || '')).replace(/[\\/]+$/, '').toLowerCase()
+  } catch {
+    return String(value || '').replace(/[\\/]+$/, '').toLowerCase()
+  }
+}
+
+function normalizeCommandLinePath(value) {
+  let text = String(value || '').trim()
+  if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1)
+  return text.trim()
+}
+
+/** Reads the game executable path out of `--launch-game "<path>"` arguments. */
+function gamePathFromCommandLine(argv) {
+  if (!Array.isArray(argv)) return null
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = String(argv[index] ?? '')
+    if (arg === '--launch-game') {
+      // Chromium may insert its own --switches between the flag and the game
+      // path when Electron re-parses a second-instance command line.
+      for (let next = index + 1; next < argv.length; next += 1) {
+        const candidate = normalizeCommandLinePath(argv[next])
+        if (!candidate || candidate.startsWith('--')) continue
+        return candidate
+      }
+    } else if (arg.startsWith('--launch-game=')) {
+      const value = normalizeCommandLinePath(arg.slice('--launch-game='.length))
+      if (value) return value
+    }
+  }
+  return null
+}
+
+function shortcutLaunchArgs(executablePath) {
+  return `--launch-game="${String(executablePath).replace(/"/g, '')}"`
+}
+
+/** Reads the game path from a shortcut's raw Arguments string. */
+function gamePathFromShortcutArgs(argsText) {
+  const match = /(?:^|\s)--launch-game(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(String(argsText || ''))
+  if (!match) return null
+  const value = (match[1] || match[2] || match[3] || '').trim()
+  return value || null
+}
+
+/** Returns the game path a Metro shortcut launches, for both current and legacy shortcuts. */
+function gamePathFromShortcutDetails(details) {
+  if (!details || typeof details !== 'object') return null
+  const fromArgs = gamePathFromShortcutArgs(details.args)
+  if (fromArgs) return fromArgs
+  const description = typeof details.description === 'string' ? details.description : ''
+  const target = typeof details.target === 'string' ? details.target : ''
+  if (
+    target &&
+    description.endsWith(SHORTCUT_DESCRIPTION_SUFFIX) &&
+    normalizePathForCompare(target) !== normalizePathForCompare(process.execPath)
+  ) {
+    return target
+  }
+  return null
+}
+
+/**
+ * Desktop shortcuts created by Metro target Metro.exe and ask the running (or
+ * freshly started) Metro to launch the game, so Metro is always open before a
+ * game starts and its controller/play-time features stay active.
+ */
+function writeGameShortcut(shortcutPath, title, executablePath, operation = 'create') {
+  return shell.writeShortcutLink(shortcutPath, operation, {
+    target: process.execPath,
+    args: shortcutLaunchArgs(executablePath),
+    cwd: path.dirname(process.execPath),
+    description: `Play ${title}${SHORTCUT_DESCRIPTION_SUFFIX}`,
+    icon: executablePath,
+    iconIndex: 0,
+  })
+}
+
+/** Rewrites older Metro desktop shortcuts (direct-to-game-exe) to launch through Metro. */
+async function migrateLegacyDesktopShortcuts() {
+  if (process.platform !== 'win32') return 0
+  const desktopPath = app.getPath('desktop')
+  let entries = []
+  try {
+    entries = await fs.readdir(desktopPath, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  let migrated = 0
+  for (const entry of entries) {
+    if (!entry.isFile() || !/\.lnk$/i.test(entry.name)) continue
+    const shortcutPath = path.join(desktopPath, entry.name)
+    let details = null
+    try {
+      details = shell.readShortcutLink(shortcutPath)
+    } catch {
+      continue
+    }
+    if (
+      !details ||
+      typeof details.description !== 'string' ||
+      !details.description.endsWith(SHORTCUT_DESCRIPTION_SUFFIX)
+    ) {
+      continue
+    }
+    const target = typeof details.target === 'string' ? details.target : ''
+    if (!target || normalizePathForCompare(target) === normalizePathForCompare(process.execPath)) continue
+    if (gamePathFromShortcutArgs(details.args)) continue
+    try {
+      const stat = await fs.stat(target)
+      if (!stat.isFile()) continue
+    } catch {
+      continue
+    }
+    try {
+      const title =
+        details.description
+          .slice(0, -SHORTCUT_DESCRIPTION_SUFFIX.length)
+          .replace(/^Play\s+/i, '')
+          .trim() || path.basename(target, path.extname(target))
+      if (writeGameShortcut(shortcutPath, title, target, 'replace')) migrated += 1
+    } catch {
+      /* one locked or unreadable shortcut must not stop the others */
+    }
+  }
+  return migrated
+}
+
 ipcMain.handle('game:create-shortcut', async (_event, title, executablePath) => {
   if (process.platform !== 'win32') {
     return { ok: false, error: 'Desktop shortcuts are only supported on Windows.' }
@@ -3664,13 +3960,19 @@ ipcMain.handle('game:create-shortcut', async (_event, title, executablePath) => 
     for (;;) {
       try {
         await fs.access(shortcutPath)
-        let existingTarget = null
+        let existing = null
         try {
-          existingTarget = shell.readShortcutLink(shortcutPath).target
+          existing = shell.readShortcutLink(shortcutPath)
         } catch {
-          existingTarget = null
+          existing = null
         }
-        if (existingTarget && path.resolve(existingTarget) === target) break
+        const existingGamePath = existing ? gamePathFromShortcutDetails(existing) : null
+        if (
+          existingGamePath &&
+          normalizePathForCompare(existingGamePath) === normalizePathForCompare(target)
+        ) {
+          break
+        }
         shortcutPath = path.join(desktopPath, `${safeTitle} (${counter}).lnk`)
         counter += 1
       } catch {
@@ -3678,14 +3980,7 @@ ipcMain.handle('game:create-shortcut', async (_event, title, executablePath) => 
       }
     }
 
-    const created = shell.writeShortcutLink(shortcutPath, 'create', {
-      target,
-      cwd: path.dirname(target),
-      description: `Play ${gameTitle} — added by Metro`,
-      icon: target,
-      iconIndex: 0,
-    })
-
+    const created = writeGameShortcut(shortcutPath, gameTitle, target, 'create')
     if (!created) {
       return { ok: false, error: 'Windows could not create the desktop shortcut.' }
     }

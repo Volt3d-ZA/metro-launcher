@@ -916,7 +916,10 @@ namespace MetroInput
         private static readonly object CommandGate = new object();
         private static volatile bool running = true;
         private static bool simulate = false;
+        private static bool guideWatch = false;
+        private static bool testGuide = false;
         private static bool sdlReady = false;
+        private const int GuideButtonIndex = 5; // SDL_GAMEPAD_BUTTON_GUIDE
         private static readonly Dictionary<int, PadInfo> openedPads = new Dictionary<int, PadInfo>();
         private static readonly HashSet<int> ignoredVirtualIds = new HashSet<int>();
         private static int selectedPadId = -1;
@@ -930,6 +933,8 @@ namespace MetroInput
             foreach (string arg in args)
             {
                 if (string.Equals(arg, "--simulate", StringComparison.OrdinalIgnoreCase)) simulate = true;
+                else if (string.Equals(arg, "--guide-watch", StringComparison.OrdinalIgnoreCase)) guideWatch = true;
+                else if (string.Equals(arg, "--test-guide", StringComparison.OrdinalIgnoreCase)) testGuide = true;
             }
             try
             {
@@ -968,7 +973,15 @@ namespace MetroInput
                 { "type", "ready" },
                 { "sdl", sdlReady },
                 { "simulate", simulate },
+                { "guideWatch", guideWatch },
             });
+
+            if (guideWatch)
+            {
+                RunGuideWatch();
+                Shutdown();
+                return 0;
+            }
 
             if (!simulate && sdlReady)
             {
@@ -1013,6 +1026,74 @@ namespace MetroInput
             }
             Shutdown();
             return 0;
+        }
+
+        // Watches every connected physical controller for the Home / Guide / PS
+        // button without hijacking any other input. Used by Metro's optional
+        // "Home button opens MetroX" setting, and works while Metro is in the
+        // tray or another app has focus.
+        private static void RunGuideWatch()
+        {
+            var previous = new Dictionary<int, bool>();
+            DateTime lastRefresh = DateTime.MinValue;
+            while (running)
+            {
+                DrainCommands();
+                if (sdlReady)
+                {
+                    if ((DateTime.UtcNow - lastRefresh).TotalMilliseconds >= 250)
+                    {
+                        RefreshPads();
+                        lastRefresh = DateTime.UtcNow;
+                    }
+                    Native.SDL_PumpEvents();
+                    Native.SDL_UpdateGamepads();
+                    var seen = new HashSet<int>();
+                    var snapshot = new List<PadInfo>(openedPads.Values);
+                    foreach (PadInfo pad in snapshot)
+                    {
+                        if (!Native.SDL_GamepadConnected(pad.Handle)) continue;
+                        seen.Add(pad.Id);
+                        bool pressed = Native.SDL_GetGamepadButton(pad.Handle, GuideButtonIndex);
+                        bool was = false;
+                        previous.TryGetValue(pad.Id, out was);
+                        if (pressed && !was) EmitGuide(pad, false);
+                        previous[pad.Id] = pressed;
+                    }
+                    var stale = new List<int>();
+                    foreach (int id in previous.Keys)
+                    {
+                        if (!seen.Contains(id)) stale.Add(id);
+                    }
+                    foreach (int id in stale) previous.Remove(id);
+                }
+                Thread.Sleep(8);
+            }
+        }
+
+        private static void EmitGuide(PadInfo pad, bool simulated)
+        {
+            var payload = new Dictionary<string, object>
+            {
+                { "type", "guide" },
+                { "test", simulated },
+            };
+            if (pad != null)
+            {
+                payload["name"] = pad.Name;
+                payload["vendor"] = (int)pad.Vendor;
+                payload["product"] = (int)pad.Product;
+                payload["path"] = pad.Path ?? "";
+                payload["id"] = pad.Id;
+            }
+            else
+            {
+                payload["name"] = "Simulated Controller";
+                payload["vendor"] = 0;
+                payload["product"] = 0;
+                payload["path"] = "";
+            }
+            Out.Emit(payload);
         }
 
         private static void Shutdown()
@@ -1121,6 +1202,10 @@ namespace MetroInput
             {
                 InputState state = ParseInputState(command);
                 Mapper.Tick(state, true, 0.008);
+            }
+            else if (type == "test-guide" && testGuide)
+            {
+                EmitGuide(null, true);
             }
         }
 

@@ -749,6 +749,21 @@ export default function App() {
     }
   }
 
+  // A connected controller's Home / Guide / PS button can ask Metro to open
+  // MetroX (Settings -> Controllers). Refs keep the IPC listener stable while
+  // still calling the latest enterMetroX implementation and state.
+  const metroXOpenRef = useRef(false)
+  metroXOpenRef.current = metroX
+  const enterMetroXRef = useRef<typeof enterMetroX | null>(null)
+  enterMetroXRef.current = enterMetroX
+  useEffect(() => {
+    return api.onOpenMetroX(() => {
+      if (metroXOpenRef.current) return
+      const openMetroX = enterMetroXRef.current
+      if (openMetroX) void openMetroX()
+    })
+  }, [])
+
   const exitMetroX = () => {
     setMetroXLaunchFx(null)
     setMetroX(false)
@@ -1662,6 +1677,7 @@ function SettingsPage({
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
   const [launchIntoMetroX, setLaunchIntoMetroX] = useState(false)
+  const [controllerHomeOpensMetroX, setControllerHomeOpensMetroX] = useState(true)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
   const [storageBusy, setStorageBusy] = useState(false)
   const [storageMessage, setStorageMessage] = useState('')
@@ -1763,6 +1779,7 @@ function SettingsPage({
         if (cancelled) return
         setStartMinimized(Boolean(preferences?.startMinimized))
         setLaunchIntoMetroX(Boolean(preferences?.launchIntoMetroX))
+        setControllerHomeOpensMetroX(preferences?.controllerHomeOpensMetroX !== false)
       })
       .catch(() => {
         /* keep default off */
@@ -1791,6 +1808,17 @@ function SettingsPage({
       setLaunchIntoMetroX(Boolean(preferences?.launchIntoMetroX))
     } catch {
       setLaunchIntoMetroX(!next)
+    }
+  }
+
+  const toggleControllerHomeOpensMetroX = async () => {
+    const next = !controllerHomeOpensMetroX
+    setControllerHomeOpensMetroX(next)
+    try {
+      const preferences = await api.setControllerHomeOpensMetroX(next)
+      setControllerHomeOpensMetroX(preferences?.controllerHomeOpensMetroX !== false)
+    } catch {
+      setControllerHomeOpensMetroX(!next)
     }
   }
 
@@ -1994,6 +2022,25 @@ function SettingsPage({
         </aside>
         {activeTab === 'controllers' && (
           <div className="settings-card-stack">
+            <section className="settings-card controller-home-card">
+              <h2>CONTROLLER HOME BUTTON</h2>
+              <p className="muted-copy settings-copy">
+                Launch MetroX when the Home button is pressed on a connected controller: Xbox
+                Guide, or PS / Home on a PlayStation controller. Works while Metro is open,
+                including when it is minimized to the notification area.
+              </p>
+              <div className="settings-actions">
+                <button
+                  className={controllerHomeOpensMetroX ? 'primary-button' : 'secondary-button'}
+                  onClick={toggleControllerHomeOpensMetroX}
+                  data-setting="controller-home-opens-metrox"
+                >
+                  {controllerHomeOpensMetroX
+                    ? 'HOME BUTTON OPENS METROX: ON'
+                    : 'HOME BUTTON OPENS METROX: OFF'}
+                </button>
+              </div>
+            </section>
             <section className="settings-card">
               <ControllerDiagnostics />
             </section>

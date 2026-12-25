@@ -77,6 +77,14 @@ contextBridge.exposeInMainWorld('launcher', {
   setStartMinimized: (startMinimized) => ipcRenderer.invoke('app:set-start-minimized', startMinimized),
   setLaunchIntoMetroX: (launchIntoMetroX) =>
     ipcRenderer.invoke('app:set-launch-into-metrox', launchIntoMetroX),
+  setControllerHomeOpensMetroX: (enabled) =>
+    ipcRenderer.invoke('app:set-controller-home-opens-metrox', enabled),
+  onOpenMetroX: (callback) => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('metrox:open', listener)
+    return () => ipcRenderer.removeListener('metrox:open', listener)
+  },
+  simulateControllerHome: () => ipcRenderer.invoke('controller-home:test-guide'),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
   getInputConfig: () => ipcRenderer.invoke('input:get-config'),

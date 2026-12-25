@@ -209,7 +209,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot, log }) {
+function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot, log, guideTestMode = false }) {
   const logLine = (message) => {
     try {
       void Promise.resolve(log ? log(message) : null).catch(() => undefined)
@@ -405,6 +405,171 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   }
 
   let activeSession = null
+  let homeListener = null
+  let homeListenerDesired = false
+  let homeGuideHandler = null
+  let homeRestartTimer = null
+  const homeTestMode = Boolean(guideTestMode)
+
+  function homeListenerArgs() {
+    return homeTestMode ? ['--guide-watch', '--test-guide'] : ['--guide-watch']
+  }
+
+  function startHomeListener() {
+    if (homeListener) return
+    if (!fs.existsSync(helperPath())) {
+      logLine('[controller-home] native helper is missing; Home button listener unavailable')
+      return
+    }
+    if (homeRestartTimer) {
+      clearTimeout(homeRestartTimer)
+      homeRestartTimer = null
+    }
+    let child
+    try {
+      child = spawn(helperPath(), homeListenerArgs(), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (error) {
+      logLine(`[controller-home] listener could not start: ${error?.message || error}`)
+      return
+    }
+    const listener = {
+      child,
+      ready: false,
+      sdl: null,
+      stopping: false,
+      stderr: '',
+      lastGuideAt: 0,
+    }
+    homeListener = listener
+    const reader = readline.createInterface({ input: child.stdout })
+    reader.on('line', (line) => {
+      let message
+      try {
+        message = JSON.parse(line)
+      } catch {
+        return
+      }
+      if (!message || typeof message !== 'object') return
+      if (message.type === 'ready') {
+        listener.ready = true
+        listener.sdl = message.sdl !== false
+        logLine(`[controller-home] listener ready (sdl=${listener.sdl}${homeTestMode ? ', test mode' : ''})`)
+        if (!listener.sdl) logLine('[controller-home] SDL gamepad input unavailable; Home button cannot be detected')
+      } else if (message.type === 'guide') {
+        const now = Date.now()
+        if (now - listener.lastGuideAt < 350) return
+        listener.lastGuideAt = now
+        const label = message.name ? ` on "${message.name}"` : ''
+        logLine(`[controller-home] Home button pressed${label}${message.test ? ' (simulated)' : ''}`)
+        try {
+          if (homeGuideHandler) homeGuideHandler(message)
+        } catch (error) {
+          logLine(`[controller-home] Home button handler failed: ${error?.message || error}`)
+        }
+      } else if (message.type === 'error') {
+        logLine(`[controller-home] ${message.message || 'helper error'}`)
+      } else if (message.type === 'log') {
+        logLine(`[controller-home] ${message.message}`)
+      }
+    })
+    child.stderr.on('data', (chunk) => {
+      listener.stderr = (listener.stderr + String(chunk)).slice(-2000)
+    })
+    child.once('error', (error) => {
+      logLine(`[controller-home] listener error: ${error?.message || error}`)
+    })
+    child.once('exit', (code) => {
+      if (homeListener === listener) homeListener = null
+      if (listener.stopping) return
+      logLine(
+        `[controller-home] listener exited unexpectedly (code ${code}${listener.stderr.trim() ? `; ${listener.stderr.trim()}` : ''})`,
+      )
+      if (homeListenerDesired) {
+        homeRestartTimer = setTimeout(() => {
+          homeRestartTimer = null
+          if (homeListenerDesired && !homeListener) startHomeListener()
+        }, 1500)
+        homeRestartTimer.unref?.()
+      }
+    })
+  }
+
+  function stopHomeListener() {
+    if (homeRestartTimer) {
+      clearTimeout(homeRestartTimer)
+      homeRestartTimer = null
+    }
+    const listener = homeListener
+    if (!listener) return
+    homeListener = null
+    listener.stopping = true
+    try {
+      if (listener.child.exitCode === null) {
+        listener.child.stdin.write('{"type":"stop"}\n')
+        listener.child.stdin.end()
+      }
+    } catch {
+      /* helper already gone */
+    }
+    const timer = setTimeout(() => {
+      if (listener.child.exitCode === null) killChildSync(listener.child)
+    }, 900)
+    timer.unref?.()
+    logLine('[controller-home] Home button listener stopped')
+  }
+
+  function stopHomeListenerSync() {
+    if (homeRestartTimer) {
+      clearTimeout(homeRestartTimer)
+      homeRestartTimer = null
+    }
+    const listener = homeListener
+    if (!listener) return
+    homeListener = null
+    listener.stopping = true
+    try {
+      if (listener.child.exitCode === null) {
+        try {
+          listener.child.stdin.write('{"type":"stop"}\n')
+        } catch {
+          /* ignore */
+        }
+        killChildSync(listener.child)
+      }
+    } catch {
+      /* already gone */
+    }
+  }
+
+  function configureHomeButton({ enabled, onGuide } = {}) {
+    if (typeof onGuide === 'function') homeGuideHandler = onGuide
+    homeListenerDesired = Boolean(enabled)
+    if (!homeListenerDesired) {
+      stopHomeListener()
+      return
+    }
+    startHomeListener()
+  }
+
+  function getHomeButtonStatus() {
+    return {
+      enabled: homeListenerDesired,
+      running: Boolean(homeListener),
+      ready: Boolean(homeListener?.ready),
+      sdl: homeListener?.sdl ?? null,
+      testMode: homeTestMode,
+    }
+  }
+
+  function simulateHomePressForTest() {
+    if (!homeTestMode || !homeListener || homeListener.child.exitCode !== null) return false
+    try {
+      homeListener.child.stdin.write('{"type":"test-guide"}\n')
+      return true
+    } catch {
+      return false
+    }
+  }
 
   function waitForChildExit(child, timeoutMs) {
     return new Promise((resolve) => {
@@ -466,6 +631,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   }
 
   function stopAllSync() {
+    stopHomeListenerSync()
     if (activeSession) stopInputSessionSync(activeSession)
   }
 
@@ -654,6 +820,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     stopInputSession,
     stopAllSync,
     getActiveSessionInfo,
+    configureHomeButton,
+    getHomeButtonStatus,
+    simulateHomePressForTest,
   }
 }
 
