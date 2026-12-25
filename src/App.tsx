@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
 import ControllerDiagnostics from './ControllerDiagnostics'
+import {
+  isMetroInputEnabledForGame,
+  normalizeInputConfig,
+  toggleMetroInputForGame,
+} from './input-profiles'
+import type { InputConfig } from './input-profiles'
 import InputMappingSettings from './InputMappingSettings'
 import MetroX from './MetroX'
 import { loadMetroXPreferences, metroXAccentDefinition } from './metrox-prefs'
@@ -225,6 +231,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [runningGames, setRunningGames] = useState<RunningGame[]>([])
   const [backupStatuses, setBackupStatuses] = useState<GameBackupStatus[]>([])
+  const [inputConfig, setInputConfig] = useState<InputConfig | null>(null)
   const [peekModal, setPeekModal] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
   const [version, setVersion] = useState('')
   const [libraryPath, setLibraryPath] = useState('')
@@ -246,10 +253,11 @@ export default function App() {
   useEffect(() => {
     ;(async () => {
       try {
-        const [state, appVersion, dataPath] = await Promise.all([
+        const [state, appVersion, dataPath, loadedInputConfig] = await Promise.all([
           api.getProfiles(),
           api.getVersion(),
           api.getUserDataPath(),
+          api.getInputConfig().catch(() => null),
         ])
         const [library, savedWishlist] = await Promise.all([
           api.getLibrary(state.activeId),
@@ -261,6 +269,7 @@ export default function App() {
         setSelectedId(library[0]?.id ?? null)
         setVersion(appVersion)
         setLibraryPath(dataPath)
+        if (loadedInputConfig) setInputConfig(normalizeInputConfig(loadedInputConfig))
       } catch {
         setToast('Unable to load your profiles or library.')
       } finally {
@@ -982,11 +991,26 @@ export default function App() {
     persist(games.map((item) => (item.id === game.id ? { ...item, favorite: !item.favorite } : item)))
   }
 
+  const handleToggleMetroInput = (game: Game) => {
+    if (!inputConfig || !inputConfig.enabled) return
+    const previous = inputConfig
+    const next = toggleMetroInputForGame(inputConfig, game)
+    setInputConfig(next)
+    api.saveInputConfig(next)
+      .then((saved) => {
+        if (saved) setInputConfig(normalizeInputConfig(saved))
+      })
+      .catch(() => {
+        setInputConfig(previous)
+        setToast('Could not save the Metro Input setting.')
+      })
+  }
+
   const openContextMenu = (event: ReactMouseEvent, game: Game) => {
     event.preventDefault()
     event.stopPropagation()
     const width = 200
-    const height = 248
+    const height = 290
     setContextMenu({
       x: Math.min(event.clientX, window.innerWidth - width - 10),
       y: Math.min(event.clientY, window.innerHeight - height - 10),
@@ -1093,6 +1117,13 @@ export default function App() {
       setToast(error instanceof Error ? error.message : 'Could not delete profile.')
     }
   }
+
+  const selectedInputEnabled = selected
+    ? isMetroInputEnabledForGame(inputConfig, selected)
+    : false
+  const contextMenuInputEnabled = contextMenu
+    ? isMetroInputEnabledForGame(inputConfig, contextMenu.game)
+    : false
 
   return (
     <div className="app-shell">
@@ -1330,6 +1361,7 @@ export default function App() {
               profiles={profileState?.profiles ?? []}
               activeProfileId={profileState?.activeId ?? ''}
               metroXOpen={metroX}
+              onInputConfigChange={setInputConfig}
             />
           ) : loading ? (
             <div className="empty-state">Loading your library…</div>
@@ -1409,6 +1441,22 @@ export default function App() {
                         <span className="play-glyph">▶</span> PLAY
                       </button>
                     )}
+                    <button
+                      className={`input-toggle-button ${selectedInputEnabled ? 'is-on' : ''}`}
+                      onClick={() => handleToggleMetroInput(selected)}
+                      disabled={!inputConfig?.enabled}
+                      aria-pressed={selectedInputEnabled}
+                      title={
+                        !inputConfig?.enabled
+                          ? 'Metro Input is turned off in Settings'
+                          : selectedInputEnabled
+                            ? `Disable Metro Input for ${selected.title}`
+                            : `Enable Metro Input for ${selected.title}`
+                      }
+                    >
+                      <span className="input-toggle-dot" aria-hidden="true" />
+                      METRO INPUT {selectedInputEnabled ? 'ON' : 'OFF'}
+                    </button>
                     {(() => {
                       if (isGameRunning(selected)) return null
                       const backup = backupStatusFor(selected)
@@ -1626,6 +1674,16 @@ export default function App() {
             <span>★</span> {contextMenu.game.favorite ? 'REMOVE FAVORITE' : 'ADD TO FAVORITES'}
           </button>
           <button
+            onClick={() => {
+              handleToggleMetroInput(contextMenu.game)
+              setContextMenu(null)
+            }}
+            disabled={!inputConfig?.enabled}
+          >
+            <span>{contextMenuInputEnabled ? '-' : '+'}</span>{' '}
+            {contextMenuInputEnabled ? 'DISABLE METRO INPUT' : 'ENABLE METRO INPUT'}
+          </button>
+          <button
             className="danger"
             onClick={() => {
               handleDelete(contextMenu.game)
@@ -1729,6 +1787,8 @@ export default function App() {
           }}
           onRequestInfo={fetchInfoForGame}
           onGameHandoff={() => void handoffMetroXToGame()}
+          inputConfig={inputConfig}
+          onToggleMetroInput={handleToggleMetroInput}
           theme={theme}
           onThemeChange={setTheme}
           onExit={exitMetroX}
@@ -1798,12 +1858,14 @@ function SettingsPage({
   profiles,
   activeProfileId,
   metroXOpen,
+  onInputConfigChange,
 }: {
   theme: ThemeId
   onThemeChange: (theme: ThemeId) => void
   profiles: Profile[]
   activeProfileId: string
   metroXOpen: boolean
+  onInputConfigChange: (config: InputConfig) => void
 }) {
   const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup' | 'controllers'>(
     'system',
@@ -2180,7 +2242,7 @@ function SettingsPage({
               <ControllerDiagnostics />
             </section>
             <section className="settings-card input-settings-card">
-              <InputMappingSettings />
+              <InputMappingSettings onConfigChange={onInputConfigChange} />
             </section>
           </div>
         )}

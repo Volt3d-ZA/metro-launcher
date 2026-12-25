@@ -81,7 +81,13 @@ function BindingValueSelect({
   )
 }
 
-export default function InputMappingSettings() {
+export default function InputMappingSettings({
+  onConfigChange,
+}: {
+  onConfigChange?: (config: InputConfig) => void
+} = {}) {
+  const onConfigChangeRef = useRef(onConfigChange)
+  onConfigChangeRef.current = onConfigChange
   const [config, setConfig] = useState<InputConfig | null>(null)
   const [status, setStatus] = useState<InputServiceStatus | null>(null)
   const [games, setGames] = useState<Game[]>([])
@@ -111,6 +117,7 @@ export default function InputMappingSettings() {
         if (cancelled) return
         const configValue = normalizeInputConfig(loadedConfig)
         setConfig(configValue)
+        onConfigChangeRef.current?.(configValue)
         setStatus(loadedStatus)
         setGames([...library].sort((a, b) => a.title.localeCompare(b.title)))
         setSelectedProfileId(configValue.profiles[0]?.id ?? null)
@@ -146,6 +153,7 @@ export default function InputMappingSettings() {
 
   const save = (next: InputConfig, note?: string) => {
     setConfig(next)
+    onConfigChangeRef.current?.(next)
     setSaveLabel('Saving…')
     const sequence = ++saveSequence.current
     api

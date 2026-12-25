@@ -541,6 +541,64 @@ export function resolveProfileForGame(
   return config.profiles.find((profile) => profile.id === wanted) ?? null
 }
 
+export interface MetroInputGameCapabilities {
+  id: string
+  controllerSupport?: 'full' | 'partial' | 'none'
+  playstationSupport?: boolean
+}
+
+/**
+ * Effective per-game state shown by the Metro / MetroX Metro Input toggle:
+ * explicit per-game choices win, otherwise the global default applies unless
+ * the game auto-skips Metro Input (KBM-only or native PlayStation support).
+ */
+export function isMetroInputEnabledForGame(
+  config: InputConfig | null | undefined,
+  game: MetroInputGameCapabilities,
+): boolean {
+  if (!config || !config.enabled) return false
+  const selection = config.gameProfiles?.[game.id]
+  if (selection === 'none') return false
+  if (selection && selection !== 'default') {
+    return config.profiles.some((profile) => profile.id === selection)
+  }
+  if (!config.globalProfileId || config.globalProfileId === 'none') return false
+  if (game.controllerSupport === 'none' || game.playstationSupport === true) return false
+  return config.profiles.some((profile) => profile.id === config.globalProfileId)
+}
+
+/**
+ * Flip a single game's Metro Input toggle. Turning off stores an explicit
+ * per-game `'none'`; turning on restores `'default'` when that would actually
+ * run, otherwise assigns the global/default profile explicitly so the button
+ * can also opt KBM-only or native-PlayStation games into Metro Input.
+ */
+export function toggleMetroInputForGame(
+  config: InputConfig,
+  game: MetroInputGameCapabilities,
+): InputConfig {
+  const enabled = isMetroInputEnabledForGame(config, game)
+  const gameProfiles = { ...config.gameProfiles }
+  if (enabled) {
+    gameProfiles[game.id] = 'none'
+  } else {
+    const defaultProfile = config.profiles.find((profile) => profile.id === config.globalProfileId)
+    const canUseDefault =
+      Boolean(config.enabled) &&
+      Boolean(defaultProfile) &&
+      game.controllerSupport !== 'none' &&
+      game.playstationSupport !== true
+    if (canUseDefault) {
+      delete gameProfiles[game.id]
+    } else {
+      const fallback = defaultProfile ?? config.profiles[0]
+      if (fallback) gameProfiles[game.id] = fallback.id
+      else delete gameProfiles[game.id]
+    }
+  }
+  return { ...config, gameProfiles }
+}
+
 /** The profile sent to the native helper (drops editor-only metadata). */
 export function helperProfile(profile: ControllerProfile) {
   return {

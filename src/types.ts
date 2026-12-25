@@ -339,7 +339,9 @@ export interface LauncherAPI {
   fetchCoverArt: (title: string, appId?: number) => Promise<CoverArtResult>
   fetchGameInfo: (title: string, appId?: number) => Promise<GameInfoResult>
   /** Lightweight Steam category lookup for native controller capabilities. */
+  /** Native controller metadata lookup for browser preview (desktop only). */
   fetchControllerSupport: (appId: number) => Promise<ControllerCapabilities | null>
+  onGameWindowFocused: (callback: (payload: { gameId: string }) => void) => () => void
   getGameVersion: (executablePath: string) => Promise<string | null>
   searchSteamGames: (term: string) => Promise<SteamSearchResult[]>
   lookupSteamGame: (title: string) => Promise<CoverArtResult>
@@ -431,6 +433,8 @@ export interface LauncherAPI {
       fadeMs?: number
       wasFullscreen?: boolean
     }) => Promise<boolean>
+    watchGameFocus: (profileId: string, gameId: string) => Promise<boolean>
+    stopGameFocusWatch: () => Promise<boolean>
   }
 }
 

@@ -392,6 +392,7 @@ const browserApi: LauncherAPI = {
     error: 'Game details are only available in the desktop app.',
   }),
   fetchControllerSupport: async () => null,
+  onGameWindowFocused: () => () => undefined,
   getGameVersion: async () => null,
   searchSteamGames: async (term) => browserSearchSteamGames(term),
   lookupSteamGame: async (title) => {
@@ -591,6 +592,8 @@ const browserApi: LauncherAPI = {
     holdLaunchSplash: async () => false,
     releaseLaunchSplash: async () => true,
     handoffToGame: async () => false,
+    watchGameFocus: async () => false,
+    stopGameFocusWatch: async () => true,
   },
 }
 

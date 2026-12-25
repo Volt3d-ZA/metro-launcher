@@ -2613,6 +2613,7 @@ const LAUNCH_COVER_ACCENT = '#66c0f4'
 let launchCover = null
 let launchCoverReady = null
 let launchCoverOwner = null
+let gameFocusWatcher = null
 
 // A fullscreen curtain revealed before MetroX switches the main window to
 // fullscreen. It hides the window resize completely; once the main window has
@@ -2934,6 +2935,7 @@ if (!isPrimaryInstance) {
       /* cleanup is best effort */
     }
     hideLaunchCover()
+    if (gameFocusWatcher) stopGameFocusWatcher()
     if (launchCover && !launchCover.isDestroyed()) launchCover.destroy()
     if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
     if (updateCheckTimer) clearInterval(updateCheckTimer)
@@ -4146,6 +4148,93 @@ async function fadeWindowForGame(win, durationMs) {
   }
 }
 
+function stopGameFocusWatcher() {
+  const watcher = gameFocusWatcher
+  gameFocusWatcher = null
+  if (!watcher) return
+  try {
+    watcher.kill()
+  } catch {
+    /* already gone */
+  }
+}
+
+function startGameFocusWatcher(profileId, gameId) {
+  stopGameFocusWatcher()
+  const entry = runningGames.get(`${profileId}:${gameId}`)
+  const childPid = Number(entry?.child?.pid) || 0
+  const folder = entry?.executablePath ? path.dirname(entry.executablePath) : ''
+  if (!entry || (!childPid && !folder)) return false
+  if (process.platform !== 'win32') return false
+  const folderLiteral = `'${String(folder).replace(/'/g, "''")}'`
+  const script = [
+    "Add-Type -TypeDefinition @'",
+    'using System;',
+    'using System.Runtime.InteropServices;',
+    'public static class MetroFocusNative {',
+    '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+    '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);',
+    '}',
+    "'@",
+    `$targetPid = ${childPid}`,
+    `$folder = ${folderLiteral}`,
+    '$deadline = (Get-Date).AddSeconds(90)',
+    'while ((Get-Date) -lt $deadline) {',
+    '  $h = [MetroFocusNative]::GetForegroundWindow()',
+    '  if ($h -ne [IntPtr]::Zero) {',
+    '    [uint32]$fgPid = 0',
+    '    [void][MetroFocusNative]::GetWindowThreadProcessId($h, [ref]$fgPid)',
+    "    if ($targetPid -gt 0 -and $fgPid -eq $targetPid) { Write-Output 'MATCH'; break }",
+    '    if ($folder) {',
+    '      try {',
+    '        $proc = Get-Process -Id $fgPid -ErrorAction Stop',
+    "        if ($proc.Path -and $proc.Path.StartsWith($folder, [System.StringComparison]::OrdinalIgnoreCase)) { Write-Output 'MATCH'; break }",
+    '      } catch {}',
+    '    }',
+    '  }',
+    '  Start-Sleep -Milliseconds 100',
+    '}',
+  ].join('\n')
+  let watcher
+  try {
+    watcher = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+  } catch {
+    return false
+  }
+  gameFocusWatcher = watcher
+  watcher.stdout.on('data', (chunk) => {
+    if (!String(chunk).includes('MATCH')) return
+    if (gameFocusWatcher !== watcher) return
+    stopGameFocusWatcher()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('game:window-focused', { gameId })
+    }
+  })
+  watcher.once('exit', () => {
+    if (gameFocusWatcher === watcher) gameFocusWatcher = null
+  })
+  watcher.once('error', () => {
+    if (gameFocusWatcher === watcher) gameFocusWatcher = null
+  })
+  return true
+}
+
+ipcMain.handle('window:watch-game-focus', (_event, profileId, gameId) => {
+  try {
+    return startGameFocusWatcher(String(profileId || ''), String(gameId || ''))
+  } catch {
+    return false
+  }
+})
+ipcMain.handle('window:stop-game-focus-watch', () => {
+  stopGameFocusWatcher()
+  return true
+})
+
 ipcMain.handle('window:hold-launch-splash', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
   if (!win || win.isDestroyed()) return false
@@ -4154,6 +4243,7 @@ ipcMain.handle('window:hold-launch-splash', (event) => {
   return true
 })
 ipcMain.handle('window:release-launch-splash', (event) => {
+  stopGameFocusWatcher()
   const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
   if (!win || win.isDestroyed()) return false
   win.setIgnoreMouseEvents(false)
@@ -4162,6 +4252,7 @@ ipcMain.handle('window:release-launch-splash', (event) => {
   return true
 })
 ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
+  stopGameFocusWatcher()
   const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
   if (!win || win.isDestroyed()) return false
   const targetFullscreen = Boolean(options?.wasFullscreen)

@@ -111,5 +111,13 @@ contextBridge.exposeInMainWorld('launcher', {
     holdLaunchSplash: () => ipcRenderer.invoke('window:hold-launch-splash'),
     releaseLaunchSplash: () => ipcRenderer.invoke('window:release-launch-splash'),
     handoffToGame: (options) => ipcRenderer.invoke('window:handoff-to-game', options),
+    watchGameFocus: (profileId, gameId) =>
+      ipcRenderer.invoke('window:watch-game-focus', profileId, gameId),
+    stopGameFocusWatch: () => ipcRenderer.invoke('window:stop-game-focus-watch'),
+  },
+  onGameWindowFocused: (callback) => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('game:window-focused', listener)
+    return () => ipcRenderer.removeListener('game:window-focused', listener)
   },
 })

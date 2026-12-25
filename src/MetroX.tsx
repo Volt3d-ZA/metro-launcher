@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
+import { isMetroInputEnabledForGame } from './input-profiles'
+import type { InputConfig } from './input-profiles'
 import { configureMetroXVibration, configureMetroXVibrationStrength, useMetroXGamepad } from './gamepad'
 import { ControllerGlyph } from './controller-glyphs'
 import { METRO_ICONS } from './metrox-icons'
@@ -425,6 +427,9 @@ interface MetroXProps {
   onRequestInfo: (game: Game) => void
   /** Leaves MetroX and minimizes Metro so the launched game takes over. */
   onGameHandoff: () => void
+  /** Shared Metro Input config so the per-game toggle stays in sync with Metro/Settings. */
+  inputConfig: InputConfig | null
+  onToggleMetroInput: (game: Game) => void
   theme: ThemeId
   onThemeChange: (theme: ThemeId) => void
   onExit: () => void
@@ -445,6 +450,8 @@ export default function MetroX({
   onAddGame,
   onRequestInfo,
   onGameHandoff,
+  inputConfig,
+  onToggleMetroInput,
   theme,
   onThemeChange,
   onExit,
@@ -893,10 +900,25 @@ export default function MetroX({
     const flow = launchFlowRef.current
     const onBlur = () => beginLeavingMetroX(flow)
     window.addEventListener('blur', onBlur)
-    return () => window.removeEventListener('blur', onBlur)
+    // Renderer blur catches normal game window activation. A native foreground
+    // watcher is a second path for games whose first window does not reliably
+    // deliver a blur event to the Electron window.
+    const unsubscribe = api.onGameWindowFocused((payload) => {
+      if (!payload || !launchGameId || payload.gameId === launchGameId) {
+        beginLeavingMetroX(flow)
+      }
+    })
+    if (launchGameId) {
+      void api.window.watchGameFocus(activeProfileId, launchGameId).catch(() => undefined)
+    }
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      unsubscribe()
+      void api.window.stopGameFocusWatch().catch(() => undefined)
+    }
     // The listener only lives while waiting; beginLeavingMetroX reads refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [launchPhase])
+  }, [launchPhase, launchGameId, activeProfileId])
 
   const activate = () => {
     if (launchPhaseRef.current !== 'idle') return
@@ -1416,6 +1438,10 @@ export default function MetroX({
   const backgroundHasArt =
     backgroundResolved?.kind === 'screenshot' || backgroundResolved?.kind === 'wide'
   const ambientImage = backgroundResolved?.url ?? ''
+  const activeInputEnabled = active ? isMetroInputEnabledForGame(inputConfig, active) : false
+  const detailsInputEnabled = detailsPageGame
+    ? isMetroInputEnabledForGame(inputConfig, detailsPageGame)
+    : false
   // Fullscreen launch splash: while a game is starting, its own title card
   // (portrait cover over a blurred fill, or its first screenshot / title for
   // games without a cover) fills the whole screen until the game takes over.
@@ -1616,6 +1642,23 @@ export default function MetroX({
               />
             )}
           </span>
+          <button
+            className={`metrox-input-toggle ${activeInputEnabled ? 'is-on' : ''}`}
+            onClick={() => onToggleMetroInput(active)}
+            disabled={!inputConfig?.enabled}
+            aria-pressed={activeInputEnabled}
+            aria-label={`Metro Input ${activeInputEnabled ? 'on' : 'off'} for ${active.title}`}
+            title={
+              !inputConfig?.enabled
+                ? 'Metro Input is turned off in Metro Settings'
+                : activeInputEnabled
+                  ? `Disable Metro Input for ${active.title}`
+                  : `Enable Metro Input for ${active.title}`
+            }
+          >
+            <span className="metrox-input-toggle-dot" aria-hidden="true" />
+            METRO INPUT {activeInputEnabled ? 'ON' : 'OFF'}
+          </button>
         </div>
       </div>
     </div>
@@ -2449,6 +2492,28 @@ export default function MetroX({
                       <div>
                         <dt>Favorite</dt>
                         <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
+                      </div>
+                      <div>
+                        <dt>Metro Input</dt>
+                        <dd>
+                          <button
+                            className={`metrox-details-input-toggle${detailsInputEnabled ? ' is-on' : ''}`}
+                            onClick={() => onToggleMetroInput(detailsPageGame)}
+                            disabled={!inputConfig?.enabled}
+                            aria-pressed={detailsInputEnabled}
+                            aria-label={`Metro Input ${detailsInputEnabled ? 'on' : 'off'} for ${detailsPageGame.title}`}
+                            title={
+                              !inputConfig?.enabled
+                                ? 'Metro Input is turned off in Metro Settings'
+                                : detailsInputEnabled
+                                  ? `Disable Metro Input for ${detailsPageGame.title}`
+                                  : `Enable Metro Input for ${detailsPageGame.title}`
+                            }
+                          >
+                            <span className="metrox-input-toggle-dot" aria-hidden="true" />
+                            {detailsInputEnabled ? 'ON' : 'OFF'}
+                          </button>
+                        </dd>
                       </div>
                       <div>
                         <dt>Achievements</dt>
