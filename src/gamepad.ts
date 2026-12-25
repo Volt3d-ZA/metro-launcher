@@ -6,6 +6,7 @@ import {
   playStationPadInfo,
   stopPlayStationHidRumble,
 } from './playstation-hid'
+import type { NativeControllerState } from './types'
 
 export type GamepadKind = 'xbox' | 'playstation' | 'generic'
 
@@ -92,6 +93,91 @@ function readGamepads(): Gamepad[] {
   } catch {
     return []
   }
+}
+
+// Native controller bridge: the MetroInput helper streams the physical pad
+// through SDL3 (independently of Chromium's Gamepad API and HidHide). MetroX
+// prefers this live pad so a controller keeps working after a game session,
+// when Chromium's own gamepad enumeration can stay stuck until a replug.
+const NATIVE_BUTTON_NAMES = [
+  'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3',
+  'Up', 'Down', 'Left', 'Right', 'Guide',
+]
+
+let nativePad: Gamepad | null = null
+let nativeBridgeInstalled = false
+let nativeStateSeq = 0
+
+function hex4(value: number) {
+  return (Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0)
+    .toString(16)
+    .padStart(4, '0')
+}
+
+function nativeStateToGamepad(state: NativeControllerState): Gamepad | null {
+  if (!state || !state.connected) return null
+  const pressed = new Set(
+    (Array.isArray(state.buttons) ? state.buttons : []).map((name) => String(name).toLowerCase()),
+  )
+  const rawAxes = Array.isArray(state.axes) ? state.axes : []
+  const rawTriggers = Array.isArray(state.triggers) ? state.triggers : []
+  const clamp = (value: unknown) => {
+    const number = Number(value)
+    return Number.isFinite(number) ? Math.max(-1, Math.min(1, number)) : 0
+  }
+  const buttons = NATIVE_BUTTON_NAMES.map((name, index) => {
+    let value = pressed.has(name.toLowerCase()) ? 1 : 0
+    if (index === 6) value = clamp(rawTriggers[0])
+    else if (index === 7) value = clamp(rawTriggers[1])
+    return { pressed: value > 0.5, touched: value > 0, value }
+  })
+  const id = `${state.name || 'Controller'} (STANDARD GAMEPAD Vendor: ${hex4(state.vendor ?? 0)} Product: ${hex4(state.product ?? 0)})`
+  return {
+    id,
+    index: 0,
+    connected: true,
+    mapping: 'standard',
+    timestamp: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    axes: [clamp(rawAxes[0]), clamp(rawAxes[1]), clamp(rawAxes[2]), clamp(rawAxes[3])],
+    buttons,
+  } as unknown as Gamepad
+}
+
+function applyNativeControllerState(state: NativeControllerState | null) {
+  nativePad = state ? nativeStateToGamepad(state) : null
+}
+
+function ensureNativeControllerBridge() {
+  if (nativeBridgeInstalled) return
+  if (typeof window === 'undefined' || typeof api.getNativeControllerState !== 'function') return
+  nativeBridgeInstalled = true
+  try {
+    api.onNativeControllerState((state) => {
+      nativeStateSeq += 1
+      applyNativeControllerState(state)
+    })
+    const seq = nativeStateSeq
+    api
+      .getNativeControllerState()
+      .then((state) => {
+        if (nativeStateSeq === seq) applyNativeControllerState(state)
+      })
+      .catch(() => undefined)
+  } catch {
+    nativeBridgeInstalled = false
+  }
+}
+
+function readInputGamepads(): Gamepad[] {
+  ensureNativeControllerBridge()
+  // Keep Chromium's Gamepad API as the primary source when it can see a pad
+  // (original behavior, real Xbox controllers, tests), and fall back to the
+  // native SDL bridge when Chromium reports no controller (for example after
+  // HidHide cloaking during a game session).
+  const chromiumPads = readGamepads()
+  if (chromiumPads.length > 0) return chromiumPads
+  if (nativePad && nativePad.connected) return [nativePad]
+  return []
 }
 
 interface HapticActuatorLike {
@@ -193,7 +279,7 @@ export function vibrateMetroX() {
   if (!vibrationEnabled) return
   const strength = vibrationStrength
   if (!(strength > 0)) return
-  const pads = readGamepads()
+  const pads = readInputGamepads()
   const sonyPads = pads.filter((pad) => playStationPadInfo(pad.id) !== null)
   const sonySent = sonyPads.length > 0 ? playStationHidRumble(strength) : false
   for (const pad of pads) {
@@ -203,7 +289,7 @@ export function vibrateMetroX() {
 }
 
 function stopMetroXVibration() {
-  for (const pad of readGamepads()) {
+  for (const pad of readInputGamepads()) {
     const actuator = actuatorForPad(pad)
     if (!actuator?.reset) continue
     try {
@@ -295,7 +381,12 @@ export function useMetroXGamepad(
     window.addEventListener('gamepadconnected', onConnected)
     window.addEventListener('gamepaddisconnected', onDisconnected)
 
-    const initialPads = readGamepads()
+    // Ask the main process to keep the native SDL input bridge running while
+    // MetroX is open (it may already be running for the Home button option).
+    ensureNativeControllerBridge()
+    void api.setControllerBridgeActive(true).catch(() => undefined)
+
+    const initialPads = readInputGamepads()
     log(
       `MetroX opened; pads=${initialPads.length} focused=${document.hasFocus()}` +
         (initialPads.length ? `; ${initialPads.map(describePad).join(' | ')}` : ''),
@@ -304,7 +395,7 @@ export function useMetroXGamepad(
 
     const tick = () => {
       const now = performance.now()
-      const pads = readGamepads()
+      const pads = readInputGamepads()
       if (pads.some((entry) => playStationPadInfo(entry.id) !== null)) {
         void ensurePlayStationHid()
       }
@@ -429,6 +520,7 @@ export function useMetroXGamepad(
       window.clearInterval(timer)
       window.removeEventListener('gamepadconnected', onConnected)
       window.removeEventListener('gamepaddisconnected', onDisconnected)
+      void api.setControllerBridgeActive(false).catch(() => undefined)
     }
   }, [])
 

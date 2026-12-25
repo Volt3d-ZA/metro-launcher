@@ -361,6 +361,14 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     const cli = hidHideCliPath()
     if (!cli || !session.candidateDevices || session.candidateDevices.length === 0) return
     runHidHide(['--app-reg', helperPath()])
+    // Keep Metro's own Chromium processes able to see the physical controller
+    // while HidHide is cloaked. Otherwise Chromium marks the pad disconnected
+    // and does not re-enumerate it after the game exits until a physical replug.
+    try {
+      if (process.execPath) runHidHide(['--app-reg', process.execPath])
+    } catch {
+      /* whitelisting Metro itself is best effort */
+    }
     const beforeHidden = parseHiddenDeviceList(runHidHide(['--dev-list']).stdout)
     const cloakState = runHidHide(['--cloak-state']).stdout
     const wasCloaked = /--cloak-on/.test(cloakState)
@@ -408,8 +416,25 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   let homeListener = null
   let homeListenerDesired = false
   let homeGuideHandler = null
+  let homePadHandler = null
+  let latestPadState = { connected: false }
   let homeRestartTimer = null
   const homeTestMode = Boolean(guideTestMode)
+
+  function publishHomePad(state, listener) {
+    latestPadState = state
+    if (listener) listener.padConnected = Boolean(state && state.connected)
+    try {
+      if (homePadHandler) homePadHandler(state)
+    } catch (error) {
+      logLine(`[controller-bridge] pad handler failed: ${error?.message || error}`)
+    }
+  }
+
+  function disconnectHomePad(listener) {
+    if (listener && !listener.padConnected && !latestPadState.connected) return
+    publishHomePad({ connected: false }, listener)
+  }
 
   function homeListenerArgs() {
     return homeTestMode ? ['--guide-watch', '--test-guide'] : ['--guide-watch']
@@ -425,6 +450,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       clearTimeout(homeRestartTimer)
       homeRestartTimer = null
     }
+    latestPadState = { connected: false }
     let child
     try {
       child = spawn(helperPath(), homeListenerArgs(), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -439,6 +465,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       stopping: false,
       stderr: '',
       lastGuideAt: 0,
+      padConnected: false,
     }
     homeListener = listener
     const reader = readline.createInterface({ input: child.stdout })
@@ -466,6 +493,28 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
         } catch (error) {
           logLine(`[controller-home] Home button handler failed: ${error?.message || error}`)
         }
+      } else if (message.type === 'pad') {
+        const state = message.connected
+          ? {
+              connected: true,
+              id: message.id,
+              name: typeof message.name === 'string' ? message.name : 'Controller',
+              vendor: Number(message.vendor) || 0,
+              product: Number(message.product) || 0,
+              buttons: Array.isArray(message.buttons) ? message.buttons : [],
+              axes: Array.isArray(message.axes) ? message.axes : [0, 0, 0, 0],
+              triggers: Array.isArray(message.triggers) ? message.triggers : [0, 0],
+            }
+          : { connected: false }
+        const wasConnected = listener.padConnected
+        if (state.connected !== wasConnected) {
+          logLine(
+            state.connected
+              ? `[controller-bridge] connected "${state.name}" (vendor=${state.vendor} product=${state.product})`
+              : '[controller-bridge] disconnected',
+          )
+        }
+        publishHomePad(state, listener)
       } else if (message.type === 'error') {
         logLine(`[controller-home] ${message.message || 'helper error'}`)
       } else if (message.type === 'log') {
@@ -480,6 +529,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     })
     child.once('exit', (code) => {
       if (homeListener === listener) homeListener = null
+      disconnectHomePad(listener)
       if (listener.stopping) return
       logLine(
         `[controller-home] listener exited unexpectedly (code ${code}${listener.stderr.trim() ? `; ${listener.stderr.trim()}` : ''})`,
@@ -503,6 +553,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     if (!listener) return
     homeListener = null
     listener.stopping = true
+    disconnectHomePad(listener)
     try {
       if (listener.child.exitCode === null) {
         listener.child.stdin.write('{"type":"stop"}\n')
@@ -527,6 +578,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     if (!listener) return
     homeListener = null
     listener.stopping = true
+    disconnectHomePad(listener)
     try {
       if (listener.child.exitCode === null) {
         try {
@@ -541,8 +593,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
   }
 
-  function configureHomeButton({ enabled, onGuide } = {}) {
+  function configureHomeButton({ enabled, onGuide, onPad } = {}) {
     if (typeof onGuide === 'function') homeGuideHandler = onGuide
+    if (typeof onPad === 'function') homePadHandler = onPad
     homeListenerDesired = Boolean(enabled)
     if (!homeListenerDesired) {
       stopHomeListener()
@@ -558,6 +611,27 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       ready: Boolean(homeListener?.ready),
       sdl: homeListener?.sdl ?? null,
       testMode: homeTestMode,
+      padConnected: Boolean(latestPadState?.connected),
+    }
+  }
+
+  function getControllerState() {
+    return latestPadState || { connected: false }
+  }
+
+  function simulatePadForTest(input) {
+    if (!homeTestMode || !homeListener || homeListener.child.exitCode !== null) return false
+    try {
+      const payload = {
+        type: 'test-pad',
+        connected: input && input.connected !== false,
+        buttons: Array.isArray(input && input.buttons) ? input.buttons.map(String) : [],
+        axes: Array.isArray(input && input.axes) ? input.axes.map(Number) : [0, 0, 0, 0],
+      }
+      homeListener.child.stdin.write(JSON.stringify(payload) + '\n')
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -823,6 +897,8 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     configureHomeButton,
     getHomeButtonStatus,
     simulateHomePressForTest,
+    getControllerState,
+    simulatePadForTest,
   }
 }
 

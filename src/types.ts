@@ -106,6 +106,17 @@ export interface WishlistPricesResult {
   items: Record<string, WishlistItemPrices>
 }
 
+export interface NativeControllerState {
+  connected: boolean
+  id?: number
+  name?: string
+  vendor?: number
+  product?: number
+  buttons?: string[]
+  axes?: number[]
+  triggers?: number[]
+}
+
 export interface SteamSearchResult {
   appId: number
   name: string
@@ -362,6 +373,9 @@ export interface LauncherAPI {
   setLaunchIntoMetroX: (launchIntoMetroX: boolean) => Promise<AppPreferences>
   setControllerHomeOpensMetroX: (enabled: boolean) => Promise<AppPreferences>
   onOpenMetroX: (callback: (payload?: { source?: string }) => void) => () => void
+  getNativeControllerState: () => Promise<NativeControllerState>
+  setControllerBridgeActive: (active: boolean) => Promise<boolean>
+  onNativeControllerState: (callback: (state: NativeControllerState) => void) => () => void
   logGamepad: (message: string) => Promise<void>
   /** Lets the app silently access PlayStation HID reports for controller rumble. */
   requestPlayStationHid: () => Promise<boolean>

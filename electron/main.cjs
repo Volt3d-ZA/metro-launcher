@@ -34,6 +34,7 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 let mainWindow = null
 let pendingGuideOpen = false
 let lastGuideOpenAt = 0
+let controllerBridgeActive = false
 let profilesCache = null
 let preferencesCache = null
 const fileVersionCache = new Map()
@@ -2572,17 +2573,31 @@ function openMetroXFromControllerHome(details = {}) {
   sendOpenMetroXRequest()
 }
 
+function forwardNativeControllerState(state) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.webContents.isLoading()) return
+  mainWindow.webContents.send('controller:native-state', state || { connected: false })
+}
+
 function syncControllerHomeListener() {
-  let enabled = true
+  let guideEnabled = true
   try {
-    enabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
+    guideEnabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
   } catch {
-    enabled = true
+    guideEnabled = true
   }
   try {
+    // The native watcher runs while Home-button opening is enabled and also
+    // while MetroX is open, where it streams the physical pad to the renderer
+    // independently of Chromium's Gamepad API / HidHide state.
     metroInput.configureHomeButton({
-      enabled,
-      onGuide: (details) => openMetroXFromControllerHome(details),
+      enabled: guideEnabled || controllerBridgeActive,
+      onGuide: (details) => {
+        const enabled = !preferencesCache || preferencesCache.controllerHomeOpensMetroX !== false
+        if (!enabled) return
+        openMetroXFromControllerHome(details)
+      },
+      onPad: (state) => forwardNativeControllerState(state),
     })
   } catch (error) {
     console.warn('Controller Home listener could not be configured:', error instanceof Error ? error.message : error)
@@ -2965,8 +2980,18 @@ ipcMain.handle('app:set-controller-home-opens-metrox', async (_event, enabled) =
   return next
 })
 
-ipcMain.handle('controller-home:test-guide', () => metroInput.simulateHomePressForTest())
+ipcMain.handle('controller-home:test-guide', () => {
+  if (preferencesCache && preferencesCache.controllerHomeOpensMetroX === false) return false
+  return metroInput.simulateHomePressForTest()
+})
 ipcMain.handle('controller-home:status', () => metroInput.getHomeButtonStatus())
+ipcMain.handle('controller:get-native-state', () => metroInput.getControllerState())
+ipcMain.handle('controller:set-bridge-active', (_event, active) => {
+  controllerBridgeActive = Boolean(active)
+  syncControllerHomeListener()
+  return true
+})
+ipcMain.handle('controller-home:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
 
 // -------------------------------------------------------------- save backup
 

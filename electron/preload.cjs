@@ -85,6 +85,14 @@ contextBridge.exposeInMainWorld('launcher', {
     return () => ipcRenderer.removeListener('metrox:open', listener)
   },
   simulateControllerHome: () => ipcRenderer.invoke('controller-home:test-guide'),
+  getNativeControllerState: () => ipcRenderer.invoke('controller:get-native-state'),
+  setControllerBridgeActive: (active) => ipcRenderer.invoke('controller:set-bridge-active', active),
+  onNativeControllerState: (callback) => {
+    const listener = (_event, state) => callback(state)
+    ipcRenderer.on('controller:native-state', listener)
+    return () => ipcRenderer.removeListener('controller:native-state', listener)
+  },
+  simulateNativePad: (input) => ipcRenderer.invoke('controller-home:test-pad', input),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
   getInputConfig: () => ipcRenderer.invoke('input:get-config'),

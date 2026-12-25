@@ -1,4 +1,4 @@
-import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
+import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, NativeControllerState, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
 import { defaultInputConfig, normalizeInputConfig } from './input-profiles'
 
 const STORAGE_KEY = 'metro-launcher-library'
@@ -523,6 +523,9 @@ const browserApi: LauncherAPI = {
     return next
   },
   onOpenMetroX: () => () => undefined,
+  getNativeControllerState: async (): Promise<NativeControllerState> => ({ connected: false }),
+  setControllerBridgeActive: async () => false,
+  onNativeControllerState: () => () => undefined,
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },

@@ -925,6 +925,8 @@ namespace MetroInput
         private static int selectedPadId = -1;
         private static string selectedPadName = null;
         private static DateTime lastPadRefresh = DateTime.MinValue;
+        private static string lastPadSnapshot = null;
+        private static DateTime lastPadEmit = DateTime.MinValue;
         private static string pendingProfileId = null;
         private static string pendingProfileName = null;
 
@@ -1066,9 +1068,74 @@ namespace MetroInput
                         if (!seen.Contains(id)) stale.Add(id);
                     }
                     foreach (int id in stale) previous.Remove(id);
+
+                    // Also stream the selected pad's live state so MetroX can
+                    // navigate from SDL input even when Chromium's Gamepad API
+                    // lost the controller to HidHide and cannot rediscover it.
+                    PadInfo active = SelectPad();
+                    if (active != null)
+                    {
+                        DateTime now = DateTime.UtcNow;
+                        if ((now - lastPadEmit).TotalMilliseconds >= 16)
+                        {
+                            InputState input = ReadState(active);
+                            var payload = new Dictionary<string, object>
+                            {
+                                { "type", "pad" },
+                                { "connected", true },
+                                { "id", active.Id },
+                                { "name", active.Name },
+                                { "vendor", (int)active.Vendor },
+                                { "product", (int)active.Product },
+                                { "buttons", new List<string>(input.Buttons) },
+                                {
+                                    "axes",
+                                    new double[]
+                                    {
+                                        QuantizeBridgeAxis(input.LeftX),
+                                        QuantizeBridgeAxis(input.LeftY),
+                                        QuantizeBridgeAxis(input.RightX),
+                                        QuantizeBridgeAxis(input.RightY),
+                                    }
+                                },
+                                {
+                                    "triggers",
+                                    new double[]
+                                    {
+                                        QuantizeBridgeAxis(input.LeftTrigger),
+                                        QuantizeBridgeAxis(input.RightTrigger),
+                                    }
+                                },
+                            };
+                            string serialized = Serializer.Serialize(payload);
+                            if (serialized != lastPadSnapshot)
+                            {
+                                Out.Emit(payload);
+                                lastPadSnapshot = serialized;
+                            }
+                            lastPadEmit = now;
+                        }
+                    }
+                    else if (lastPadSnapshot != null)
+                    {
+                        Out.Emit(new Dictionary<string, object>
+                        {
+                            { "type", "pad" },
+                            { "connected", false },
+                        });
+                        lastPadSnapshot = null;
+                    }
                 }
                 Thread.Sleep(8);
             }
+        }
+
+        // Physical sticks rest with small analog jitter; collapse it and round
+        // so the bridge only reports meaningful changes.
+        private static double QuantizeBridgeAxis(double value)
+        {
+            if (double.IsNaN(value) || Math.Abs(value) < 0.12) return 0;
+            return Math.Round(value, 2);
         }
 
         private static void EmitGuide(PadInfo pad, bool simulated)
@@ -1206,6 +1273,51 @@ namespace MetroInput
             else if (type == "test-guide" && testGuide)
             {
                 EmitGuide(null, true);
+            }
+            else if (type == "test-pad" && testGuide)
+            {
+                bool connected = true;
+                object connectedObj;
+                if (command.TryGetValue("connected", out connectedObj) && connectedObj != null)
+                {
+                    bool parsed;
+                    if (bool.TryParse(Convert.ToString(connectedObj), out parsed)) connected = parsed;
+                }
+                var payload = new Dictionary<string, object>
+                {
+                    { "type", "pad" },
+                    { "connected", connected },
+                    { "id", 9001 },
+                    { "name", "Simulated Controller" },
+                    { "vendor", 0x054c },
+                    { "product", 0x05c4 },
+                };
+                if (connected)
+                {
+                    var buttons = new List<string>();
+                    object buttonsObj;
+                    if (command.TryGetValue("buttons", out buttonsObj) && buttonsObj is System.Collections.IEnumerable && !(buttonsObj is string))
+                    {
+                        foreach (object item in (System.Collections.IEnumerable)buttonsObj)
+                        {
+                            if (item != null) buttons.Add(Convert.ToString(item));
+                        }
+                    }
+                    var axes = new List<double>();
+                    object axesObj;
+                    if (command.TryGetValue("axes", out axesObj) && axesObj is System.Collections.IEnumerable && !(axesObj is string))
+                    {
+                        foreach (object item in (System.Collections.IEnumerable)axesObj)
+                        {
+                            double value;
+                            if (double.TryParse(Convert.ToString(item, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value)) axes.Add(value);
+                        }
+                    }
+                    payload["buttons"] = buttons;
+                    payload["axes"] = axes.ToArray();
+                    payload["triggers"] = new double[] { 0, 0 };
+                }
+                Out.Emit(payload);
             }
         }
 
