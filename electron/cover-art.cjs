@@ -474,13 +474,54 @@ function stripHtml(value) {
     .trim()
 }
 
-async function fetchAppDetails(appId) {
-  const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english&cc=US`
+async function fetchAppDetails(appId, filters = '') {
+  const filterQuery = filters ? `&filters=${encodeURIComponent(filters)}` : ''
+  const url = `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english&cc=US${filterQuery}`
   const { body } = await request(url)
   const data = JSON.parse(body.toString('utf-8'))
   const entry = data?.[String(appId)]
   if (!entry?.success || !entry.data) return null
   return entry.data
+}
+
+function readControllerCapabilities(categories) {
+  const list = Array.isArray(categories) ? categories : []
+  const hasFullControllerSupport = list.some(
+    (category) =>
+      Number(category?.id) === 28 || /full controller support/i.test(String(category?.description ?? '')),
+  )
+  const hasPartialControllerSupport = list.some(
+    (category) =>
+      Number(category?.id) === 27 ||
+      /partial controller support/i.test(String(category?.description ?? '')),
+  )
+  const hasPlaystationSupport = list.some(
+    (category) =>
+      [55, 56, 57, 58].includes(Number(category?.id)) ||
+      /dualshock|dualsense/i.test(String(category?.description ?? '')),
+  )
+  return {
+    controllerSupport: hasFullControllerSupport
+      ? 'full'
+      : hasPartialControllerSupport
+        ? 'partial'
+        : 'none',
+    playstationSupport: hasPlaystationSupport,
+  }
+}
+
+// Lightweight category-only lookup used to upgrade existing library games with
+// native PlayStation controller support metadata without refetching artwork.
+async function fetchControllerSupport(rawAppId) {
+  const appId = Number(rawAppId)
+  if (!Number.isInteger(appId) || appId <= 0) return null
+  try {
+    const data = await fetchAppDetails(appId, 'categories')
+    if (!data) return null
+    return readControllerCapabilities(data.categories)
+  } catch {
+    return null
+  }
 }
 
 async function fetchGameInfo(rawTitle, rawAppId) {
@@ -540,21 +581,7 @@ async function fetchGameInfo(rawTitle, rawAppId) {
     const wideArtUrl =
       epicArt?.wideUrl || steamRawWide || gogArt?.horizontalUrl || steamCapsule
     const cover = await resolveCoverArtwork({ steamAppId: appId, epicArt, gogArt })
-    const categories = Array.isArray(data.categories) ? data.categories : []
-    const hasFullControllerSupport = categories.some(
-      (category) =>
-        Number(category?.id) === 28 || /full controller support/i.test(String(category?.description ?? '')),
-    )
-    const hasPartialControllerSupport = categories.some(
-      (category) =>
-        Number(category?.id) === 27 ||
-        /partial controller support/i.test(String(category?.description ?? '')),
-    )
-    const controllerSupport = hasFullControllerSupport
-      ? 'full'
-      : hasPartialControllerSupport
-        ? 'partial'
-        : 'none'
+    const { controllerSupport, playstationSupport } = readControllerCapabilities(data.categories)
 
     return {
       appId,
@@ -566,10 +593,11 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       coverUrl: cover?.dataUrl,
       artVersion: ART_VERSION,
       controllerSupport,
+      playstationSupport,
     }
   } catch (error) {
     return { appId, matchedName, error: error instanceof Error ? error.message : 'Game details lookup failed.' }
   }
 }
 
-module.exports = { fetchCoverArt, fetchGameInfo, searchSteamCatalog }
+module.exports = { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog }

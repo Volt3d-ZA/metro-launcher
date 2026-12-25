@@ -20,10 +20,17 @@ export interface GameInfoResult {
   artVersion?: number
   /** Native controller support reported by Steam. */
   controllerSupport?: ControllerSupport
+  /** Native DualShock / DualSense (PlayStation) support reported by Steam. */
+  playstationSupport?: boolean
   error?: string
 }
 
 export type ControllerSupport = 'full' | 'partial' | 'none'
+
+export interface ControllerCapabilities {
+  controllerSupport: ControllerSupport
+  playstationSupport: boolean
+}
 
 export interface AchievementSyncResult {
   ok: boolean
@@ -151,6 +158,8 @@ export interface Game {
   artVersion?: number
   /** Native controller support from Steam (none means KBM-only). */
   controllerSupport?: ControllerSupport
+  /** Native PlayStation (DualShock / DualSense) support from Steam. */
+  playstationSupport?: boolean
   steamAppId?: number
   achievementSource?: 'steam' | 'emulator' | 'schema'
   achievementSteamId?: string
@@ -329,6 +338,8 @@ export interface LauncherAPI {
   readImageAsDataUrl: (filePath: string) => Promise<string>
   fetchCoverArt: (title: string, appId?: number) => Promise<CoverArtResult>
   fetchGameInfo: (title: string, appId?: number) => Promise<GameInfoResult>
+  /** Lightweight Steam category lookup for native controller capabilities. */
+  fetchControllerSupport: (appId: number) => Promise<ControllerCapabilities | null>
   getGameVersion: (executablePath: string) => Promise<string | null>
   searchSteamGames: (term: string) => Promise<SteamSearchResult[]>
   lookupSteamGame: (title: string) => Promise<CoverArtResult>

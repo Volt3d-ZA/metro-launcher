@@ -264,7 +264,9 @@ export default function InputMappingSettings() {
             game (or use the default); profiles can present a virtual Xbox 360 controller, keyboard
             and mouse, or both while the game runs. Only active for games started from Metro. Games
             with no native controller support are skipped automatically so no controller is pushed
-            to them; an explicit per-game choice overrides that.
+            to them. Games with native PlayStation controller support are skipped by default so the
+            controller is passed through natively and the game keeps its PlayStation button icons;
+            an explicit per-game choice overrides both automatic modes.
           </p>
         </div>
         <span className={`input-save-state is-${saveLabel.toLowerCase().replace(/[^a-z]/g, '')}`}>
@@ -348,16 +350,23 @@ export default function InputMappingSettings() {
           {games.length === 0 && <p className="muted-copy">Add games to your library to assign per-game profiles.</p>}
           {games.map((game) => {
             const selection = config.gameProfiles[game.id] ?? 'default'
+            const nativePlaystation = game.playstationSupport === true
+            const autoOff =
+              game.controllerSupport === 'none' || (nativePlaystation && selection === 'default')
             const supportHint =
               game.controllerSupport === 'none'
                 ? selection === 'default'
                   ? 'No native controller support: Metro Input is off (no controller is pushed)'
                   : 'No native controller support: explicit profile override'
-                : game.controllerSupport === 'full'
-                  ? 'Native controller support'
-                  : game.controllerSupport === 'partial'
-                    ? 'Partial controller support'
-                    : ''
+                : nativePlaystation
+                  ? selection === 'default'
+                    ? 'Native PlayStation controller support: Metro Input is off (controller passed through natively)'
+                    : 'Native PlayStation controller support: explicit profile override'
+                  : game.controllerSupport === 'full'
+                    ? 'Native controller support'
+                    : game.controllerSupport === 'partial'
+                      ? 'Partial controller support'
+                      : ''
             return (
               <div className="input-assignment-row" key={game.id}>
                 <label htmlFor={`input-game-${game.id}`} title={game.title}>
@@ -382,7 +391,11 @@ export default function InputMappingSettings() {
                     </option>
                   ))}
                 </select>
-                <span className={`input-assignment-hint${game.controllerSupport === 'none' ? ' is-kbm' : ''}`}>
+                <span
+                  className={`input-assignment-hint${
+                    autoOff ? (game.controllerSupport === 'none' ? ' is-kbm' : ' is-auto-off') : ''
+                  }`}
+                >
                   {supportHint}
                 </span>
               </div>

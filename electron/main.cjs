@@ -6,7 +6,7 @@ const path = require('path')
 const { pathToFileURL } = require('url')
 const { spawn, execFile } = require('child_process')
 const wishlistPrices = require('./wishlist-prices.cjs')
-const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
+const { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 const {
   EARLY_EXIT_WINDOW_MS,
@@ -3217,6 +3217,7 @@ ipcMain.handle('image:to-data-url', async (_event, filePath) => {
 
 ipcMain.handle('cover:fetch', async (_event, title, appId) => fetchCoverArt(title, appId))
 ipcMain.handle('game:info', async (_event, title, appId) => fetchGameInfo(title, appId))
+ipcMain.handle('game:controller-support', async (_event, appId) => fetchControllerSupport(appId))
 ipcMain.handle('game:version', async (_event, executablePath) =>
   readExecutableVersion(executablePath),
 )
@@ -3613,6 +3614,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
     try {
       const inputProfile = await metroInput.resolveProfileForGame(gameId, {
         controllerSupport: libraryGame?.controllerSupport,
+        playstationSupport: libraryGame?.playstationSupport,
       })
       if (inputProfile) {
         inputSession = await metroInput.startInputSession({

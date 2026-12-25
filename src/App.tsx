@@ -235,6 +235,7 @@ export default function App() {
   } | null>(null)
   const infoAttempted = useRef<Set<string>>(new Set())
   const infoInFlight = useRef<Set<string>>(new Set())
+  const controllerInfoAttempted = useRef<Set<string>>(new Set())
   const versionCache = useRef<Map<string, string | null>>(new Map())
   const [infoState, setInfoState] = useState<{
     gameId: string
@@ -455,7 +456,8 @@ export default function App() {
         result.screenshots?.length ||
         result.wideArtUrl ||
         result.artVersion ||
-        result.controllerSupport,
+        result.controllerSupport ||
+        typeof result.playstationSupport === 'boolean',
     )
     if (result.error && !hasData) {
       setInfoState({ gameId: game.id, status: 'error', message: result.error })
@@ -479,6 +481,7 @@ export default function App() {
             wideArtUrl: result.wideArtUrl ?? item.wideArtUrl,
             artVersion: result.artVersion ?? item.artVersion,
             controllerSupport: result.controllerSupport ?? item.controllerSupport,
+            playstationSupport: result.playstationSupport ?? item.playstationSupport,
             steamAppId: result.appId ?? item.steamAppId,
             infoFetchedAt: new Date().toISOString(),
           }
@@ -488,6 +491,62 @@ export default function App() {
     setInfoState(null)
     await persist(next)
   }
+
+  // Existing Steam library games predate the PlayStation-support metadata.
+  // Upgrade them once in the background with a lightweight category lookup so
+  // native DualShock/DualSense pass-through works before the first launch.
+  useEffect(() => {
+    if (loading || !profileState?.activeId) return
+    const activeId = profileState.activeId
+    const pending = games.filter(
+      (game) =>
+        typeof game.steamAppId === 'number' &&
+        Number.isInteger(game.steamAppId) &&
+        game.steamAppId > 0 &&
+        typeof game.playstationSupport !== 'boolean' &&
+        !controllerInfoAttempted.current.has(`${activeId}:${game.id}`),
+    )
+    if (pending.length === 0) return
+    let cancelled = false
+    void (async () => {
+      const updates = new Map<
+        string,
+        { controllerSupport?: Game['controllerSupport']; playstationSupport?: boolean }
+      >()
+      for (const game of pending) {
+        const key = `${activeId}:${game.id}`
+        controllerInfoAttempted.current.add(key)
+        try {
+          const caps = await api.fetchControllerSupport(game.steamAppId as number)
+          if (caps && !cancelled) updates.set(game.id, caps)
+        } catch {
+          /* controller metadata is best effort */
+        }
+      }
+      if (cancelled || updates.size === 0) return
+      const current = gamesRef.current
+      if (!current.some((game) => updates.has(game.id))) return
+      const next = current.map((game) => {
+        const caps = updates.get(game.id)
+        return caps
+          ? {
+              ...game,
+              controllerSupport: caps.controllerSupport ?? game.controllerSupport,
+              playstationSupport: caps.playstationSupport ?? game.playstationSupport,
+            }
+          : game
+      })
+      try {
+        const saved = await api.saveLibrary(activeId, next)
+        if (!cancelled) setGames(saved)
+      } catch {
+        /* launching still works without the metadata */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [loading, profileState?.activeId, games])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()

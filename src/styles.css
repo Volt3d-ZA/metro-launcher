@@ -10314,7 +10314,8 @@ input:focus-visible {
   font-size: 10.5px;
 }
 
-.input-assignment-hint.is-kbm {
+.input-assignment-hint.is-kbm,
+.input-assignment-hint.is-auto-off {
   color: #f2c46d;
 }
 

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('launcher', {
   readImageAsDataUrl: (filePath) => ipcRenderer.invoke('image:to-data-url', filePath),
   fetchCoverArt: (title, appId) => ipcRenderer.invoke('cover:fetch', title, appId),
   fetchGameInfo: (title, appId) => ipcRenderer.invoke('game:info', title, appId),
+  fetchControllerSupport: (appId) => ipcRenderer.invoke('game:controller-support', appId),
   getGameVersion: (executablePath) => ipcRenderer.invoke('game:version', executablePath),
   searchSteamGames: (term) => ipcRenderer.invoke('steam:search', term),
   lookupSteamGame: (title) => ipcRenderer.invoke('steam:lookup', title),

@@ -192,6 +192,11 @@ function resolveProfileForGame(config, gameId, options = {}) {
     // push a virtual controller or translated controller input to them; Metro
     // Input is simply skipped unless the user assigns a per-game override.
     if (options.controllerSupport === 'none') return null
+    // Games that natively support PlayStation controllers pass the physical
+    // DualShock / DualSense straight through so the game keeps its native
+    // PlayStation button icons instead of seeing a virtual Xbox 360 pad.
+    // An explicit per-game profile still overrides this automatic skip.
+    if (options.playstationSupport === true) return null
     return config.profiles.find((profile) => profile.id === config.globalProfileId) ?? null
   }
   // Explicit per-game profile choices always win, even for KBM-only games.
