@@ -698,24 +698,32 @@ export default function App() {
       }
     }
     try {
-      const result = await api.launchGame(
-        profileState.activeId,
-        game.id,
-        game.executablePath,
-        options?.quietSuccess ? { suppressToast: true } : undefined,
-      )
+      const result = game.builtinApp
+        ? await api.launchWebApp(game.builtinApp, profileState.activeId, game.id)
+        : await api.launchGame(
+            profileState.activeId,
+            game.id,
+            game.executablePath,
+            options?.quietSuccess ? { suppressToast: true } : undefined,
+          )
       if (!result.ok) {
         if (holdSplash) void api.window.releaseLaunchSplash().catch(() => undefined)
         setToast(result.error ?? 'Could not launch this game.')
         return result
       }
       // MetroX shows its own fullscreen launch splash instead of a toast.
-      if (!options?.quietSuccess) setToast(`Launching ${game.title} - play time is being tracked`)
+      if (!options?.quietSuccess) {
+        setToast(
+          game.builtinApp
+            ? `Opening ${game.title} - controller navigation is ready`
+            : `Launching ${game.title} - play time is being tracked`,
+        )
+      }
       return result
     } catch {
       if (holdSplash) void api.window.releaseLaunchSplash().catch(() => undefined)
-      setToast('Could not launch this game.')
-      return { ok: false, error: 'Could not launch this game.' }
+      setToast(game.builtinApp ? `Could not open ${game.title}.` : 'Could not launch this game.')
+      return { ok: false, error: game.builtinApp ? `Could not open ${game.title}.` : 'Could not launch this game.' }
     }
   }
 
@@ -931,6 +939,10 @@ export default function App() {
     setPage('library')
     exitMetroX()
   }
+
+  useEffect(() => {
+    void api.setMetroXActive(metroX).catch(() => undefined)
+  }, [metroX])
 
   // When the user asked Metro to start in MetroX, open it straight away instead
   // of waiting on the launcher screen.

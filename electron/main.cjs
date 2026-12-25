@@ -17,6 +17,8 @@ const { listSessionProcesses } = require('./process-tracker.cjs')
 const { createRecompCatalog } = require('./recomp-catalog.cjs')
 const { createRetroAchievements } = require('./retroachievements.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
+const { createKeyHelper } = require('./key-helper.cjs')
+const { createWebApps, killProfileBrowsers } = require('./web-apps.cjs')
 
 const isDev = !app.isPackaged
 const launchedFromStartup = process.argv.includes('--startup')
@@ -45,6 +47,21 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 
 let mainWindow = null
 let controllerBridgeActive = false
+let keyboardBridgeActive = false
+let metroXActive = false
+let keyboardWindow = null
+let keyboardReady = null
+let lastBridgePadState = { connected: false }
+const keyboardState = {
+  open: false,
+  opening: false,
+  submitting: false,
+  closing: false,
+  target: null,
+  suspendedSession: null,
+  suspendedEntryKey: null,
+}
+const bridgeCombo = { latch: false, fired: false, since: 0 }
 let activeMetroXHandoff = null
 let profilesCache = null
 let preferencesCache = null
@@ -191,6 +208,17 @@ const metroInput = require('./metro-input.cjs').initialize({
   appRoot: path.join(__dirname, '..'),
   log: logGamepad,
   padTestMode,
+})
+const webApps = createWebApps({ userDataPath })
+function resolveMetroInputHelperPath() {
+  return path.join(
+    app.isPackaged ? path.join(process.resourcesPath, 'MetroInput') : path.join(__dirname, '..', 'vendor', 'MetroInput'),
+    'MetroInput.exe',
+  )
+}
+const keyHelper = createKeyHelper({
+  resolveHelperPath: resolveMetroInputHelperPath,
+  log: logGamepad,
 })
 
 // The installer cannot parse preferences.json, so it reads this marker when
@@ -2630,13 +2658,33 @@ function forwardNativeControllerState(state) {
   mainWindow.webContents.send('controller:native-state', state || { connected: false })
 }
 
+function forwardKeyboardPadState(state) {
+  if (!keyboardWindow || keyboardWindow.isDestroyed()) return
+  try {
+    keyboardWindow.webContents.send('keyboard:pad', state || { connected: false })
+  } catch {
+    /* keyboard is closing */
+  }
+}
+
+function handleBridgePad(state) {
+  const snapshot = state || { connected: false }
+  lastBridgePadState = snapshot
+  forwardNativeControllerState(snapshot)
+  updateBridgeKeyboardCombo(snapshot)
+  forwardKeyboardPadState(snapshot)
+}
+
 function syncControllerBridgeListener() {
   try {
     // While MetroX is open, the native watcher streams the physical pad to the
-    // renderer independently of Chromium's Gamepad API / HidHide state.
+    // renderer independently of Chromium's Gamepad API / HidHide state. The
+    // floating keyboard shares the same stream while it is open.
+    const enabled = controllerBridgeActive || keyboardBridgeActive
+    if (!enabled) lastBridgePadState = { connected: false }
     metroInput.configurePadBridge({
-      enabled: controllerBridgeActive,
-      onPad: (state) => forwardNativeControllerState(state),
+      enabled,
+      onPad: handleBridgePad,
     })
   } catch (error) {
     console.warn('Controller bridge listener could not be configured:', error instanceof Error ? error.message : error)
@@ -2955,9 +3003,22 @@ if (!isPrimaryInstance) {
 
   app.on('will-quit', () => {
     try {
+      keyHelper.stop()
+    } catch {
+      /* cleanup is best effort */
+    }
+    try {
       metroInput.stopAllSync()
     } catch {
       /* cleanup is best effort */
+    }
+    if (keyboardWindow && !keyboardWindow.isDestroyed()) {
+      try {
+        keyboardWindow.destroy()
+      } catch {
+        /* already closed */
+      }
+      keyboardWindow = null
     }
     hideLaunchCover()
     if (gameFocusWatcher) stopGameFocusWatcher()
@@ -3021,6 +3082,52 @@ ipcMain.handle('controller:test-hotkey', (_event, name) => {
     handleInputHotkey(entry, { name: String(name || 'toggle-launcher') })
   }
   return true
+})
+ipcMain.handle('game:launch-webapp', async (_event, appId, profileId, gameId) => {
+  try {
+    return await launchBuiltinWebApp(String(appId || ''), String(profileId || ''), String(gameId || ''))
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+ipcMain.handle('metrox:set-active', (_event, active) => {
+  metroXActive = Boolean(active)
+  if (!metroXActive && keyboardState.open && keyboardState.target?.kind === 'metrox') {
+    dismissMetroKeyboard()
+  }
+  return true
+})
+ipcMain.handle('keyboard:toggle', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (win !== mainWindow) return false
+  if (keyboardState.open) {
+    dismissMetroKeyboard()
+    return false
+  }
+  if (!metroXActive) return false
+  return openMetroKeyboard({ kind: 'metrox', title: 'MetroX' })
+})
+ipcMain.handle('keyboard:test-pad', (_event, state) => {
+  if (!padTestMode) return false
+  forwardKeyboardPadState(state || { connected: false })
+  return true
+})
+ipcMain.handle('keyboard:get-state', () => ({
+  open: keyboardState.open,
+  submitting: keyboardState.submitting,
+  visible: Boolean(keyboardWindow && !keyboardWindow.isDestroyed() && keyboardWindow.isVisible()),
+  targetKind: keyboardState.target?.kind || null,
+  title: keyboardState.target?.title || null,
+}))
+ipcMain.on('keyboard:submit', (event, payload) => {
+  if (!keyboardWindow || keyboardWindow.isDestroyed()) return
+  if (event.sender !== keyboardWindow.webContents) return
+  void submitMetroKeyboard(payload)
+})
+ipcMain.on('keyboard:dismiss', (event) => {
+  if (!keyboardWindow || keyboardWindow.isDestroyed()) return
+  if (event.sender !== keyboardWindow.webContents) return
+  dismissMetroKeyboard()
 })
 
 // -------------------------------------------------------------- save backup
@@ -3519,7 +3626,24 @@ function switchRecompInputMode(entry, mode, options = {}) {
 }
 
 function handleInputHotkey(entry, message) {
-  if (!message || message.name !== 'toggle-launcher') return
+  if (!message) return
+  const name = String(message.name || '')
+  if (entry?.isBuiltinApp) {
+    if (name === 'toggle-launcher') {
+      if (keyboardState.open) {
+        const targetKey = keyboardState.suspendedEntryKey || keyboardState.target?.entryKey
+        if (!targetKey || targetKey === entryKeyFor(entry)) dismissMetroKeyboard()
+      } else {
+        void openMetroKeyboard({ kind: 'webapp', entry })
+      }
+      return
+    }
+    if (name === 'exit-webapp' && !keyboardState.open) {
+      void closeBuiltinWebApp(entry)
+    }
+    return
+  }
+  if (name !== 'toggle-launcher') return
   if (!entry || !entry.isRecomp || !entry.inputSession) return
   const next = entry.inputMode === 'launcher' ? 'game' : 'launcher'
   switchRecompInputMode(entry, next)
@@ -3527,6 +3651,506 @@ function handleInputHotkey(entry, message) {
 
 function restoreGameInputMode(entry) {
   if (entry?.inputMode === 'launcher') switchRecompInputMode(entry, 'game')
+}
+
+// ------------------------------------------------------- Metro floating keyboard
+// Console-style on-screen keyboard available only in MetroX and while a
+// MetroX web app (YouTube / Netflix) is in the foreground. It is an
+// always-on-top transparent BrowserWindow with its own page/preload; the main
+// process routes the native pad stream to it, pauses the web app's Metro Input
+// injection while it is open, and types the finished text into the previously
+// focused window through the key helper.
+
+function hwndFromBrowserWindow(win) {
+  try {
+    if (!win || win.isDestroyed()) return 0
+    const handle = win.getNativeWindowHandle()
+    if (!handle || handle.length < 4) return 0
+    if (handle.length >= 8) {
+      const value = handle.readBigUInt64LE(0)
+      if (value <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(value)
+      return Number(value & 0xffffffffn)
+    }
+    return handle.readUInt32LE(0)
+  } catch {
+    return 0
+  }
+}
+
+function entryKeyFor(entry) {
+  return `${entry.profileId}:${entry.gameId}`
+}
+
+function hasActiveWebAppEntry() {
+  for (const entry of runningGames.values()) {
+    if (entry.isBuiltinApp && !entry.finished) return entry
+  }
+  return null
+}
+
+function updateBridgeKeyboardCombo(state) {
+  const connected = Boolean(state && state.connected)
+  const buttons = Array.isArray(state?.buttons) ? state.buttons : []
+  const held = connected && buttons.includes('L3') && buttons.includes('R3')
+  if (!held) {
+    bridgeCombo.latch = false
+    bridgeCombo.fired = false
+    bridgeCombo.since = 0
+    return
+  }
+  const now = Date.now()
+  if (!bridgeCombo.latch) {
+    bridgeCombo.latch = true
+    bridgeCombo.fired = false
+    bridgeCombo.since = now
+    return
+  }
+  if (bridgeCombo.fired || now - bridgeCombo.since < 300) return
+  bridgeCombo.fired = true
+  if (keyboardState.open) {
+    // Only the MetroX-targeted keyboard is toggled from the shared pad bridge;
+    // a web app's keyboard is toggled by its input helper so the two paths never
+    // fire for the same press.
+    if (keyboardState.target?.kind === 'metrox') dismissMetroKeyboard()
+    return
+  }
+  if (!metroXActive || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return
+  if (hasActiveWebAppEntry()) return
+  void openMetroKeyboard({ kind: 'metrox', title: 'MetroX' })
+}
+
+function ensureKeyboardWindow() {
+  if (keyboardWindow && !keyboardWindow.isDestroyed()) {
+    return keyboardReady || Promise.resolve(keyboardWindow)
+  }
+  const win = new BrowserWindow({
+    width: 1040,
+    height: 520,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    focusable: true,
+    title: 'Metro Keyboard',
+    webPreferences: {
+      preload: path.join(__dirname, 'keyboard-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  })
+  try {
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  } catch {
+    /* best effort */
+  }
+  keyboardWindow = win
+  keyboardReady = new Promise((resolve) => {
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      resolve(win)
+    }
+    win.webContents.once('did-finish-load', finish)
+    win.webContents.once('did-fail-load', finish)
+    setTimeout(finish, 3000)
+    win.loadFile(path.join(__dirname, 'keyboard.html')).catch(finish)
+  })
+  win.once('closed', () => {
+    if (keyboardWindow === win) {
+      keyboardWindow = null
+      keyboardReady = null
+    }
+  })
+  win.on('blur', () => {
+    if (!keyboardState.open || keyboardState.submitting || keyboardState.closing) return
+    setTimeout(() => {
+      if (!keyboardState.open || keyboardState.submitting || keyboardState.closing) return
+      if (!keyboardWindow || keyboardWindow.isDestroyed()) return
+      if (!keyboardWindow.isFocused()) {
+        keyboardWindow.moveTop()
+        keyboardWindow.focus()
+      }
+    }, 55)
+  })
+  return keyboardReady
+}
+
+function positionKeyboardWindow(win) {
+  try {
+    const { bounds } = screen.getPrimaryDisplay()
+    const [width, height] = win.getSize()
+    win.setBounds({
+      x: Math.round(bounds.x + (bounds.width - width) / 2),
+      y: Math.round(bounds.y + bounds.height - height - 16),
+      width,
+      height,
+    })
+  } catch {
+    /* keep the current position */
+  }
+}
+
+function clearKeyboardState() {
+  keyboardState.open = false
+  keyboardState.opening = false
+  keyboardState.submitting = false
+  keyboardState.closing = false
+  keyboardState.target = null
+  keyboardState.suspendedSession = null
+  keyboardState.suspendedEntryKey = null
+  if (keyboardBridgeActive) {
+    keyboardBridgeActive = false
+    syncControllerBridgeListener()
+  }
+}
+
+async function openMetroKeyboard(options = {}) {
+  const kind = options.kind === 'webapp' ? 'webapp' : 'metrox'
+  if (keyboardState.open || keyboardState.opening || keyboardState.submitting) return false
+  let target = null
+  if (kind === 'webapp') {
+    const entry = options.entry && !options.entry.finished ? options.entry : hasActiveWebAppEntry()
+    if (!entry) return false
+    const fg = await keyHelper.inspectForeground()
+    const mainHwnd = hwndFromBrowserWindow(mainWindow)
+    const hwnd = fg && fg.hwnd && fg.hwnd !== mainHwnd ? fg.hwnd : 0
+    if (!hwnd) {
+      void logGamepad('[metro-keyboard] no foreground app window to type into')
+      return false
+    }
+    target = {
+      kind: 'webapp',
+      hwnd,
+      pid: Number(fg.pid) || 0,
+      title: entry.title,
+      entryKey: entryKeyFor(entry),
+    }
+  } else {
+    if (!metroXActive) return false
+    const mainHwnd = hwndFromBrowserWindow(mainWindow)
+    const fg = await keyHelper.inspectForeground()
+    const useHwnd =
+      fg && fg.hwnd && (fg.hwnd === mainHwnd || Number(fg.pid) === process.pid) ? fg.hwnd : mainHwnd
+    target = { kind: 'metrox', hwnd: useHwnd, pid: Number(fg?.pid) || process.pid, title: 'MetroX' }
+  }
+  keyboardState.opening = true
+  try {
+    const win = await ensureKeyboardWindow()
+    if (!win || win.isDestroyed() || keyboardState.open) return false
+    keyboardState.open = true
+    keyboardState.submitting = false
+    keyboardState.closing = false
+    keyboardState.target = target
+    if (kind === 'webapp') {
+      const entry = runningGames.get(target.entryKey)
+      if (entry?.inputSession && metroInput.setSessionSuspended(entry.inputSession, true)) {
+        keyboardState.suspendedSession = entry.inputSession
+        keyboardState.suspendedEntryKey = target.entryKey
+      }
+    }
+    keyboardBridgeActive = true
+    syncControllerBridgeListener()
+    win.webContents.send('keyboard:open', {
+      title: target.title || 'MetroX',
+      canExitApp: kind === 'webapp',
+    })
+    positionKeyboardWindow(win)
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.show()
+    win.moveTop()
+    win.focus()
+    await sleepFor(45)
+    if (keyboardState.open && keyboardWindow === win && !win.isDestroyed()) {
+      win.focus()
+      win.webContents.send('keyboard:pad', lastBridgePadState || { connected: false })
+    }
+    void logGamepad(`[metro-keyboard] opened for ${target.title || 'MetroX'} (hwnd=${target.hwnd})`)
+    return true
+  } catch (error) {
+    void logGamepad(`[metro-keyboard] open failed: ${error?.message || error}`)
+    clearKeyboardState()
+    return false
+  } finally {
+    keyboardState.opening = false
+  }
+}
+
+function dismissMetroKeyboard() {
+  if (!keyboardState.open || keyboardState.closing) return
+  const target = keyboardState.target
+  const wasSubmitting = keyboardState.submitting
+  keyboardState.closing = true
+  if (keyboardWindow && !keyboardWindow.isDestroyed()) keyboardWindow.hide()
+  const session = keyboardState.suspendedSession
+  keyboardState.open = false
+  keyboardState.closing = false
+  keyboardState.submitting = false
+  keyboardState.target = null
+  keyboardState.suspendedSession = null
+  keyboardState.suspendedEntryKey = null
+  if (session) metroInput.setSessionSuspended(session, false)
+  if (keyboardBridgeActive) {
+    keyboardBridgeActive = false
+    syncControllerBridgeListener()
+  }
+  if (target?.hwnd) void keyHelper.focus(target.hwnd)
+  void logGamepad(`[metro-keyboard] closed (${wasSubmitting ? 'submitted' : 'dismissed'})`)
+}
+
+function cancelKeyboardForEntry(entryKey) {
+  if (!keyboardState.open || keyboardState.submitting) return
+  if (keyboardState.target?.kind !== 'webapp') return
+  if (entryKey && keyboardState.suspendedEntryKey && keyboardState.suspendedEntryKey !== entryKey) return
+  keyboardState.closing = true
+  if (keyboardWindow && !keyboardWindow.isDestroyed()) keyboardWindow.hide()
+  const session = keyboardState.suspendedSession
+  keyboardState.open = false
+  keyboardState.closing = false
+  keyboardState.submitting = false
+  keyboardState.target = null
+  keyboardState.suspendedSession = null
+  keyboardState.suspendedEntryKey = null
+  if (session) {
+    try {
+      metroInput.setSessionSuspended(session, false)
+    } catch {
+      /* session is ending */
+    }
+  }
+  if (keyboardBridgeActive) {
+    keyboardBridgeActive = false
+    syncControllerBridgeListener()
+  }
+  void logGamepad('[metro-keyboard] closed because the web app ended')
+}
+
+async function submitMetroKeyboard(payload) {
+  if (!keyboardState.open || keyboardState.submitting || keyboardState.closing) return
+  const target = keyboardState.target
+  keyboardState.submitting = true
+  keyboardState.closing = true
+  if (keyboardWindow && !keyboardWindow.isDestroyed()) keyboardWindow.hide()
+  const text = typeof payload?.text === 'string' ? payload.text.slice(0, 200) : ''
+  const enter = Boolean(payload?.enter)
+  let delivered = false
+  if (target?.hwnd) {
+    try {
+      const result = await keyHelper.send({ hwnd: target.hwnd, text, enter })
+      delivered = Boolean(result.focused)
+    } catch {
+      delivered = false
+    }
+  }
+  void logGamepad(
+    `[metro-keyboard] submitted ${text.length} char${text.length === 1 ? '' : 's'}${enter ? ' + Enter' : ''} to "${target?.title || 'window'}" focused=${delivered}`,
+  )
+  const session = keyboardState.suspendedSession
+  keyboardState.open = false
+  keyboardState.closing = false
+  keyboardState.submitting = false
+  keyboardState.target = null
+  keyboardState.suspendedSession = null
+  keyboardState.suspendedEntryKey = null
+  if (session) metroInput.setSessionSuspended(session, false)
+  if (keyboardBridgeActive) {
+    keyboardBridgeActive = false
+    syncControllerBridgeListener()
+  }
+  if (!delivered && target?.hwnd) void keyHelper.focus(target.hwnd)
+}
+
+// ------------------------------------------------------ built-in MetroX web apps
+
+async function closeBuiltinWebApp(entry) {
+  if (!entry || entry.finished) return
+  const key = entryKeyFor(entry)
+  const pid = Number(entry.child?.pid) || 0
+  void logGamepad(`[metro-webapp] closing ${entry.title} pid=${pid}`)
+  let closed = false
+  if (pid) closed = await keyHelper.closeWindowForPid(pid)
+  void logGamepad(`[metro-webapp] close requested for ${entry.title}: wmClose=${closed}`)
+  setTimeout(() => {
+    if (runningGames.get(key) !== entry || entry.finished) return
+    if (pid) {
+      try {
+        const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        })
+        killer.on('error', () => {})
+      } catch {
+        try {
+          entry.child?.kill()
+        } catch {
+          /* already gone */
+        }
+      }
+    }
+  }, closed ? 2200 : 500).unref?.()
+}
+
+async function launchBuiltinWebApp(appId, profileId, gameId) {
+  const def = webApps.get(appId)
+  if (!def) return { ok: false, error: 'Unknown Metro web app.' }
+  let inputSession = null
+  let entry = null
+  let key = ''
+  try {
+    let state = null
+    try {
+      state = await getProfileState()
+    } catch {
+      state = null
+    }
+    const targetProfileId = profileId || state?.activeId
+    if (!targetProfileId) return { ok: false, error: 'No profile is active.' }
+    const targetGameId = String(gameId || def.gameId)
+    key = `${targetProfileId}:${targetGameId}`
+    if (runningGames.has(key)) return { ok: false, error: `${def.title} is already open.` }
+
+    const display = screen.getPrimaryDisplay()
+    const resolved = webApps.resolve(appId, { displayBounds: display.bounds })
+    if (!resolved.ok) return { ok: false, error: resolved.error }
+
+    entry = {
+      profileId: targetProfileId,
+      gameId: targetGameId,
+      title: def.title,
+      executablePath: resolved.browserPath,
+      startedAt: Date.now(),
+      child: null,
+      inputSession: null,
+      inputGameProfile: null,
+      inputMode: 'launcher',
+      isRecomp: false,
+      isBuiltinApp: true,
+      builtinAppId: appId,
+      finished: false,
+      exitHandled: false,
+      stopRequested: false,
+      visible: false,
+      visibleTimer: null,
+      handoffPids: [],
+      trackedPids: new Set(),
+      handoffTimer: null,
+      handoffScanning: false,
+      launcherInputWatch: null,
+      launcherInputWatchBusy: false,
+    }
+
+    try {
+      const appProfile = metroInput.webAppProfile({
+        id: 'metro-webapp',
+        name: 'Metro Web App',
+        virtualController: 'none',
+      })
+      inputSession = await metroInput.startInputSession({
+        profile: appProfile,
+        gameId: targetGameId,
+        gameTitle: def.title,
+        onHotkey: (message) => handleInputHotkey(entry, message),
+      })
+      if (inputSession) {
+        inputSession.mode = 'launcher'
+        entry.inputSession = inputSession
+      }
+    } catch (inputError) {
+      void logGamepad(
+        `[metro-webapp] controller mapping unavailable: ${inputError?.message || inputError}`,
+      )
+    }
+
+    // Clear any orphaned browser process still holding the app's private
+    // profile so the process spawned here is the one that owns the window.
+    await killProfileBrowsers(resolved.profileDir)
+
+    let child
+    let spawnError = null
+    try {
+      child = spawn(resolved.browserPath, resolved.args, {
+        cwd: path.dirname(resolved.browserPath),
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      })
+    } catch (error) {
+      if (inputSession) {
+        try {
+          await metroInput.stopInputSession(inputSession)
+        } catch {
+          /* ignore cleanup failure */
+        }
+      }
+      return {
+        ok: false,
+        error: `${def.title} could not be opened (${error instanceof Error ? error.message : String(error)}).`,
+      }
+    }
+    child.once('error', (error) => {
+      spawnError = error
+    })
+    const startedAt = Date.now()
+    entry.child = child
+    entry.startedAt = startedAt
+
+    // Catch immediate browser failures (bad flags, profile permissions) before
+    // telling MetroX that the app has launched.
+    await sleepFor(700)
+    if (spawnError || child.exitCode !== null) {
+      if (inputSession) {
+        try {
+          await metroInput.stopInputSession(inputSession)
+        } catch {
+          /* ignore cleanup failure */
+        }
+      }
+      const reason =
+        (spawnError && spawnError.message) || `browser exited immediately (code ${child.exitCode})`
+      return {
+        ok: false,
+        error: `${def.title} could not be opened in ${resolved.browser.kind === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'} (${reason}).`,
+      }
+    }
+
+    runningGames.set(key, entry)
+    child.once('exit', (code, signal) => {
+      void handleChildExit(key, entry, { code, signal })
+    })
+    child.once('error', (error) => {
+      if (!entry.finished) void handleChildExit(key, entry, { error })
+    })
+    child.unref()
+    entry.visibleTimer = setTimeout(() => {
+      entry.visibleTimer = null
+      if (!entry.finished) markEntryVisible(entry)
+    }, 1200)
+    void logGamepad(
+      `[metro-webapp] launched "${def.title}" via ${resolved.browser.kind === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'} (${resolved.tvLike ? 'TV UI' : 'standard UI'}) pid=${child.pid} profile=${resolved.profileDir}`,
+    )
+    return { ok: true }
+  } catch (error) {
+    if (inputSession) {
+      try {
+        await metroInput.stopInputSession(inputSession)
+      } catch {
+        /* ignore cleanup failure */
+      }
+    }
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 function trackHandoff(key, entry, processes) {
@@ -3606,6 +4230,27 @@ async function handleChildExit(key, entry, info) {
     return
   }
 
+  // Built-in web app windows live in a dedicated browser process (or a launcher
+  // stub that exits at once); finishing when that process exits is what returns
+  // MetroX and avoids tracking browser renderer/GPU helper processes.
+  if (entry.isBuiltinApp) {
+    const exitedEarly = Date.now() - entry.startedAt < 3500
+    const spawnCode = info.error ? String(info.error.code || '') : ''
+    const exitCode = unsignedExitCode(info.code)
+    if (exitedEarly && (info.error || exitCode !== 0)) {
+      void reportGameLaunchFailure(
+        entry,
+        `${entry.title} could not be opened.`,
+        info.error?.message ||
+          `The browser app window closed before it opened (exit code ${exitCode}${spawnCode ? `, ${spawnCode}` : ''}).`,
+      )
+      void finishGameSession(key, entry, { failed: true })
+    } else {
+      void finishGameSession(key, entry)
+    }
+    return
+  }
+
   // Third-party launchers often start the real game and exit immediately.
   const processes = await scanForHandoff(entry)
   if (entry.finished) return
@@ -3661,6 +4306,7 @@ async function finishGameSession(key, entry, options = {}) {
   if (entry.finished) return
   entry.finished = true
   stopLauncherInputWatch(entry)
+  if (entry.isBuiltinApp) cancelKeyboardForEntry(entryKeyFor(entry))
   const returnToMetroX = Boolean(entry.returnToMetroX)
   entry.returnToMetroX = false
   if (returnToMetroX) {
@@ -3686,8 +4332,8 @@ async function finishGameSession(key, entry, options = {}) {
   broadcastRunningGames()
 
   // A launch that never produced a running game should not add play time or
-  // trigger an exit save scan.
-  if (options.failed) return
+  // trigger an exit save scan. Built-in web apps are not library entries.
+  if (options.failed || entry.isBuiltinApp) return
 
   const seconds = Math.round((Date.now() - entry.startedAt) / 1000)
   if (seconds >= 1) {

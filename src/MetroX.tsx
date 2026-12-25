@@ -5,6 +5,7 @@ import GamepadIcon from './GamepadIcon'
 import { isMetroInputEnabledForGame } from './input-profiles'
 import type { InputConfig } from './input-profiles'
 import { configureMetroXVibration, configureMetroXVibrationStrength, useMetroXGamepad } from './gamepad'
+import { createBuiltinWebAppGames } from './builtin-apps'
 import { ControllerGlyph } from './controller-glyphs'
 import { METRO_ICONS } from './metrox-icons'
 import MetroXSettings from './MetroXSettings'
@@ -711,14 +712,17 @@ export default function MetroX({
     })
   }
 
+  const builtinAppGames = useMemo(() => createBuiltinWebAppGames(), [])
+  const allGames = useMemo(() => [...games, ...builtinAppGames], [games, builtinAppGames])
   const items = useMemo(() => {
     if (filter === 'wishlist') return []
-    const result = games.filter((game) => {
+    const pool = filter === 'app' ? allGames : games
+    const result = pool.filter((game) => {
       if (filter === 'favorites') return Boolean(game.favorite)
       return categoryForGame(game) === filter
     })
     return [...result].sort((a, b) => a.title.localeCompare(b.title))
-  }, [games, filter])
+  }, [games, allGames, filter])
 
   const loadWishlistPrices = (force = false) => {
     const current = wishlistItemsRef.current
@@ -891,12 +895,12 @@ export default function MetroX({
   )
   const active = items[activeIndex] ?? null
   const detailsGame = detailsGameId
-    ? games.find((game) => game.id === detailsGameId) ?? null
+    ? allGames.find((game) => game.id === detailsGameId) ?? null
     : null
   const detailsPageGame = detailsGame
     ? detailsGame
     : detailsClosingId
-      ? games.find((game) => game.id === detailsClosingId) ?? null
+      ? allGames.find((game) => game.id === detailsClosingId) ?? null
       : null
   const activeIsRunning = Boolean(
     active &&
@@ -904,6 +908,8 @@ export default function MetroX({
         (entry) => entry.profileId === activeProfileId && entry.gameId === active.id,
       ),
   )
+  const activeIsBuiltin = Boolean(active?.builtinApp)
+  const detailsIsBuiltin = Boolean(detailsPageGame?.builtinApp)
 
   const stepGame = (direction: 1 | -1) => {
     if (tab === 'home' || tab === 'wishlist' || !items.length) return
@@ -1075,7 +1081,7 @@ export default function MetroX({
     }
     setDetailsClosingId(null)
     setDetailsGameId(gameId)
-    const target = games.find((entry) => entry.id === gameId)
+    const target = allGames.find((entry) => entry.id === gameId)
     const hasAchievements = (target?.achievements?.length ?? 0) > 0
     const hasShots =
       (target?.screenshots?.filter(Boolean).length ?? 0) > 0 ||
@@ -1102,7 +1108,7 @@ export default function MetroX({
   // always responds visibly.
   const revealGame = (gameId: string | null | undefined) => {
     if (!gameId) return false
-    const game = games.find((entry) => entry.id === gameId)
+    const game = allGames.find((entry) => entry.id === gameId)
     if (!game) return false
     if (tab !== 'home') {
       const shelfGame = items.find((entry) => entry.id === gameId)
@@ -1314,11 +1320,13 @@ export default function MetroX({
   }
 
   const toggleFavorite = (game: Game) => {
+    if (game.builtinApp) return
     playMetroXSound('accent')
     onToggleFavorite(game)
   }
 
   const openLibrary = (game: Game) => {
+    if (game.builtinApp) return
     playMetroXSound('confirm')
     onOpenLibrary(game)
   }
@@ -1540,7 +1548,7 @@ export default function MetroX({
           setDetailsBackground(selectionForRailIndex(detailsRailFocus.shots))
         }
       } else if (detailsGame && action.type === 'metroInput') {
-        if (detailsPageGame) onToggleMetroInput(detailsPageGame)
+        if (detailsPageGame && !detailsPageGame.builtinApp) onToggleMetroInput(detailsPageGame)
       } else if (detailsGame && action.type === 'filter') {
         if (action.direction === -1) {
           if (!scrollDetailsBy(-1)) closeDetails()
@@ -1643,7 +1651,9 @@ export default function MetroX({
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
     } else if (action.type === 'metroInput') {
-      if (tab !== 'home' && tab !== 'wishlist' && active) onToggleMetroInput(active)
+      if (tab !== 'home' && tab !== 'wishlist' && active && !active.builtinApp) {
+        onToggleMetroInput(active)
+      }
     } else if (action.type === 'settings') {
       openSettings()
     }
@@ -1957,7 +1967,7 @@ export default function MetroX({
   // games without a cover) fills the whole screen until the game takes over.
   const launchSplashGame =
     launchPhase !== 'idle'
-      ? games.find((game) => game.id === launchGameId) ?? active ?? null
+      ? allGames.find((game) => game.id === launchGameId) ?? active ?? null
       : null
   const launchSplashWide = launchSplashGame?.wideArtUrl ?? ''
   const launchSplashCover = launchSplashWide ? '' : launchSplashGame?.coverUrl ?? ''
@@ -2041,6 +2051,33 @@ export default function MetroX({
     </span>
   )
 
+  const keyboardButton = (
+    <button
+      type="button"
+      className="metrox-keyboard-chip"
+      onClick={() => void api.toggleMetroKeyboard()}
+      title="Open the floating Metro keyboard (L3 + R3 on a controller)"
+      aria-label="Open the floating Metro keyboard"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
+        <path d="M6 9.5h1M9.5 9.5h1M13 9.5h1M16.5 9.5h1M7 14.5h10" />
+      </svg>
+      <span>KEYBOARD</span>
+      {controller && <kbd>L3 + R3</kbd>}
+    </button>
+  )
+
   const carouselGames =
     items.length > 1 && active
       ? [1, 2]
@@ -2068,19 +2105,29 @@ export default function MetroX({
 
         {preferences.showMeta && (
           <div className="metrox-meta">
-            <span>
-              {gameVersion?.loading
-                ? 'Version detecting…'
-                : gameVersion?.value
-                  ? `v${gameVersion.value}`
-                  : 'Version unknown'}
-            </span>
-            <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
-            <span>Last played {formatDate(active.lastPlayed)}</span>
-            {achievementTotal > 0 && (
-              <span>
-                {unlockedCount}/{achievementTotal} trophies
-              </span>
+            {activeIsBuiltin ? (
+              <>
+                <span>MetroX App</span>
+                <span>Opens in a browser app window</span>
+                <span>L3 + R3 · Metro keyboard</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  {gameVersion?.loading
+                    ? 'Version detecting…'
+                    : gameVersion?.value
+                      ? `v${gameVersion.value}`
+                      : 'Version unknown'}
+                </span>
+                <span>{formatPlayTime(active.totalPlaySeconds)} played</span>
+                <span>Last played {formatDate(active.lastPlayed)}</span>
+                {achievementTotal > 0 && (
+                  <span>
+                    {unlockedCount}/{achievementTotal} trophies
+                  </span>
+                )}
+              </>
             )}
           </div>
         )}
@@ -2123,61 +2170,76 @@ export default function MetroX({
               {isMetro ? 'play' : 'PLAY'}
             </button>
           )}
-          <span className="metrox-favorite-wrap">
+          {!activeIsBuiltin && (
+            <>
+              <span className="metrox-favorite-wrap">
+                <button
+                  className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
+                  onClick={() => toggleFavorite(active)}
+                  title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="19"
+                    height="19"
+                    fill={active.favorite ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
+                  </svg>
+                </button>
+                {controller && (
+                  <ControllerGlyph
+                    kind={controller.kind}
+                    button="favorite"
+                    className="metrox-favorite-hint"
+                  />
+                )}
+              </span>
+              <span className="metrox-metro-input-wrap">
+                <button
+                  className={`metrox-input-toggle ${activeInputEnabled ? 'is-on' : ''}`}
+                  onClick={() => onToggleMetroInput(active)}
+                  disabled={!inputConfig?.enabled}
+                  aria-pressed={activeInputEnabled}
+                  aria-label={`Metro Input ${activeInputEnabled ? 'on' : 'off'} for ${active.title}`}
+                  title={
+                    !inputConfig?.enabled
+                      ? 'Metro Input is turned off in Metro Settings'
+                      : activeInputEnabled
+                        ? `Disable Metro Input for ${active.title}`
+                        : `Enable Metro Input for ${active.title}`
+                  }
+                >
+                  <GamepadIcon size={22} />
+                  <span className="input-toggle-state" aria-hidden="true" />
+                </button>
+                {controller && (
+                  <ControllerGlyph
+                    kind={controller.kind}
+                    button="metroInput"
+                    className="metrox-input-hint"
+                  />
+                )}
+              </span>
+            </>
+          )}
+          {activeIsBuiltin && (
             <button
-              className={`metrox-icon-btn star ${active.favorite ? 'active' : ''}`}
-              onClick={() => toggleFavorite(active)}
-              title={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
-              aria-label={active.favorite ? 'Remove from favorites' : 'Add to favorites'}
+              type="button"
+              className="metrox-app-keyboard-button"
+              onClick={() => void api.toggleMetroKeyboard()}
+              title="Open the floating Metro keyboard"
             >
-              <svg
-                viewBox="0 0 24 24"
-                width="19"
-                height="19"
-                fill={active.favorite ? 'currentColor' : 'none'}
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3.2l2.72 5.5 6.08.89-4.4 4.28 1.04 6.05L12 17l-5.44 2.92 1.04-6.05-4.4-4.28 6.08-.89L12 3.2Z" />
-              </svg>
+              Keyboard
+              <kbd>L3 + R3</kbd>
             </button>
-            {controller && (
-              <ControllerGlyph
-                kind={controller.kind}
-                button="favorite"
-                className="metrox-favorite-hint"
-              />
-            )}
-          </span>
-          <span className="metrox-metro-input-wrap">
-            <button
-              className={`metrox-input-toggle ${activeInputEnabled ? 'is-on' : ''}`}
-              onClick={() => onToggleMetroInput(active)}
-              disabled={!inputConfig?.enabled}
-              aria-pressed={activeInputEnabled}
-              aria-label={`Metro Input ${activeInputEnabled ? 'on' : 'off'} for ${active.title}`}
-              title={
-                !inputConfig?.enabled
-                  ? 'Metro Input is turned off in Metro Settings'
-                  : activeInputEnabled
-                    ? `Disable Metro Input for ${active.title}`
-                    : `Enable Metro Input for ${active.title}`
-              }
-            >
-              <GamepadIcon size={22} />
-              <span className="input-toggle-state" aria-hidden="true" />
-            </button>
-            {controller && (
-              <ControllerGlyph
-                kind={controller.kind}
-                button="metroInput"
-                className="metrox-input-hint"
-              />
-            )}
-          </span>
+          )}
         </div>
       </div>
     </div>
@@ -2544,8 +2606,14 @@ export default function MetroX({
                 onClick={() => {
                   if (active) openLibrary(active)
                 }}
-                disabled={!active}
-                title={active ? `View ${active.title} in library` : 'No game selected'}
+                disabled={!active || Boolean(active.builtinApp)}
+                title={
+                  active?.builtinApp
+                    ? 'Built-in web apps are not part of the desktop library'
+                    : active
+                      ? `View ${active.title} in library`
+                      : 'No game selected'
+                }
               >
                 library
               </button>
@@ -2576,6 +2644,7 @@ export default function MetroX({
                       : 'PAD'}
                 </span>
               )}
+              {keyboardButton}
               {preferences.showClock && <span className="metrox-clock">{clock}</span>}
               {preferences.showProfile && (
                 <span className="metrox-account-block">
@@ -2614,6 +2683,7 @@ export default function MetroX({
                       : 'PAD'}
                 </span>
               )}
+              {keyboardButton}
               {preferences.showClock && <span className="metrox-clock">{clock}</span>}
               {preferences.showProfile && (
                 <span
@@ -2646,8 +2716,14 @@ export default function MetroX({
                 onClick={() => {
                   if (active) openLibrary(active)
                 }}
-                disabled={!active}
-                title={active ? `View ${active.title} in library` : 'No game selected'}
+                disabled={!active || Boolean(active.builtinApp)}
+                title={
+                  active?.builtinApp
+                    ? 'Built-in web apps are not part of the desktop library'
+                    : active
+                      ? `View ${active.title} in library`
+                      : 'No game selected'
+                }
               >
                 <span className="metrox-tile-icon">{METRO_ICONS.grid}</span>
                 <span className="metrox-tile-label">Library</span>
@@ -3130,7 +3206,7 @@ export default function MetroX({
                       </div>
                       <div>
                         <dt>Version</dt>
-                        <dd>{detailsVersion}</dd>
+                        <dd>{detailsIsBuiltin ? 'MetroX App' : detailsVersion}</dd>
                       </div>
                       <div>
                         <dt>Added</dt>
@@ -3144,38 +3220,48 @@ export default function MetroX({
                         <dt>Play time</dt>
                         <dd>{formatPlayTime(detailsPageGame.totalPlaySeconds)}</dd>
                       </div>
-                      <div>
-                        <dt>Favorite</dt>
-                        <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
-                      </div>
+                      {!detailsIsBuiltin && (
+                        <div>
+                          <dt>Favorite</dt>
+                          <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
+                        </div>
+                      )}
+                      {detailsIsBuiltin && (
+                        <div>
+                          <dt>App controls</dt>
+                          <dd>L3 + R3 opens the Metro keyboard · hold View + Menu to exit the app</dd>
+                        </div>
+                      )}
                       {detailsPageGame.category === 'recomp' && (
                         <div>
                           <dt>Launcher controls</dt>
                           <dd>Click L3 + R3 while playing to use the controller as a mouse &amp; keys</dd>
                         </div>
                       )}
-                      <div>
-                        <dt>Metro Input</dt>
-                        <dd>
-                          <button
-                            className={`metrox-details-input-toggle${detailsInputEnabled ? ' is-on' : ''}`}
-                            onClick={() => onToggleMetroInput(detailsPageGame)}
-                            disabled={!inputConfig?.enabled}
-                            aria-pressed={detailsInputEnabled}
-                            aria-label={`Metro Input ${detailsInputEnabled ? 'on' : 'off'} for ${detailsPageGame.title}`}
-                            title={
-                              !inputConfig?.enabled
-                                ? 'Metro Input is turned off in Metro Settings'
-                                : detailsInputEnabled
-                                  ? `Disable Metro Input for ${detailsPageGame.title}`
-                                  : `Enable Metro Input for ${detailsPageGame.title}`
-                            }
-                          >
-                            <GamepadIcon size={13} />
-                            <span className="input-toggle-state" aria-hidden="true" />
-                          </button>
-                        </dd>
-                      </div>
+                      {!detailsIsBuiltin && (
+                        <div>
+                          <dt>Metro Input</dt>
+                          <dd>
+                            <button
+                              className={`metrox-details-input-toggle${detailsInputEnabled ? ' is-on' : ''}`}
+                              onClick={() => onToggleMetroInput(detailsPageGame)}
+                              disabled={!inputConfig?.enabled}
+                              aria-pressed={detailsInputEnabled}
+                              aria-label={`Metro Input ${detailsInputEnabled ? 'on' : 'off'} for ${detailsPageGame.title}`}
+                              title={
+                                !inputConfig?.enabled
+                                  ? 'Metro Input is turned off in Metro Settings'
+                                  : detailsInputEnabled
+                                    ? `Disable Metro Input for ${detailsPageGame.title}`
+                                    : `Enable Metro Input for ${detailsPageGame.title}`
+                              }
+                            >
+                              <GamepadIcon size={13} />
+                              <span className="input-toggle-state" aria-hidden="true" />
+                            </button>
+                          </dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Achievements</dt>
                         <dd>
@@ -3204,21 +3290,35 @@ export default function MetroX({
                     </p>
                   </section>
 
-                  <section className="metrox-details-panel metrox-details-location">
-                    <div className="metrox-details-panel-head">
-                      <h3>FILE LOCATION</h3>
-                    </div>
-                    <p className="metrox-details-location-label">Installed on</p>
-                    <p className="metrox-details-drive">
-                      {driveLetterForPath(detailsPageGame.executablePath)}
-                    </p>
-                    <p
-                      className="metrox-details-path"
-                      title={detailsPageGame.executablePath || undefined}
-                    >
-                      {detailsPageGame.executablePath || 'No executable path saved'}
-                    </p>
-                  </section>
+                  {!detailsIsBuiltin && (
+                    <section className="metrox-details-panel metrox-details-location">
+                      <div className="metrox-details-panel-head">
+                        <h3>FILE LOCATION</h3>
+                      </div>
+                      <p className="metrox-details-location-label">Installed on</p>
+                      <p className="metrox-details-drive">
+                        {driveLetterForPath(detailsPageGame.executablePath)}
+                      </p>
+                      <p
+                        className="metrox-details-path"
+                        title={detailsPageGame.executablePath || undefined}
+                      >
+                        {detailsPageGame.executablePath || 'No executable path saved'}
+                      </p>
+                    </section>
+                  )}
+                  {detailsIsBuiltin && (
+                    <section className="metrox-details-panel metrox-details-location">
+                      <div className="metrox-details-panel-head">
+                        <h3>APP WINDOW</h3>
+                      </div>
+                      <p className="metrox-details-location-label">Runs in</p>
+                      <p className="metrox-details-drive">Browser app window</p>
+                      <p className="metrox-details-path">
+                        Fullscreen Chrome or Edge with controller navigation and the floating Metro keyboard.
+                      </p>
+                    </section>
+                  )}
                 </div>
               </div>
             </div>

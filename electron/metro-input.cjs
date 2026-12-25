@@ -141,6 +141,19 @@ function launcherProfile(baseProfile) {
   }
 }
 
+// Mapping for MetroX built-in web apps (YouTube / Netflix running in a
+// dedicated browser app window): like the launcher mapping, but Back symbolises
+// the browser Backspace (YouTube TV's back action) instead of Esc, because Esc
+// exits Chromium's fullscreen app window.
+function webAppProfile(baseProfile) {
+  const profile = launcherProfile(baseProfile)
+  profile.id = `${String((baseProfile && baseProfile.id) || 'metro-webapp')}::webapp`
+  profile.name = 'Web App (Mouse & Keys)'
+  profile.buttons.B = binding('key', 'BACKSPACE')
+  profile.buttons.Back = binding('key', 'BACKSPACE')
+  return profile
+}
+
 function createDefaultConfig() {
   return {
     version: 1,
@@ -999,6 +1012,21 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
   }
 
+  // Temporarily stops a running helper from injecting mouse/keys while the
+  // Metro floating keyboard is open. The helper keeps reading the physical pad
+  // so its L3 + R3 / exit hotkeys still work; switching the mode back resumes
+  // mapping on the next frame.
+  function setSessionSuspended(session, suspended) {
+    if (!session || session.stopping || !session.child || session.child.exitCode !== null) return false
+    try {
+      session.suspended = Boolean(suspended)
+      session.child.stdin.write(JSON.stringify({ type: 'suspend', suspended: Boolean(suspended) }) + '\n')
+      return true
+    } catch {
+      return false
+    }
+  }
+
   function getActiveSessionInfo() {
     const session = activeSession
     if (!session) return null
@@ -1008,6 +1036,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       profileId: session.profileId,
       profileName: session.profileName,
       mode: session.mode || 'game',
+      suspended: Boolean(session.suspended),
       virtual: session.virtual,
       vigem: session.vigem,
       slot: session.slot,
@@ -1045,7 +1074,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     startInputSession,
     stopInputSession,
     applySessionProfile,
+    setSessionSuspended,
     launcherProfile,
+    webAppProfile,
     stopAllSync,
     getActiveSessionInfo,
     configurePadBridge,

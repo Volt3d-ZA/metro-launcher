@@ -30,6 +30,9 @@ export type ControllerSupport = 'full' | 'partial' | 'none'
 /** How the game is grouped in MetroX: PC Games, ReComps, or Apps. */
 export type GameCategory = 'pc' | 'recomp' | 'app'
 
+/** Built-in MetroX web apps (not part of the desktop library). */
+export type BuiltinWebAppId = 'youtube' | 'netflix'
+
 export interface ControllerCapabilities {
   controllerSupport: ControllerSupport
   playstationSupport: boolean
@@ -251,6 +254,8 @@ export interface Game {
   category?: GameCategory
   /** Catalog metadata for entries added through the ReComp catalog. */
   recomp?: RecompGameInfo
+  /** Set on MetroX's built-in web app tiles (YouTube / Netflix). */
+  builtinApp?: BuiltinWebAppId
   addedAt: string
   lastPlayed?: string
   totalPlaySeconds: number
@@ -472,6 +477,19 @@ export interface LauncherAPI {
     executablePath: string,
     options?: { suppressToast?: boolean },
   ) => Promise<LaunchResult>
+  /** Opens a built-in MetroX web app (YouTube / Netflix) in a browser app window. */
+  launchWebApp: (appId: BuiltinWebAppId, profileId: string, gameId?: string) => Promise<LaunchResult>
+  /** Toggles the Metro floating keyboard while MetroX is active. */
+  toggleMetroKeyboard: () => Promise<boolean>
+  getMetroKeyboardState: () => Promise<{
+    open: boolean
+    submitting: boolean
+    visible: boolean
+    targetKind: 'metrox' | 'webapp' | null
+    title: string | null
+  }>
+  /** Lets the main process open the floating keyboard over MetroX. */
+  setMetroXActive: (active: boolean) => Promise<boolean>
   stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
   getRunningGames: () => Promise<RunningGame[]>
   getLaunchFailures: () => Promise<LaunchFailure[]>

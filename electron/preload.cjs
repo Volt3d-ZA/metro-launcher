@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('launcher', {
   },
   launchGame: (profileId, gameId, executablePath, options) =>
     ipcRenderer.invoke('game:launch', profileId, gameId, executablePath, options),
+  launchWebApp: (appId, profileId, gameId) =>
+    ipcRenderer.invoke('game:launch-webapp', appId, profileId, gameId),
+  toggleMetroKeyboard: () => ipcRenderer.invoke('keyboard:toggle'),
+  getMetroKeyboardState: () => ipcRenderer.invoke('keyboard:get-state'),
+  setMetroXActive: (active) => ipcRenderer.invoke('metrox:set-active', active),
+  testKeyboardPad: (state) => ipcRenderer.invoke('keyboard:test-pad', state),
   stopGame: (profileId, gameId) => ipcRenderer.invoke('game:stop', profileId, gameId),
   getRunningGames: () => ipcRenderer.invoke('game:running'),
   getLaunchFailures: () => ipcRenderer.invoke('game:launch-failures'),
