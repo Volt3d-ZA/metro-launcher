@@ -4038,25 +4038,6 @@ input:focus-visible {
   gap: 14px;
 }
 
-.metrox-home {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  color: #07111a;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  transition: background 0.15s ease, transform 0.15s ease;
-}
-
-.metrox-home:hover {
-  background: #fff;
-  transform: translateY(-1px);
-}
-
 .metrox-wordmark {
   font-size: 14px;
   font-weight: 800;

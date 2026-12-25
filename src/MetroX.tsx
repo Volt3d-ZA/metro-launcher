@@ -2027,28 +2027,6 @@ export default function MetroX({
         ) : (
           <>
             <div className="metrox-brand">
-              <button
-                className="metrox-home"
-                onClick={exitMetroX}
-                title="Back to Metro"
-                aria-label="Back to Metro"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3 10.4 12 3l9 7.4" />
-                  <path d="M5.5 9.2V21h13V9.2" />
-                  <path d="M9.8 21v-6.2h4.4V21" />
-                </svg>
-              </button>
               <span className="metrox-wordmark">
                 METRO<span>X</span>
               </span>
