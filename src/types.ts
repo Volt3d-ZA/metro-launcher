@@ -1,3 +1,5 @@
+import type { InputConfig } from './input-profiles'
+
 export interface CoverArtResult {
   coverUrl?: string
   matchedName?: string
@@ -216,6 +218,36 @@ export interface GameBackupStatus {
   message?: string
 }
 
+export interface InputDriverStatus {
+  vigem: boolean
+  hidHide: boolean
+  hidHideCli: string | null
+  helper: boolean
+  sdl: boolean
+  vigemClient: boolean
+  installers: { vigem: boolean; hidHide: boolean }
+}
+
+export interface InputActiveSession {
+  gameId: string
+  gameTitle: string
+  profileId: string
+  profileName: string
+  virtual: boolean
+  vigem: boolean
+  controller: string | null
+  hiddenDevices: string[]
+  cloakedByUs: boolean
+  helperPid: number | null
+  errors: string[]
+}
+
+export interface InputServiceStatus {
+  drivers: InputDriverStatus
+  active: InputActiveSession | null
+  configPath?: string
+}
+
 export interface LauncherAPI {
   getProfiles: () => Promise<ProfileState>
   createProfile: (name: string) => Promise<ProfileState>
@@ -290,6 +322,11 @@ export interface LauncherAPI {
   logGamepad: (message: string) => Promise<void>
   /** Lets the app silently access PlayStation HID reports for controller rumble. */
   requestPlayStationHid: () => Promise<boolean>
+  /** Metro Input per-game controller mapping profiles and native driver status. */
+  getInputConfig: () => Promise<InputConfig>
+  saveInputConfig: (config: InputConfig) => Promise<InputConfig>
+  getInputStatus: () => Promise<InputServiceStatus>
+  installInputDrivers: () => Promise<InputDriverStatus>
   window: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>

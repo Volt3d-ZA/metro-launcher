@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
 import ControllerDiagnostics from './ControllerDiagnostics'
+import InputMappingSettings from './InputMappingSettings'
 import MetroX from './MetroX'
 import { loadMetroXPreferences, metroXAccentDefinition } from './metrox-prefs'
 import { THEMES } from './themes'
@@ -1971,9 +1972,14 @@ function SettingsPage({
           </button>
         </aside>
         {activeTab === 'controllers' && (
-          <section className="settings-card">
-            <ControllerDiagnostics />
-          </section>
+          <div className="settings-card-stack">
+            <section className="settings-card">
+              <ControllerDiagnostics />
+            </section>
+            <section className="settings-card input-settings-card">
+              <InputMappingSettings />
+            </section>
+          </div>
         )}
         {activeTab === 'system' && (
           <section className="settings-card">

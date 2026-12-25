@@ -1,4 +1,5 @@
 import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
+import { defaultInputConfig, normalizeInputConfig } from './input-profiles'
 
 const STORAGE_KEY = 'metro-launcher-library'
 const PROFILES_KEY = 'metro-launcher-profiles'
@@ -480,6 +481,44 @@ const browserApi: LauncherAPI = {
     console.debug('[controller]', message)
   },
   requestPlayStationHid: async () => false,
+  getInputConfig: async () => {
+    try {
+      const raw = localStorage.getItem('metro-input-config')
+      return raw ? normalizeInputConfig(JSON.parse(raw)) : defaultInputConfig()
+    } catch {
+      return defaultInputConfig()
+    }
+  },
+  saveInputConfig: async (config) => {
+    const next = normalizeInputConfig(config)
+    try {
+      localStorage.setItem('metro-input-config', JSON.stringify(next))
+    } catch {
+      /* preview storage is best effort */
+    }
+    return next
+  },
+  getInputStatus: async () => {
+    const drivers = {
+      vigem: false,
+      hidHide: false,
+      hidHideCli: null,
+      helper: false,
+      sdl: false,
+      vigemClient: false,
+      installers: { vigem: false, hidHide: false },
+    }
+    return { drivers, active: null }
+  },
+  installInputDrivers: async () => ({
+    vigem: false,
+    hidHide: false,
+    hidHideCli: null,
+    helper: false,
+    sdl: false,
+    vigemClient: false,
+    installers: { vigem: false, hidHide: false },
+  }),
   window: {
     minimize: async () => undefined,
     toggleMaximize: async () => undefined,

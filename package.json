@@ -1,6 +1,6 @@
 {
   "name": "metro-launcher",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "private": true,
   "description": "Metro — a local game library launcher with a Steam-inspired interface",
   "author": "Metro",
@@ -68,6 +68,10 @@
       {
         "from": "vendor/SaveState.exe",
         "to": "SaveState/SaveState.exe"
+      },
+      {
+        "from": "vendor/MetroInput",
+        "to": "MetroInput"
       }
     ],
     "win": {

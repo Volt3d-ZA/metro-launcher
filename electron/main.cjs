@@ -164,6 +164,15 @@ async function logGamepad(message) {
   }
 }
 
+const metroInput = require('./metro-input.cjs').initialize({
+  ipcMain,
+  userDataPath,
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appRoot: path.join(__dirname, '..'),
+  log: logGamepad,
+})
+
 // The installer cannot parse preferences.json, so it reads this marker when
 // restoring the Run entry after removing the old version. It stores the
 // effective choice, including a Windows Task Manager disable.
@@ -229,6 +238,11 @@ process.on('uncaughtExceptionMonitor', (error) => {
 })
 process.on('exit', (code) => {
   logStartupSync(`Process exit code=${code}`)
+  try {
+    metroInput.stopAllSync()
+  } catch {
+    /* cleanup is best effort */
+  }
 })
 
 // 0.2.11 stored an inferred "off" when an upgrade had already removed the Run
@@ -2801,6 +2815,11 @@ if (!isPrimaryInstance) {
   })
 
   app.on('will-quit', () => {
+    try {
+      metroInput.stopAllSync()
+    } catch {
+      /* cleanup is best effort */
+    }
     hideLaunchCover()
     if (launchCover && !launchCover.isDestroyed()) launchCover.destroy()
     if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
@@ -3342,6 +3361,15 @@ async function finishGameSession(key, entry, options = {}) {
     entry.visibleTimer = null
   }
   clearHandoffTimer(entry)
+  if (entry.inputSession) {
+    const session = entry.inputSession
+    entry.inputSession = null
+    try {
+      await metroInput.stopInputSession(session)
+    } catch {
+      /* controller mapping cleanup is best effort */
+    }
+  }
   runningGames.delete(key)
   broadcastRunningGames()
 
@@ -3428,10 +3456,26 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
     return { ok: false, error: 'No profile is active.' }
   }
 
+  let inputSession = null
   try {
     const key = `${targetProfileId}:${gameId}`
     if (runningGames.has(key)) {
       return { ok: false, error: 'This game is already running.' }
+    }
+
+    try {
+      const inputProfile = await metroInput.resolveProfileForGame(gameId)
+      if (inputProfile) {
+        inputSession = await metroInput.startInputSession({
+          profile: inputProfile,
+          gameId,
+          gameTitle,
+        })
+      }
+    } catch (inputError) {
+      void logGamepad(
+        `[metro-input] controller profile setup failed: ${inputError?.message || String(inputError)}`,
+      )
     }
 
     const cwd = path.dirname(executablePath)
@@ -3447,6 +3491,7 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
       executablePath,
       startedAt,
       child,
+      inputSession,
       finished: false,
       exitHandled: false,
       stopRequested: false,
@@ -3487,6 +3532,13 @@ ipcMain.handle('game:launch', async (_event, profileId, gameId, executablePath) 
 
     return { ok: true }
   } catch (error) {
+    if (inputSession) {
+      try {
+        await metroInput.stopInputSession(inputSession)
+      } catch {
+        /* ignore cleanup failure during launch failure */
+      }
+    }
     return fail(
       'The game could not be started.',
       `${error instanceof Error ? error.message : String(error)}\n\nWindows could not create the game process. Check that the file is still accessible and not blocked by security software.`,

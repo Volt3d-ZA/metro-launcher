@@ -77,6 +77,10 @@ contextBridge.exposeInMainWorld('launcher', {
     ipcRenderer.invoke('app:set-launch-into-metrox', launchIntoMetroX),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
+  getInputConfig: () => ipcRenderer.invoke('input:get-config'),
+  saveInputConfig: (config) => ipcRenderer.invoke('input:save-config', config),
+  getInputStatus: () => ipcRenderer.invoke('input:get-status'),
+  installInputDrivers: () => ipcRenderer.invoke('input:install-drivers'),
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

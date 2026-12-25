@@ -9917,3 +9917,358 @@ input:focus-visible {
 .controller-actions {
   margin-top: 4px;
 }
+
+/* ------------------------------------------------------- Metro Input */
+.settings-card-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.settings-card-stack .settings-card {
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.input-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #dbe7f0;
+  font-size: 12px;
+}
+
+.input-settings h2 {
+  margin: 0 0 6px;
+}
+
+.input-settings h3 {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+
+.input-settings h4 {
+  margin: 14px 0 8px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+}
+
+.input-heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.input-heading-row .settings-copy {
+  margin-bottom: 0;
+}
+
+.input-save-state {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: #8ad1ff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.input-status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.input-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(8, 13, 19, 0.4);
+}
+
+.input-status-card span {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+}
+
+.input-status-card strong {
+  color: #ffcf7a;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+}
+
+.input-status-card.is-on strong {
+  color: #8be09c;
+}
+
+.input-status-card small {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.input-small-button {
+  align-self: flex-start;
+  min-height: 0 !important;
+  padding: 5px 10px !important;
+  font-size: 9.5px !important;
+}
+
+.input-driver-banner,
+.input-active-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px;
+  border: 1px solid rgba(255, 190, 90, 0.35);
+  border-radius: 9px;
+  background: rgba(255, 180, 70, 0.08);
+}
+
+.input-active-banner {
+  justify-content: flex-start;
+  gap: 10px;
+  border-color: rgba(120, 230, 160, 0.4);
+  background: rgba(90, 220, 150, 0.08);
+  font-size: 11px;
+}
+
+.input-active-banner strong {
+  color: #8be09c;
+  font-size: 9.5px;
+  letter-spacing: 1px;
+}
+
+.input-driver-banner p {
+  margin: 4px 0 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.input-inline-message {
+  margin: 0;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.input-assignment-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(190px, 250px) minmax(0, 1.2fr);
+  gap: 12px;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.input-assignment-row label {
+  overflow: hidden;
+  color: #e5eef5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-assignment-hint {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 10.5px;
+}
+
+.input-assignment-default {
+  border-bottom-color: var(--line-strong);
+}
+
+.input-game-list {
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.input-select,
+.input-text,
+.input-number {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #0c141d;
+  color: #e5eef5;
+  font: inherit;
+  font-size: 11.5px;
+  box-sizing: border-box;
+}
+
+.input-select:focus,
+.input-text:focus,
+.input-number:focus {
+  outline: 2px solid rgba(102, 192, 244, 0.4);
+  outline-offset: 1px;
+}
+
+.input-number {
+  width: 78px;
+}
+
+.input-profile-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.input-profile-toolbar h3 {
+  margin: 0;
+}
+
+.input-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.input-profile-actions .input-select {
+  width: 230px;
+}
+
+.input-profile-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.input-profile-meta label,
+.input-stick-head label,
+.input-stick-keys label,
+.input-trigger-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.input-template-apply {
+  display: flex;
+  gap: 6px;
+}
+
+.input-template-apply .input-small-button {
+  flex-shrink: 0;
+}
+
+.input-template-description {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 10.5px;
+}
+
+.input-stick-card,
+.input-trigger-card {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(8, 13, 19, 0.32);
+}
+
+.input-stick-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.input-stick-head strong,
+.input-trigger-card strong {
+  margin-right: auto;
+  align-self: center;
+  color: #e5eef5;
+  font-size: 11px;
+}
+
+.input-stick-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.input-trigger-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.input-trigger-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.input-trigger-card strong {
+  flex-basis: 100%;
+}
+
+.input-button-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.input-binding-row {
+  display: grid;
+  grid-template-columns: minmax(105px, 1.1fr) minmax(118px, 1fr) minmax(110px, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.input-binding-label {
+  overflow: hidden;
+  color: #dfeaf3;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-binding-none {
+  padding-left: 2px;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 10.5px;
+}
+
+@media (max-width: 1180px) {
+  .input-status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .input-profile-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .input-button-grid {
+    grid-template-columns: 1fr;
+  }
+}
