@@ -324,9 +324,7 @@ function log(message: string) {
  */
 export function useMetroXGamepad(
   onAction: (action: GamepadAction) => void,
-  options: { manageBridge?: boolean } = {},
 ): ConnectedGamepad | null {
-  const manageBridge = options?.manageBridge !== false
   const [connected, setConnected] = useState<ConnectedGamepad | null>(null)
   const actionRef = useRef(onAction)
 
@@ -388,7 +386,7 @@ export function useMetroXGamepad(
     // Ask the main process to keep the native SDL input bridge running while
     // MetroX is open.
     ensureNativeControllerBridge()
-    if (manageBridge) void api.setControllerBridgeActive(true).catch(() => undefined)
+    void api.setControllerBridgeActive(true).catch(() => undefined)
 
     const initialPads = readInputGamepads()
     log(
@@ -525,7 +523,7 @@ export function useMetroXGamepad(
       window.clearInterval(timer)
       window.removeEventListener('gamepadconnected', onConnected)
       window.removeEventListener('gamepaddisconnected', onDisconnected)
-      if (manageBridge) void api.setControllerBridgeActive(false).catch(() => undefined)
+      void api.setControllerBridgeActive(false).catch(() => undefined)
     }
   }, [])
 

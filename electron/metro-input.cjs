@@ -510,7 +510,6 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
   let padListener = null
   let padListenerDesired = false
   let padStateHandler = null
-  let padGuideHandler = null
   let latestPadState = { connected: false }
   let padRestartTimer = null
   const testMode = Boolean(padTestMode)
@@ -561,7 +560,6 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       sdl: null,
       stopping: false,
       stderr: '',
-      lastGuideAt: 0,
       padConnected: false,
     }
     padListener = listener
@@ -579,17 +577,6 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
         listener.sdl = message.sdl !== false
         logLine(`[controller-bridge] listener ready (sdl=${listener.sdl}${testMode ? ', test mode' : ''})`)
         if (!listener.sdl) logLine('[controller-bridge] SDL gamepad input unavailable; native pad bridge cannot stream input')
-      } else if (message.type === 'guide') {
-        const now = Date.now()
-        if (now - listener.lastGuideAt < 320) return
-        listener.lastGuideAt = now
-        const label = message.name ? ` on "${message.name}"` : ''
-        logLine(`[controller-bridge] Home button pressed${label}${message.test ? ' (simulated)' : ''}`)
-        try {
-          if (padGuideHandler) padGuideHandler(message)
-        } catch (error) {
-          logLine(`[controller-bridge] guide handler failed: ${error?.message || error}`)
-        }
       } else if (message.type === 'pad') {
         const state = message.connected
           ? {
@@ -617,6 +604,8 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       } else if (message.type === 'log') {
         logLine(`[controller-bridge] ${message.message}`)
       }
+      // Native "guide" events are ignored: the controller Home / Guide button
+      // no longer opens MetroX.
     })
     child.stderr.on('data', (chunk) => {
       listener.stderr = (listener.stderr + String(chunk)).slice(-2000)
@@ -690,9 +679,8 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
   }
 
-  function configurePadBridge({ enabled, onPad, onGuide } = {}) {
+  function configurePadBridge({ enabled, onPad } = {}) {
     if (typeof onPad === 'function') padStateHandler = onPad
-    if (typeof onGuide === 'function') padGuideHandler = onGuide
     padListenerDesired = Boolean(enabled)
     if (!padListenerDesired) {
       stopPadListener()
@@ -715,16 +703,6 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
         axes: Array.isArray(input && input.axes) ? input.axes.map(Number) : [0, 0, 0, 0],
       }
       padListener.child.stdin.write(JSON.stringify(payload) + '\n')
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  function simulateGuideForTest() {
-    if (!testMode || !padListener || padListener.child.exitCode !== null) return false
-    try {
-      padListener.child.stdin.write('{"type":"test-guide"}\n')
       return true
     } catch {
       return false
@@ -995,7 +973,6 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     configurePadBridge,
     getControllerState,
     simulatePadForTest,
-    simulateGuideForTest,
   }
 }
 

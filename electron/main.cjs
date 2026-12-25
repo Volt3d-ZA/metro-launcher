@@ -4,7 +4,7 @@ const fs = require('fs/promises')
 const fsSync = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
-const { spawn, spawnSync, execFile } = require('child_process')
+const { spawn, execFile } = require('child_process')
 const wishlistPrices = require('./wishlist-prices.cjs')
 const { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
@@ -14,7 +14,6 @@ const {
   unsignedExitCode,
 } = require('./game-launch.cjs')
 const { listProcessesUnder } = require('./process-tracker.cjs')
-const { createOverlayHook } = require('./overlay-hook.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
@@ -36,11 +35,6 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 let mainWindow = null
 let controllerBridgeActive = false
 let activeMetroXHandoff = null
-let overlayWindow = null
-let overlayVisible = false
-let overlayShowPending = false
-let overlayForGame = null
-let overlayReturnHwnd = null
 let profilesCache = null
 let preferencesCache = null
 const fileVersionCache = new Map()
@@ -2115,8 +2109,6 @@ function requestQuit() {
   destroyTray()
 
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
-  hideGameOverlay({ restoreFocus: false })
-  disposeAllOverlayHooks()
   showClosingToast()
 
   if (closingTimer) clearTimeout(closingTimer)
@@ -2555,537 +2547,22 @@ function showMainWindow() {
 }
 
 function forwardNativeControllerState(state) {
-  const payload = state || { connected: false }
-  const targets = [mainWindow, overlayWindow]
-  for (const win of targets) {
-    if (!win || win.isDestroyed()) continue
-    if (win.webContents.isLoading()) continue
-    try {
-      win.webContents.send('controller:native-state', payload)
-    } catch {
-      /* receiver may be unloading */
-    }
-  }
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.webContents.isLoading()) return
+  mainWindow.webContents.send('controller:native-state', state || { connected: false })
 }
 
 function syncControllerBridgeListener() {
   try {
-    // Keep the native SDL watcher running while MetroX is open and while any
-    // game is running, so the in-game overlay can react to the Home button.
+    // While MetroX is open, the native watcher streams the physical pad to the
+    // renderer independently of Chromium's Gamepad API / HidHide state.
     metroInput.configurePadBridge({
-      enabled: controllerBridgeActive || runningGames.size > 0,
+      enabled: controllerBridgeActive,
       onPad: (state) => forwardNativeControllerState(state),
-      onGuide: (details) => handleControllerGuide(details),
     })
   } catch (error) {
     console.warn('Controller bridge listener could not be configured:', error instanceof Error ? error.message : error)
   }
-}
-
-function overlayContext() {
-  if (overlayVisible || overlayShowPending) {
-    return {
-      visible: overlayVisible,
-      game: overlayForGame ? { ...overlayForGame } : null,
-    }
-  }
-  const nativeEntry = visibleNativeOverlayEntry()
-  return {
-    visible: Boolean(nativeEntry),
-    game: nativeEntry
-      ? { profileId: nativeEntry.profileId, gameId: nativeEntry.gameId, title: nativeEntry.title }
-      : null,
-  }
-}
-
-function sendOverlayContext() {
-  if (!overlayWindow || overlayWindow.isDestroyed()) return
-  try {
-    overlayWindow.webContents.send('overlay:context', overlayContext())
-  } catch {
-    /* overlay page is reloading */
-  }
-}
-
-function visibleNativeOverlayEntry() {
-  for (const entry of runningGames.values()) {
-    if (entry.overlayHook && entry.overlayHook.visible) return entry
-  }
-  return null
-}
-
-function nativeOverlayStateSnapshot() {
-  const entries = [...runningGames.values()].filter((entry) => entry.overlayHook)
-  const active = entries.find((entry) => entry.overlayHook.visible) || entries[entries.length - 1]
-  if (!active) {
-    return {
-      available: false,
-      pid: null,
-      title: null,
-      injected: false,
-      injectError: null,
-      connected: false,
-      d3d11: false,
-      present: false,
-      xinput: 0,
-      input: false,
-      visible: false,
-      drawnCount: 0,
-      shownCount: 0,
-    }
-  }
-  let state = null
-  try {
-    state = active.overlayHook.getState()
-  } catch {
-    state = null
-  }
-  return {
-    available: true,
-    gameId: active.gameId,
-    profileId: active.profileId,
-    ...(state || {
-      pid: active.overlayHook.pid ?? null,
-      title: active.title,
-      injected: false,
-      injectError: 'state unavailable',
-      connected: false,
-      d3d11: false,
-      present: false,
-      xinput: 0,
-      input: false,
-      visible: Boolean(active.overlayHook.visible),
-      drawnCount: 0,
-      shownCount: 0,
-    }),
-  }
-}
-
-function hideNativeOverlayForEntry(entry, { log = true } = {}) {
-  const hook = entry && entry.overlayHook
-  if (!hook) return false
-  const wasVisible = Boolean(hook.visible)
-  try {
-    hook.hide()
-  } catch {
-    /* best effort */
-  }
-  hook.visible = false
-  if (wasVisible) {
-    if (log) void logGamepad(`[overlay] native overlay closed for "${entry.title}"`)
-    sendOverlayContext()
-    return true
-  }
-  return false
-}
-
-function hideAllNativeOverlays() {
-  let hidden = false
-  for (const entry of runningGames.values()) {
-    const hook = entry.overlayHook
-    if (!hook || !hook.visible) continue
-    try {
-      hook.hide()
-    } catch {
-      /* best effort */
-    }
-    hook.visible = false
-    hidden = true
-  }
-  if (hidden) sendOverlayContext()
-  return hidden
-}
-
-function disposeAllOverlayHooks() {
-  for (const entry of runningGames.values()) {
-    const hook = entry.overlayHook
-    if (!hook) continue
-    try {
-      hook.hide()
-    } catch {
-      /* best effort */
-    }
-    try {
-      hook.dispose()
-    } catch {
-      /* best effort */
-    }
-    entry.overlayHook = null
-  }
-}
-
-function dispatchOverlayHookLog(message) {
-  void logGamepad(message)
-}
-
-function attachOverlayHook(key, entry) {
-  if (isQuitting || !entry || !entry.executablePath) return
-  // Batch/cmd wrappers start another process; the direct child is not the
-  // D3D11 game. Keep the Electron overlay as the fallback for those.
-  if (/\.(bat|cmd)$/i.test(entry.executablePath)) return
-  try {
-    entry.overlayHook = createOverlayHook(entry, {
-      app,
-      log: dispatchOverlayHookLog,
-      onAction: (action) => {
-        void handleNativeOverlayAction(key, action)
-      },
-      onStateChange: () => {
-        sendOverlayContext()
-      },
-    })
-  } catch (error) {
-    void logGamepad(`[overlay-hook] could not start: ${error instanceof Error ? error.message : error}`)
-  }
-}
-
-function showNativeOverlayForEntry(entry, label = '') {
-  const hook = entry && entry.overlayHook
-  if (!hook || !hook.isReady()) return false
-  let shown = false
-  try {
-    shown = hook.show(entry.title)
-  } catch {
-    shown = false
-  }
-  if (!shown) return false
-  hook.visible = true
-  void logGamepad(`[overlay] Home button pressed${label}`)
-  void logGamepad(`[overlay] opened native overlay for "${entry.title}"`)
-  sendOverlayContext()
-  return true
-}
-
-async function handleNativeOverlayAction(key, action) {
-  const entry = runningGames.get(key)
-  if (!entry || !entry.overlayHook) return
-  entry.overlayHook.visible = false
-  void logGamepad(`[overlay] native action "${action}" for "${entry.title}"`)
-  sendOverlayContext()
-  if (action === 'resume') return
-  if (action === 'stop') {
-    try {
-      await stopRunningGame(entry.profileId, entry.gameId)
-    } catch (error) {
-      void logGamepad(`[overlay] stop game failed: ${error instanceof Error ? error.message : error}`)
-    }
-  }
-}
-
-function forceForegroundWindow(win) {
-  if (!win || win.isDestroyed()) return
-  try {
-    const handle = win.getNativeWindowHandle()
-    const hwnd =
-      handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0))
-    if (!hwnd) return
-    const script = `
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MetroOverlayFocus {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-}'
-$target = [IntPtr]${hwnd.toString()}
-for ($i = 0; $i -lt 6; $i++) {
-  if ([MetroOverlayFocus]::GetForegroundWindow() -eq $target) { break }
-  $fg = [MetroOverlayFocus]::GetForegroundWindow()
-  [uint32]$fgPid = 0
-  $fgThread = [MetroOverlayFocus]::GetWindowThreadProcessId($fg, [ref]$fgPid)
-  $cur = [MetroOverlayFocus]::GetCurrentThreadId()
-  [void][MetroOverlayFocus]::AttachThreadInput($cur, $fgThread, $true)
-  [void][MetroOverlayFocus]::ShowWindow($target, 5)
-  [void][MetroOverlayFocus]::BringWindowToTop($target)
-  [void][MetroOverlayFocus]::SetForegroundWindow($target)
-  [void][MetroOverlayFocus]::AttachThreadInput($cur, $fgThread, $false)
-  Start-Sleep -Milliseconds 90
-}
-`
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, timeout: 10000 },
-      () => undefined,
-    )
-  } catch {
-    /* focus is best effort */
-  }
-}
-
-function prepareOverlayTarget() {
-  try {
-    const script = `
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class MetroOverlayWindow {
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
-  [DllImport("user32.dll", CharSet = CharSet.Auto)] public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  public static string Prepare(IntPtr hwnd) {
-    if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return "none";
-    try { SetProcessDPIAware(); } catch {}
-    RECT wr;
-    if (!GetWindowRect(hwnd, out wr)) return "norect";
-    IntPtr mon = MonitorFromWindow(hwnd, 2);
-    MONITORINFO mi = new MONITORINFO();
-    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-    if (!GetMonitorInfo(mon, ref mi)) return "nomonitor";
-    int tol = 8;
-    bool covers = wr.Left <= mi.rcMonitor.Left + tol && wr.Top <= mi.rcMonitor.Top + tol && wr.Right >= mi.rcMonitor.Right - tol && wr.Bottom >= mi.rcMonitor.Bottom - tol;
-    if (!covers) return "windowed";
-    long style = GetWindowLongPtr(hwnd, -16).ToInt64();
-    if ((style & 0x00C00000L) == 0x00C00000L) return "windowed";
-    long wanted = (style | 0x90000000L) & ~(0x00C00000L | 0x00040000L | 0x00020000L | 0x00010000L);
-    if (style != wanted) SetWindowLongPtr(hwnd, -16, new IntPtr(wanted));
-    SetWindowPos(hwnd, IntPtr.Zero, mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right - mi.rcMonitor.Left, mi.rcMonitor.Bottom - mi.rcMonitor.Top, 0x0074);
-    return "borderless";
-  }
-}
-'@
-$fg = [MetroOverlayWindow]::GetForegroundWindow()
-$status = [MetroOverlayWindow]::Prepare($fg)
-Write-Output ("{0}|{1}" -f $fg.ToInt64(), $status)
-`
-    const result = spawnSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { encoding: 'utf8', windowsHide: true, timeout: 4000 },
-    )
-    const line =
-      String(result.stdout || '')
-        .trim()
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .pop() || ''
-    const [hwndText, status = 'unknown'] = line.split('|')
-    const hwnd = Number(hwndText)
-    return { hwnd: Number.isFinite(hwnd) && hwnd > 0 ? hwnd : null, status }
-  } catch {
-    return { hwnd: null, status: 'error' }
-  }
-}
-
-function restoreForegroundWindow(hwnd) {
-  if (!hwnd) return
-  try {
-    const script = `
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MetroFgRestore {
-  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-}'
-$target = [IntPtr]${hwnd}
-if ([MetroFgRestore]::IsWindow($target)) {
-  for ($i = 0; $i -lt 4; $i++) {
-    if ([MetroFgRestore]::GetForegroundWindow() -eq $target) { break }
-    $fg = [MetroFgRestore]::GetForegroundWindow()
-    [uint32]$fgPid = 0
-    $fgThread = [MetroFgRestore]::GetWindowThreadProcessId($fg, [ref]$fgPid)
-    $cur = [MetroFgRestore]::GetCurrentThreadId()
-    [void][MetroFgRestore]::AttachThreadInput($cur, $fgThread, $true)
-    [void][MetroFgRestore]::BringWindowToTop($target)
-    [void][MetroFgRestore]::SetForegroundWindow($target)
-    [void][MetroFgRestore]::AttachThreadInput($cur, $fgThread, $false)
-    Start-Sleep -Milliseconds 60
-  }
-}
-`
-    spawnSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
-      { windowsHide: true, timeout: 4000 },
-    )
-  } catch {
-    /* focus restore is best effort */
-  }
-}
-
-function showOverlayWindow() {
-  const win = overlayWindow
-  if (!win || win.isDestroyed()) return
-  if (!overlayReturnHwnd) {
-    const target = prepareOverlayTarget()
-    overlayReturnHwnd = target.hwnd
-    if (target.status === 'borderless') {
-      void logGamepad('[overlay] switched fullscreen game window to borderless fullscreen')
-    } else if (target.status !== 'windowed' && target.status !== 'none') {
-      void logGamepad(`[overlay] fullscreen check: ${target.status}`)
-    }
-  }
-  const bounds = screen.getPrimaryDisplay().bounds
-  win.setBounds(bounds)
-  win.setAlwaysOnTop(true, 'screen-saver')
-  win.setIgnoreMouseEvents(false)
-  win.show()
-  win.moveTop()
-  win.focus()
-  forceForegroundWindow(win)
-  overlayVisible = true
-  overlayShowPending = false
-  sendOverlayContext()
-  void logGamepad(`[overlay] opened for "${overlayForGame?.title || 'game'}"`)
-}
-
-function ensureOverlayWindow() {
-  if (overlayWindow && !overlayWindow.isDestroyed()) return overlayWindow
-  const bounds = screen.getPrimaryDisplay().bounds
-  const win = new BrowserWindow({
-    x: bounds.x,
-    y: bounds.y,
-    width: bounds.width,
-    height: bounds.height,
-    frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
-    hasShadow: false,
-    show: false,
-    resizable: false,
-    movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    focusable: true,
-    title: 'Metro Overlay',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      backgroundThrottling: false,
-    },
-  })
-  overlayWindow = win
-  overlayVisible = false
-  overlayShowPending = false
-  win.setAlwaysOnTop(true, 'screen-saver')
-  win.setMenuBarVisibility(false)
-  win.setIgnoreMouseEvents(false)
-  win.on('close', (event) => {
-    if (isQuitting) return
-    event.preventDefault()
-    hideGameOverlay()
-  })
-  win.on('closed', () => {
-    if (overlayWindow === win) {
-      overlayWindow = null
-      overlayVisible = false
-      overlayShowPending = false
-    }
-  })
-  win.webContents.on('did-finish-load', () => {
-    if (!overlayShowPending || win.isDestroyed()) return
-    showOverlayWindow()
-  })
-  if (isDev) {
-    void win.loadURL('http://localhost:5173/?overlay=1')
-  } else {
-    void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: { overlay: '1' } })
-  }
-  return win
-}
-
-function prepareOverlayWindow() {
-  if (isQuitting) return
-  try {
-    ensureOverlayWindow()
-  } catch (error) {
-    void logGamepad(`[overlay] could not prepare: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
-
-function showGameOverlay() {
-  if (isQuitting || !runningGames || runningGames.size === 0) return false
-  const entries = [...runningGames.values()].sort(
-    (a, b) => (b.startedAt || 0) - (a.startedAt || 0),
-  )
-  const entry = entries[0]
-  if (!entry) return false
-  overlayForGame = { profileId: entry.profileId, gameId: entry.gameId, title: entry.title }
-  let win
-  try {
-    win = ensureOverlayWindow()
-  } catch (error) {
-    void logGamepad(`[overlay] could not open: ${error instanceof Error ? error.message : String(error)}`)
-    return false
-  }
-  if (!win || win.isDestroyed()) return false
-  if (overlayVisible) {
-    sendOverlayContext()
-    return true
-  }
-  if (win.webContents.isLoading()) {
-    overlayShowPending = true
-    return true
-  }
-  showOverlayWindow()
-  return true
-}
-
-function hideGameOverlay({ restoreFocus = true } = {}) {
-  const wasVisible = overlayVisible || overlayShowPending
-  const returnHwnd = overlayReturnHwnd
-  overlayReturnHwnd = null
-  overlayVisible = false
-  overlayShowPending = false
-  overlayForGame = null
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    try {
-      overlayWindow.hide()
-    } catch {
-      /* best effort */
-    }
-  }
-  if (wasVisible) {
-    void logGamepad('[overlay] closed')
-    if (restoreFocus) restoreForegroundWindow(returnHwnd)
-  }
-}
-
-function handleControllerGuide(details = {}) {
-  if (isQuitting) return
-  const nativeVisible = visibleNativeOverlayEntry()
-  if (nativeVisible) {
-    hideNativeOverlayForEntry(nativeVisible)
-    return
-  }
-  if (overlayVisible || overlayShowPending) {
-    hideGameOverlay()
-    return
-  }
-  if (!runningGames || runningGames.size === 0) return
-  const label = details && details.name ? ` on "${details.name}"` : ''
-  const entries = [...runningGames.values()].sort(
-    (a, b) => (b.startedAt || 0) - (a.startedAt || 0),
-  )
-  for (const entry of entries) {
-    const hook = entry.overlayHook
-    if (!hook || !hook.isReady()) continue
-    if (showNativeOverlayForEntry(entry, label)) return
-  }
-  // No in-process D3D11 hook for this game (or it is still starting): use the
-  // transparent Electron overlay window fallback.
-  void logGamepad(`[overlay] Home button pressed${label}`)
-  showGameOverlay()
 }
 
 const LAUNCH_COVER_ACCENT = '#66c0f4'
@@ -3404,14 +2881,7 @@ if (!isPrimaryInstance) {
     } catch {
       /* cleanup is best effort */
     }
-    try {
-      disposeAllOverlayHooks()
-    } catch {
-      /* cleanup is best effort */
-    }
     hideLaunchCover()
-    if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.destroy()
-    overlayWindow = null
     if (gameFocusWatcher) stopGameFocusWatcher()
     if (launchCover && !launchCover.isDestroyed()) launchCover.destroy()
     if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
@@ -3465,15 +2935,6 @@ ipcMain.handle('controller:set-bridge-active', (_event, active) => {
   return true
 })
 ipcMain.handle('controller:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
-ipcMain.handle('controller:test-guide', () => metroInput.simulateGuideForTest())
-
-ipcMain.handle('overlay:get-context', () => overlayContext())
-ipcMain.handle('overlay:get-native-state', () => nativeOverlayStateSnapshot())
-ipcMain.handle('overlay:close', () => {
-  hideGameOverlay()
-  hideAllNativeOverlays()
-  return true
-})
 
 // -------------------------------------------------------------- save backup
 
@@ -3983,23 +3444,6 @@ async function finishGameSession(key, entry, options = {}) {
   entry.finished = true
   const returnToMetroX = Boolean(entry.returnToMetroX)
   entry.returnToMetroX = false
-  const hadNativeOverlay = Boolean(entry.overlayHook)
-  if (entry.overlayHook) {
-    const hook = entry.overlayHook
-    entry.overlayHook = null
-    try {
-      hook.hide()
-    } catch {
-      /* best effort */
-    }
-    try {
-      hook.dispose()
-    } catch {
-      /* best effort */
-    }
-  }
-  hideGameOverlay({ restoreFocus: false })
-  if (hadNativeOverlay) sendOverlayContext()
   if (returnToMetroX) {
     // Bring MetroX back immediately when a MetroX-launched game closes; the
     // remaining save/achievement work runs in the background.
@@ -4021,7 +3465,6 @@ async function finishGameSession(key, entry, options = {}) {
   }
   runningGames.delete(key)
   broadcastRunningGames()
-  syncControllerBridgeListener()
 
   // A launch that never produced a running game should not add play time or
   // trigger an exit save scan.
@@ -4155,9 +3598,6 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
       handoffScanning: false,
     }
     runningGames.set(key, entry)
-    attachOverlayHook(key, entry)
-    prepareOverlayWindow()
-    syncControllerBridgeListener()
     child.once('error', (error) => {
       void handleChildExit(key, entry, { error })
     })
@@ -4267,7 +3707,7 @@ async function launchGameFromShortcut(executablePath) {
   return launchGame(state.activeId, fallbackId, resolved)
 }
 
-async function stopRunningGame(profileId, gameId) {
+ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
   try {
     const state = await getProfileState()
     const targetProfileId = profileId || state.activeId
@@ -4314,9 +3754,7 @@ async function stopRunningGame(profileId, gameId) {
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
-}
-
-ipcMain.handle('game:stop', async (_event, profileId, gameId) => stopRunningGame(profileId, gameId))
+})
 
 ipcMain.handle('game:running', () => runningGamesSnapshot())
 ipcMain.handle('game:launch-failures', () => [...recentLaunchFailures])

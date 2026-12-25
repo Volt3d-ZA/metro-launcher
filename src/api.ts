@@ -521,27 +521,6 @@ const browserApi: LauncherAPI = {
   getNativeControllerState: async (): Promise<NativeControllerState> => ({ connected: false }),
   setControllerBridgeActive: async () => false,
   onNativeControllerState: () => () => undefined,
-  simulateGuide: async () => false,
-  overlay: {
-    getContext: async () => ({ visible: false, game: null }),
-    getNativeState: async () => ({
-      available: false,
-      pid: null,
-      title: null,
-      injected: false,
-      injectError: 'browser preview',
-      connected: false,
-      d3d11: false,
-      present: false,
-      xinput: 0,
-      input: false,
-      visible: false,
-      drawnCount: 0,
-      shownCount: 0,
-    }),
-    close: async () => true,
-    onContext: () => () => undefined,
-  },
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },

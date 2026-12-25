@@ -86,17 +86,6 @@ contextBridge.exposeInMainWorld('launcher', {
     return () => ipcRenderer.removeListener('controller:native-state', listener)
   },
   simulateNativePad: (input) => ipcRenderer.invoke('controller:test-pad', input),
-  simulateGuide: () => ipcRenderer.invoke('controller:test-guide'),
-  overlay: {
-    getContext: () => ipcRenderer.invoke('overlay:get-context'),
-    getNativeState: () => ipcRenderer.invoke('overlay:get-native-state'),
-    close: () => ipcRenderer.invoke('overlay:close'),
-    onContext: (callback) => {
-      const listener = (_event, context) => callback(context)
-      ipcRenderer.on('overlay:context', listener)
-      return () => ipcRenderer.removeListener('overlay:context', listener)
-    },
-  },
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
   getInputConfig: () => ipcRenderer.invoke('input:get-config'),

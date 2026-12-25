@@ -1,6 +1,6 @@
 {
   "name": "metro-launcher",
-  "version": "0.4.28",
+  "version": "0.4.29",
   "private": true,
   "description": "Metro — a local game library launcher with a Steam-inspired interface",
   "author": "Metro",
@@ -14,7 +14,6 @@
     "dev:vite": "vite",
     "dev:electron": "wait-on http://localhost:5173 && electron .",
     "build": "tsc --noEmit && vite build",
-    "build:overlay": "powershell -NoProfile -ExecutionPolicy Bypass -File build/build-metro-overlay.ps1",
     "dist": "npm run build && electron-builder",
     "publish": "npm run build && electron-builder --publish always",
     "icon": "powershell -NoProfile -ExecutionPolicy Bypass -File build/make-icon.ps1",
@@ -73,10 +72,6 @@
       {
         "from": "vendor/MetroInput",
         "to": "MetroInput"
-      },
-      {
-        "from": "vendor/MetroOverlay",
-        "to": "MetroOverlay"
       }
     ],
     "win": {

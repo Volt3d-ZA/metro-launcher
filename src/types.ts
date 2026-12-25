@@ -125,35 +125,6 @@ export interface WishlistPricesResult {
   items: Record<string, WishlistItemPrices>
 }
 
-export interface OverlayGameContext {
-  profileId: string
-  gameId: string
-  title: string
-}
-
-export interface OverlayContext {
-  visible: boolean
-  game: OverlayGameContext | null
-}
-
-export interface NativeOverlayState {
-  available: boolean
-  pid: number | null
-  title: string | null
-  injected: boolean
-  injectError: string | null
-  connected: boolean
-  d3d11: boolean
-  present: boolean
-  xinput: number
-  input: boolean
-  visible: boolean
-  drawnCount: number
-  shownCount: number
-  gameId?: string
-  profileId?: string
-}
-
 export interface NativeControllerState {
   connected: boolean
   id?: number
@@ -439,13 +410,6 @@ export interface LauncherAPI {
   getNativeControllerState: () => Promise<NativeControllerState>
   setControllerBridgeActive: (active: boolean) => Promise<boolean>
   onNativeControllerState: (callback: (state: NativeControllerState) => void) => () => void
-  simulateGuide: () => Promise<boolean>
-  overlay: {
-    getContext: () => Promise<OverlayContext>
-    getNativeState: () => Promise<NativeOverlayState>
-    close: () => Promise<boolean>
-    onContext: (callback: (context: OverlayContext) => void) => () => void
-  }
   logGamepad: (message: string) => Promise<void>
   /** Lets the app silently access PlayStation HID reports for controller rumble. */
   requestPlayStationHid: () => Promise<boolean>
