@@ -142,6 +142,83 @@ export interface SteamSearchResult {
   image?: string
 }
 
+/** Static recompilation or source port listed on recomp.party. */
+export type RecompProjectKind = 'recomp' | 'port'
+
+export interface RecompReleaseInfo {
+  tag: string
+  date?: string
+  url?: string
+  prerelease?: boolean
+  runsOn?: string[]
+}
+
+/** Catalog metadata copied onto a ReComps library entry. */
+export interface RecompGameInfo {
+  source: 'recomp.party'
+  projectId: string
+  repo: string
+  pageUrl?: string
+  githubUrl?: string
+  platform: string
+  kind: RecompProjectKind
+  kindLabel: string
+  coverPath?: string
+  stars?: number
+  toolchain?: string
+  basedOn?: string[]
+  firstRelease?: string
+  latestRelease?: RecompReleaseInfo
+  originalReleaseYear?: number
+  developers?: string[]
+  publishers?: string[]
+  catalogGeneratedAt?: string
+  catalogFetchedAt?: string
+}
+
+export interface RecompCatalogProject {
+  id: string
+  repo: string
+  owner: string
+  title: string
+  platform: string
+  kind: RecompProjectKind
+  kindLabel: string
+  description: string
+  stars: number
+  status: string
+  pageUrl: string
+  githubUrl: string
+  coverPath?: string
+  coverUrl?: string
+  firstRelease?: string
+  latestRelease?: RecompReleaseInfo
+  toolchain?: string
+  basedOn: string[]
+  originalReleaseYear?: number
+  developers: string[]
+  publishers: string[]
+  genres: string[]
+  series: string[]
+  keywords?: string
+}
+
+export interface RecompCatalogResult {
+  source: string
+  sourceUrl?: string
+  generatedAt?: string
+  fetchedAt: number
+  count: number
+  stale?: boolean
+  error?: string
+  projects: RecompCatalogProject[]
+}
+
+export interface RecompCoverResult {
+  dataUrl?: string
+  error?: string
+}
+
 export interface Game {
   id: string
   title: string
@@ -150,6 +227,8 @@ export interface Game {
   favorite: boolean
   /** MetroX library tab: PC Games (default), ReComps, or Apps. */
   category?: GameCategory
+  /** Catalog metadata for entries added through the ReComp catalog. */
+  recomp?: RecompGameInfo
   addedAt: string
   lastPlayed?: string
   totalPlaySeconds: number
@@ -342,6 +421,10 @@ export interface LauncherAPI {
   readImageAsDataUrl: (filePath: string) => Promise<string>
   fetchCoverArt: (title: string, appId?: number) => Promise<CoverArtResult>
   fetchGameInfo: (title: string, appId?: number) => Promise<GameInfoResult>
+  /** Live recomp.party catalog of available recompilations and source ports. */
+  getRecompCatalog: (options?: { force?: boolean }) => Promise<RecompCatalogResult>
+  /** Downloads and caches a recomp.party cover, returning it as a data URL. */
+  fetchRecompCover: (coverPath: string) => Promise<RecompCoverResult>
   /** Lightweight Steam category lookup for native controller capabilities. */
   /** Native controller metadata lookup for browser preview (desktop only). */
   fetchControllerSupport: (appId: number) => Promise<ControllerCapabilities | null>

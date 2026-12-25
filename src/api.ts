@@ -1,4 +1,4 @@
-import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, NativeControllerState, Profile, ProfileState, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
+import type { AppPreferences, CoverArtResult, Game, GameBackupStatus, GameInfoResult, LaunchFailure, LauncherAPI, NativeControllerState, Profile, ProfileState, RecompCatalogResult, RecompCoverResult, RunningGame, SaveBackupSettings, SaveBackupSettingsInput, SteamSearchResult, UpdateStatus, WishlistItem } from './types'
 import { defaultInputConfig, normalizeInputConfig } from './input-profiles'
 
 const STORAGE_KEY = 'metro-launcher-library'
@@ -389,6 +389,17 @@ const browserApi: LauncherAPI = {
   fetchCoverArt: async (title, appId) => browserFetchCoverArt(title, appId),
   fetchGameInfo: async (): Promise<GameInfoResult> => ({
     error: 'Game details are only available in the desktop app.',
+  }),
+  getRecompCatalog: async (): Promise<RecompCatalogResult> => ({
+    source: 'recomp.party',
+    fetchedAt: 0,
+    count: 0,
+    stale: false,
+    error: 'The ReComp catalog is only available in the desktop app.',
+    projects: [],
+  }),
+  fetchRecompCover: async (): Promise<RecompCoverResult> => ({
+    error: 'ReComp cover art is only available in the desktop app.',
   }),
   fetchControllerSupport: async () => null,
   onGameWindowFocused: () => () => undefined,

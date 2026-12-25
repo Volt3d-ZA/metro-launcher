@@ -551,6 +551,7 @@ interface MetroXProps {
   onToggleFavorite: (game: Game) => void
   onOpenLibrary: (game: Game) => void
   onAddGame: (category?: GameCategory) => void
+  onAddRecomp: () => void
   onRequestInfo: (game: Game) => void
   /** Leaves MetroX visually for the game and minimizes Metro; returns when the handoff settles. */
   onGameHandoff: (gameId: string | null) => void | Promise<void>
@@ -576,6 +577,7 @@ export default function MetroX({
   onToggleFavorite,
   onOpenLibrary,
   onAddGame,
+  onAddRecomp,
   onRequestInfo,
   onGameHandoff,
   inputConfig,
@@ -1275,7 +1277,8 @@ export default function MetroX({
     if (tab === 'home' || tab === 'wishlist') return
     if (!active) {
       playMetroXSound('confirm')
-      if (isGameCategoryTab(tab)) onAddGame(tab)
+      if (tab === 'recomp') onAddRecomp()
+      else if (isGameCategoryTab(tab)) onAddGame(tab)
       else setTab('pc')
       return
     }
@@ -1823,7 +1826,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId, wishlist, wishlistFocus, wishlistPrices])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, onAddRecomp, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId, wishlist, wishlistFocus, wishlistPrices])
 
   // Scrolling down while the pointer rests on a game card (shelf or Home)
   // reveals that game's details. Registered natively (passive: false) so the
@@ -2286,7 +2289,7 @@ export default function MetroX({
       : filter === 'recomp'
         ? {
             title: 'NO RECOMPS YET',
-            body: 'Add a recompiled game and set its category to ReComps to see it here.',
+            body: 'Browse the recomp.party catalog to add a static recompilation or source port with metadata and cover art.',
             primary: 'ADD A RECOMP',
           }
         : filter === 'app'
@@ -2829,6 +2832,18 @@ export default function MetroX({
                     </button>
                   )
                 })}
+                {tab === 'recomp' && (
+                  <button
+                    className="metrox-add-tile"
+                    onClick={onAddRecomp}
+                    title="Add a ReComp"
+                  >
+                    <span className="metrox-add-plus" aria-hidden="true">
+                      +
+                    </span>
+                    <span className="metrox-tile-label">Add ReComp</span>
+                  </button>
+                )}
               </div>
             </section>
           )}
@@ -2894,6 +2909,11 @@ export default function MetroX({
                   {detailsTotal > 0 && (
                     <span>
                       {detailsUnlocked}/{detailsTotal} trophies
+                    </span>
+                  )}
+                  {detailsPageGame.recomp && (
+                    <span>
+                      {detailsPageGame.recomp.kindLabel} · {detailsPageGame.recomp.platform}
                     </span>
                   )}
                   {detailsPageGame.favorite && <span className="is-favorite">★ Favorite</span>}

@@ -14,6 +14,7 @@ const {
   unsignedExitCode,
 } = require('./game-launch.cjs')
 const { listProcessesUnder } = require('./process-tracker.cjs')
+const { createRecompCatalog } = require('./recomp-catalog.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
@@ -22,6 +23,7 @@ const padTestMode =
   process.argv.includes('--test-pad') || process.argv.includes('--test-guide')
 if (process.platform === 'win32') app.setAppUserModelId('com.local.metro')
 const userDataPath = app.getPath('userData')
+const recompCatalog = createRecompCatalog({ userDataPath, appVersion: app.getVersion() })
 const profilesPath = path.join(userDataPath, 'profiles.json')
 const preferencesPath = path.join(userDataPath, 'preferences.json')
 const legacyLibraryPath = path.join(userDataPath, 'library.json')
@@ -3154,6 +3156,8 @@ ipcMain.handle('image:to-data-url', async (_event, filePath) => {
 })
 
 ipcMain.handle('cover:fetch', async (_event, title, appId) => fetchCoverArt(title, appId))
+ipcMain.handle('recomp:catalog', async (_event, options) => recompCatalog.getCatalog(options || {}))
+ipcMain.handle('recomp:cover', async (_event, coverPath) => recompCatalog.fetchCoverDataUrl(coverPath))
 ipcMain.handle('game:info', async (_event, title, appId) => fetchGameInfo(title, appId))
 ipcMain.handle('game:controller-support', async (_event, appId) => fetchControllerSupport(appId))
 ipcMain.handle('game:version', async (_event, executablePath) =>

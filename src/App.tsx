@@ -11,6 +11,7 @@ import {
 import type { InputConfig } from './input-profiles'
 import InputMappingSettings from './InputMappingSettings'
 import MetroX from './MetroX'
+import RecompModal from './RecompModal'
 import { loadMetroXPreferences, metroXAccentDefinition } from './metrox-prefs'
 import { THEMES } from './themes'
 import type { ThemeId } from './themes'
@@ -36,7 +37,7 @@ import type {
   WishlistPricesResult,
 } from './types'
 
-type Filter = 'all' | 'favorites' | 'recent'
+type Filter = 'all' | 'pc' | 'recomp' | 'app' | 'favorites' | 'recent'
 type Page = 'home' | 'library' | 'wishlist' | 'community' | 'settings'
 
 interface MetroXLaunchFx {
@@ -182,6 +183,8 @@ function newId() {
 }
 
 function hasGameInfo(game: Game) {
+  // ReComp entries use recomp.party metadata and cover art, never Steam lookups.
+  if (game.category === 'recomp') return true
   const hasData = Boolean(game.description || game.genres?.length || game.screenshots?.length)
   if (!hasData) return false
   // Steam games refresh once when the artwork/info lookup expands (artVersion 3).
@@ -232,6 +235,10 @@ export default function App() {
     forceAdd?: boolean
     defaultCategory?: GameCategory
   }>({ open: false })
+  const [recompModal, setRecompModal] = useState<{
+    mode: 'add' | 'edit'
+    game?: Game
+  } | null>(null)
   const [profileState, setProfileState] = useState<ProfileState | null>(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileModal, setProfileModal] = useState<{ mode: 'create' | 'rename'; profile?: Profile } | null>(null)
@@ -451,6 +458,7 @@ export default function App() {
 
   const fetchInfoForGame = async (game: Game, force = false) => {
     if (!profileState) return
+    if (game.category === 'recomp') return
     const key = `${profileState.activeId}:${game.id}`
     if (infoInFlight.current.has(key)) return
     if (!force && infoAttempted.current.has(key)) return
@@ -568,6 +576,9 @@ export default function App() {
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     let result = games.filter((game) => {
+      if (filter === 'pc') return (game.category ?? 'pc') === 'pc'
+      if (filter === 'recomp') return game.category === 'recomp'
+      if (filter === 'app') return game.category === 'app'
       if (filter === 'favorites') return game.favorite
       if (filter === 'recent') return Boolean(game.lastPlayed)
       return true
@@ -584,7 +595,13 @@ export default function App() {
       : [...result].sort((a, b) => a.title.localeCompare(b.title))
   }, [games, query, filter])
 
-  const selected = games.find((game) => game.id === selectedId) ?? filtered[0] ?? games[0] ?? null
+  const categoryFilter =
+    filter === 'pc' || filter === 'recomp' || filter === 'app'
+  const selected = categoryFilter
+    ? (selectedId ? filtered.find((game) => game.id === selectedId) : null) ??
+      filtered[0] ??
+      null
+    : games.find((game) => game.id === selectedId) ?? filtered[0] ?? games[0] ?? null
   const infoForSelected = selected && infoState?.gameId === selected.id ? infoState : null
 
   useEffect(() => {
@@ -1018,7 +1035,28 @@ export default function App() {
     persist(exists ? games.map((item) => (item.id === game.id ? game : item)) : [...games, game])
     setSelectedId(game.id)
     setModal({ open: false })
+    if (!exists) {
+      setQuery('')
+      setFilter(game.category === 'app' ? 'app' : game.category === 'recomp' ? 'recomp' : 'pc')
+    }
     setToast(note ?? (exists ? 'Game details updated.' : `${game.title} added to your library.`))
+  }
+
+  const openAddRecomp = () => setRecompModal({ mode: 'add' })
+
+  const openEditGame = (game: Game) => {
+    if (game.category === 'recomp') {
+      setRecompModal({ mode: 'edit', game })
+      return
+    }
+    setModal({ open: true, game })
+  }
+
+  const handleRecompSave = (game: Game, note?: string) => {
+    setRecompModal(null)
+    setQuery('')
+    setFilter('recomp')
+    handleSave(game, note)
   }
 
   const patchGame = (gameId: string, patch: (game: Game) => Game) => {
@@ -1283,7 +1321,7 @@ export default function App() {
           </div>
 
           <div className="side-filters">
-            {([['all', 'ALL GAMES'], ['favorites', 'FAVORITES'], ['recent', 'RECENTLY PLAYED']] as const).map(
+            {([['all', 'ALL GAMES'], ['pc', 'PC GAMES'], ['recomp', 'RECOMPS'], ['app', 'APPS'], ['favorites', 'FAVORITES'], ['recent', 'RECENTLY PLAYED']] as const).map(
               ([key, label]) => (
                 <button
                   key={key}
@@ -1322,9 +1360,17 @@ export default function App() {
             )}
           </div>
 
-          <button className="add-game-footer" onClick={() => setModal({ open: true })}>
-            + ADD A GAME
-          </button>
+          <div className="add-game-actions">
+            <button className="add-game-footer" onClick={() => setModal({ open: true })}>
+              + ADD A GAME
+            </button>
+            <button
+              className="add-game-footer add-recomp-footer"
+              onClick={openAddRecomp}
+            >
+              + ADD A RECOMP
+            </button>
+          </div>
         </aside>
 
         <main className="content">
@@ -1339,6 +1385,7 @@ export default function App() {
                   setPage('library')
                 }}
                 onAddGame={() => setModal({ open: true })}
+                onAddRecomp={openAddRecomp}
               />
             )
           ) : page === 'wishlist' ? (
@@ -1364,10 +1411,29 @@ export default function App() {
             <div className="empty-state">
               <div className="empty-emblem">◉</div>
               <h2>Your library is empty</h2>
-              <p>Add a game installed on this computer to launch it from here.</p>
-              <button className="primary-button" onClick={() => setModal({ open: true })}>
-                ADD YOUR FIRST GAME
-              </button>
+              <p>Add a PC game installed on this computer, or browse the ReComp catalog for a native recompilation or source port.</p>
+              <div className="empty-actions-row">
+                <button className="primary-button" onClick={() => setModal({ open: true })}>
+                  ADD YOUR FIRST GAME
+                </button>
+                <button className="secondary-button" onClick={openAddRecomp}>
+                  ADD A RECOMP
+                </button>
+              </div>
+            </div>
+          ) : filter === 'recomp' && !games.some((game) => game.category === 'recomp') ? (
+            <div className="empty-state">
+              <div className="empty-emblem">+</div>
+              <h2>No ReComps yet</h2>
+              <p>Browse the live recomp.party catalog to add a static recompilation or source port with metadata and cover art.</p>
+              <div className="empty-actions-row">
+                <button className="primary-button" onClick={openAddRecomp}>
+                  ADD A RECOMP
+                </button>
+                <button className="secondary-button" onClick={() => setFilter('all')}>
+                  ALL GAMES
+                </button>
+              </div>
             </div>
           ) : !selected ? (
             <div className="empty-state">
@@ -1410,9 +1476,9 @@ export default function App() {
                   </button>
                   <button
                     className="hero-icon-button"
-                    onClick={() => setModal({ open: true, game: selected })}
-                    title="Edit details"
-                    aria-label="Edit details"
+                    onClick={() => openEditGame(selected)}
+                    title={selected.category === 'recomp' ? 'Edit ReComp' : 'Edit details'}
+                    aria-label={selected.category === 'recomp' ? 'Edit ReComp' : 'Edit details'}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
@@ -1578,6 +1644,52 @@ export default function App() {
               </dl>
             </section>
 
+            {selected.recomp && (
+              <section className="rail-block">
+                <h3>RECOMP PROJECT</h3>
+                <dl>
+                  <div><dt>Project</dt><dd>{selected.recomp.repo}</dd></div>
+                  <div>
+                    <dt>Original</dt>
+                    <dd>
+                      {selected.recomp.platform}
+                      {selected.recomp.originalReleaseYear ? ` · ${selected.recomp.originalReleaseYear}` : ''}
+                    </dd>
+                  </div>
+                  <div><dt>Type</dt><dd>{selected.recomp.kindLabel}</dd></div>
+                  {selected.recomp.latestRelease?.tag && (
+                    <div>
+                      <dt>Latest</dt>
+                      <dd>
+                        {selected.recomp.latestRelease.tag}
+                        {selected.recomp.latestRelease.date
+                          ? ` · ${formatDate(selected.recomp.latestRelease.date)}`
+                          : ''}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="rail-actions">
+                  {selected.recomp.pageUrl && (
+                    <button
+                      className="rail-action"
+                      onClick={() => void api.openExternal(selected.recomp!.pageUrl!)}
+                    >
+                      OPEN PAGE
+                    </button>
+                  )}
+                  {selected.recomp.githubUrl && (
+                    <button
+                      className="rail-action"
+                      onClick={() => void api.openExternal(selected.recomp!.githubUrl!)}
+                    >
+                      GITHUB
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
             <section className="rail-block">
               <h3>PLAY TIME</h3>
               <dl>
@@ -1700,6 +1812,19 @@ export default function App() {
         />
       )}
 
+      {recompModal && (
+        <RecompModal
+          mode={recompModal.mode}
+          game={recompModal.game}
+          existingRepos={games
+            .filter((game) => game.category === 'recomp' && game.id !== recompModal.game?.id)
+            .map((game) => game.recomp?.repo)
+            .filter((repo): repo is string => Boolean(repo))}
+          onClose={() => setRecompModal(null)}
+          onSave={handleRecompSave}
+        />
+      )}
+
       {wishlistModal && (
         <AddWishlistModal
           onClose={() => setWishlistModal(false)}
@@ -1779,7 +1904,12 @@ export default function App() {
           onOpenLibrary={openGameFromMetroX}
           onAddGame={(category) => {
             exitMetroX()
-            setModal({ open: true, defaultCategory: category })
+            if (category === 'recomp') openAddRecomp()
+            else setModal({ open: true, defaultCategory: category })
+          }}
+          onAddRecomp={() => {
+            exitMetroX()
+            openAddRecomp()
           }}
           wishlist={wishlist}
           onRequestInfo={fetchInfoForGame}
@@ -2499,6 +2629,7 @@ interface HomePageProps {
   games: Game[]
   onOpenGame: (game: Game) => void
   onAddGame: () => void
+  onAddRecomp: () => void
 }
 
 function HomeGameCard({
@@ -2570,7 +2701,7 @@ function HomeTrophyCard({
   )
 }
 
-function HomePage({ games, onOpenGame, onAddGame }: HomePageProps) {
+function HomePage({ games, onOpenGame, onAddGame, onAddRecomp }: HomePageProps) {
   const stats = useMemo(() => {
     const played = games.filter((game) => (game.totalPlaySeconds ?? 0) > 0)
     const longestPlayed =
@@ -2615,10 +2746,15 @@ function HomePage({ games, onOpenGame, onAddGame }: HomePageProps) {
         <div className="empty-state">
           <div className="empty-emblem">◉</div>
           <h2>Your home is empty</h2>
-          <p>Add a game installed on this computer to see play stats and trophy activity here.</p>
-          <button className="primary-button" onClick={onAddGame}>
-            ADD YOUR FIRST GAME
-          </button>
+          <p>Add a PC game installed on this computer — or browse ReComps — to see play stats and trophy activity here.</p>
+          <div className="empty-actions-row">
+            <button className="primary-button" onClick={onAddGame}>
+              ADD YOUR FIRST GAME
+            </button>
+            <button className="secondary-button" onClick={onAddRecomp}>
+              ADD A RECOMP
+            </button>
+          </div>
         </div>
       </div>
     )
@@ -3367,11 +3503,7 @@ function AddGameModal({ game, forceAdd = false, defaultCategory, onClose, onSave
   const [coverUrl, setCoverUrl] = useState(game?.coverUrl ?? '')
   const [favorite, setFavorite] = useState(game?.favorite ?? false)
   const [category, setCategory] = useState<GameCategory>(
-    game?.category === 'recomp' || game?.category === 'app'
-      ? game.category
-      : game?.category === 'pc'
-        ? 'pc'
-        : (defaultCategory ?? 'pc'),
+    game?.category === 'app' ? 'app' : defaultCategory === 'app' ? 'app' : 'pc',
   )
   const [error, setError] = useState('')
   const [fetchingCover, setFetchingCover] = useState(false)
@@ -3627,10 +3759,9 @@ function AddGameModal({ game, forceAdd = false, defaultCategory, onClose, onSave
               onChange={(event) => setCategory(event.target.value as GameCategory)}
             >
               <option value="pc">PC Games</option>
-              <option value="recomp">ReComps</option>
               <option value="app">Apps</option>
             </select>
-            <p className="field-hint">Choose which MetroX library tab this entry appears under.</p>
+            <p className="field-hint">PC Games and Apps use this form. ReComp games are added separately from the ReComp catalog.</p>
           </label>
 
           <label className="field">
