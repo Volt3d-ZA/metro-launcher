@@ -49,6 +49,17 @@ export const METROX_CARD_SIZES = [
 
 export type MetroXCardSize = (typeof METROX_CARD_SIZES)[number]['id']
 
+// Controller vibration strength, stored as percent motor power. It is
+// independent of the interface sound volume and cue levels: every navigation
+// cue rumbles at exactly this percentage.
+export const METROX_VIBRATION_STRENGTHS = [
+  { id: 5, label: '5%' },
+  { id: 10, label: '10%' },
+  { id: 15, label: '15%' },
+] as const
+
+export type MetroXVibrationStrength = (typeof METROX_VIBRATION_STRENGTHS)[number]['id']
+
 export const METROX_CLOCK_SIZES = [
   { id: 'small', label: 'SMALL' },
   { id: 'standard', label: 'STANDARD' },
@@ -84,8 +95,14 @@ export interface MetroXPreferences {
   soundsEnabled: boolean
   soundVolume: number
   vibrationEnabled: boolean
-  /** Per-game sneak-peek index selected as that game's MetroX background. */
-  gameBackgrounds: Record<string, number>
+  /** Controller vibration strength in percent of motor power (5, 10, or 15). */
+  vibrationStrength: MetroXVibrationStrength
+  /**
+   * Per-game MetroX background selection. Numbers keep the original meaning:
+   * the index of a sneak-peek screenshot. `'cover'` selects the game's
+   * original cover art; absent entries fall back to the default screenshot.
+   */
+  gameBackgrounds: Record<string, number | 'cover'>
 }
 
 export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
@@ -107,6 +124,7 @@ export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
   soundsEnabled: true,
   soundVolume: 0.8,
   vibrationEnabled: true,
+  vibrationStrength: 10,
   gameBackgrounds: {},
 }
 
@@ -130,16 +148,26 @@ function readBoolean(value: unknown, fallback: boolean) {
   return typeof value === 'boolean' ? value : fallback
 }
 
-function readGameBackgrounds(value: unknown): Record<string, number> {
-  const result: Record<string, number> = {}
+function readGameBackgrounds(value: unknown): Record<string, number | 'cover'> {
+  const result: Record<string, number | 'cover'> = {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
-  for (const [gameId, rawIndex] of Object.entries(value as Record<string, unknown>)) {
-    if (!gameId || typeof rawIndex !== 'number' || !Number.isInteger(rawIndex) || rawIndex < 0) {
+  for (const [gameId, rawValue] of Object.entries(value as Record<string, unknown>)) {
+    if (!gameId) continue
+    if (rawValue === 'cover') {
+      result[gameId] = 'cover'
       continue
     }
-    result[gameId] = rawIndex
+    if (typeof rawValue !== 'number' || !Number.isInteger(rawValue) || rawValue < 0) continue
+    result[gameId] = rawValue
   }
   return result
+}
+
+function readVibrationStrength(value: unknown, fallback: MetroXVibrationStrength) {
+  const numeric = Number(value)
+  return METROX_VIBRATION_STRENGTHS.some((option) => option.id === numeric)
+    ? (numeric as MetroXVibrationStrength)
+    : fallback
 }
 
 /**
@@ -176,6 +204,10 @@ export function loadMetroXPreferences(): MetroXPreferences {
         ? Math.min(1, Math.max(0, Math.round(volume * 100) / 100))
         : defaults.soundVolume,
       vibrationEnabled: readBoolean(parsed.vibrationEnabled, defaults.vibrationEnabled),
+      vibrationStrength: readVibrationStrength(
+        parsed.vibrationStrength,
+        defaults.vibrationStrength,
+      ),
       gameBackgrounds: readGameBackgrounds(parsed.gameBackgrounds),
     }
   } catch {

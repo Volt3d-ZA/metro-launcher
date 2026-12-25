@@ -17,7 +17,8 @@ interface SoundSpec {
 // confirm   - the rising multi-tone cue played when opening a game's details
 // back      - the soft click played when closing back out of a view
 // Keep relative levels close to the recording: accent is the boldest cue and
-// back stays soft and brief.
+// back stays soft and brief. They only set the audio cue mix; controller
+// vibration uses its own persisted strength and never scales with these.
 const SOUNDS: Record<MetroXSound, SoundSpec> = {
   browse: { url: browseUrl, volume: 0.5 },
   accent: { url: accentUrl, volume: 0.72 },
@@ -75,10 +76,9 @@ export function playMetroXSound(
       : Number.isFinite(options.volume)
         ? Math.min(1, Math.max(0, options.volume))
         : interfaceVolume
-  // Controller rumble follows the cue that is being played: the effective cue
-  // volume (its relative level multiplied by the master volume) becomes the
-  // vibration percentage. Haptics stay independent of the sound mute toggle.
-  if (isMetroXControllerInput()) vibrateMetroX(Math.max(0, Math.min(1, spec.volume * master)))
+  // Controller rumble uses the configured MetroX vibration strength, which is
+  // independent of the sound volume and cue levels.
+  if (isMetroXControllerInput()) vibrateMetroX()
   if (!interfaceSoundsEnabled && !options.force) return
   const player = getPlayer(name)
   try {

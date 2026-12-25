@@ -288,6 +288,8 @@ export interface LauncherAPI {
   setStartMinimized: (startMinimized: boolean) => Promise<AppPreferences>
   setLaunchIntoMetroX: (launchIntoMetroX: boolean) => Promise<AppPreferences>
   logGamepad: (message: string) => Promise<void>
+  /** Lets the app silently access PlayStation HID reports for controller rumble. */
+  requestPlayStationHid: () => Promise<boolean>
   window: {
     minimize: () => Promise<void>
     toggleMaximize: () => Promise<void>

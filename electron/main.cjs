@@ -2584,6 +2584,34 @@ function hideLaunchCover() {
   }
 }
 
+const PLAYSTATION_HID_VENDOR_ID = 0x054c
+const PLAYSTATION_HID_PRODUCTS = new Set([0x0ce6, 0x0df2, 0x05c4, 0x09cc, 0x0ba0])
+
+function isPlayStationHidDevice(device) {
+  return Boolean(
+    device &&
+      device.vendorId === PLAYSTATION_HID_VENDOR_ID &&
+      PLAYSTATION_HID_PRODUCTS.has(device.productId),
+  )
+}
+
+// PlayStation rumble uses WebHID output reports because Chromium's Windows
+// Gamepad API does not drive DualSense motors. The renderer asks for the pad
+// through hid:request-playstation (which supplies the user gesture
+// requestDevice needs), and this session handler selects the matching Sony
+// device silently instead of showing a device picker.
+function setupPlayStationHid(win) {
+  const ses = win.webContents.session
+  ses.on('select-hid-device', (event, details, callback) => {
+    event.preventDefault()
+    const match = (details.deviceList || []).find(isPlayStationHidDevice)
+    callback(match ? match.deviceId : undefined)
+  })
+  ses.setDevicePermissionHandler(
+    (details) => details.deviceType === 'hid' && isPlayStationHidDevice(details.device),
+  )
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -2604,6 +2632,7 @@ function createWindow() {
   })
 
   mainWindow.webContents.on('did-start-loading', () => setStartupProgress(0.5))
+  setupPlayStationHid(mainWindow)
 
   mainWindow.once('ready-to-show', () => {
     launcherReady = true
@@ -3792,4 +3821,22 @@ ipcMain.handle('window:is-fullscreen', (event) => {
 ipcMain.handle('gamepad:log', async (_event, message) => {
   const text = typeof message === 'string' ? message.slice(0, 600) : ''
   if (text) await logGamepad(text)
+})
+
+ipcMain.handle('hid:request-playstation', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return false
+  try {
+    const granted = await win.webContents.executeJavaScript(
+      'typeof window.__metroxRequestPlayStationHid === "function" ? window.__metroxRequestPlayStationHid() : false',
+      true,
+    )
+    if (granted) await logGamepad('PlayStation HID granted for controller rumble')
+    return Boolean(granted)
+  } catch (error) {
+    await logGamepad(
+      `PlayStation HID request failed: ${String(error && error.message ? error.message : error).slice(0, 200)}`,
+    )
+    return false
+  }
 })

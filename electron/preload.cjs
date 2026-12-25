@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('launcher', {
   setLaunchIntoMetroX: (launchIntoMetroX) =>
     ipcRenderer.invoke('app:set-launch-into-metrox', launchIntoMetroX),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
+  requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

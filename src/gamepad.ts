@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import {
+  ensurePlayStationHid,
+  playStationHidRumble,
+  playStationPadInfo,
+  stopPlayStationHidRumble,
+} from './playstation-hid'
 
 export type GamepadKind = 'xbox' | 'playstation' | 'generic'
 
@@ -77,10 +83,14 @@ function readGamepads(): Gamepad[] {
 interface HapticActuatorLike {
   playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> | void
   reset?: () => Promise<unknown> | void
+  effects?: () => string[]
 }
 
 let controllerInputDepth = 0
 let vibrationEnabled = true
+// Controller vibration strength, as a 0..1 motor level (5% => 0.05, 10% => 0.1,
+// 15% => 0.15). It is independent of the interface sound volume and cue levels.
+let vibrationStrength = 0.1
 
 /** True while a gamepad callback is dispatching an action (not keyboard/mouse input). */
 export function isMetroXControllerInput() {
@@ -90,12 +100,22 @@ export function isMetroXControllerInput() {
 /** Applies the controller vibration option chosen in MetroX settings. */
 export function configureMetroXVibration(enabled: boolean) {
   vibrationEnabled = Boolean(enabled)
-  if (!vibrationEnabled) stopMetroXVibration()
+  if (!vibrationEnabled) {
+    stopMetroXVibration()
+    stopPlayStationHidRumble()
+  }
 }
 
-function activeHapticActuator(): HapticActuatorLike | null {
-  const pad = readGamepads()[0]
-  if (!pad) return null
+/** Applies the persisted MetroX vibration strength (5, 10, or 15 percent). */
+export function configureMetroXVibrationStrength(value: number) {
+  const strength = Number(value)
+  vibrationStrength =
+    Number.isFinite(strength) && strength > 0 && strength <= 100
+      ? strength / 100
+      : 0.1
+}
+
+function actuatorForPad(pad: Gamepad): HapticActuatorLike | null {
   try {
     const actuator = (pad as unknown as { vibrationActuator?: HapticActuatorLike | null })
       .vibrationActuator
@@ -105,38 +125,79 @@ function activeHapticActuator(): HapticActuatorLike | null {
   }
 }
 
-/**
- * Rumble the active controller. `level` is the 0..1 effective volume of the
- * MetroX navigation cue that triggered the feedback, so stronger sounds pulse
- * the motors harder. Browsers without haptics (or pads without motors) no-op.
- */
-export function vibrateMetroX(level: number) {
-  if (!vibrationEnabled) return
-  const strength = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0
-  if (strength <= 0) return
-  const actuator = activeHapticActuator()
-  if (!actuator?.playEffect) return
+function actuatorEffectType(
+  actuator: HapticActuatorLike,
+): 'dual-rumble' | 'trigger-rumble' {
+  let effects: string[] = []
   try {
-    const result = actuator.playEffect('dual-rumble', {
-      startDelay: 0,
-      duration: Math.round(70 + strength * 80),
-      strongMagnitude: strength,
-      weakMagnitude: strength,
-    })
+    effects = typeof actuator.effects === 'function' ? actuator.effects() : []
+  } catch {
+    effects = []
+  }
+  if (effects.includes('dual-rumble')) return 'dual-rumble'
+  if (effects.includes('trigger-rumble')) return 'trigger-rumble'
+  // Older implementations omit `effects` and only understand dual-rumble.
+  return 'dual-rumble'
+}
+
+function playViaActuator(pad: Gamepad, strength: number) {
+  const actuator = actuatorForPad(pad)
+  if (!actuator?.playEffect) return false
+  const duration = Math.round(70 + strength * 80)
+  try {
+    const effectType = actuatorEffectType(actuator)
+    const result =
+      effectType === 'dual-rumble'
+        ? actuator.playEffect('dual-rumble', {
+            startDelay: 0,
+            duration,
+            strongMagnitude: strength,
+            weakMagnitude: strength,
+          })
+        : actuator.playEffect('trigger-rumble', {
+            startDelay: 0,
+            duration,
+            leftTrigger: strength,
+            rightTrigger: strength,
+          })
     if (result && typeof result.catch === 'function') result.catch(() => undefined)
+    return true
   } catch {
     /* haptics are best-effort and must never interrupt input */
+    return false
+  }
+}
+
+/**
+ * Rumble every controller at the configured MetroX vibration strength. The
+ * strength is the persisted AUDIO option (5%, 10%, or 15%), independent of
+ * the interface sound volume and cue levels. Xbox pads use the Gamepad API
+ * vibration actuator; PlayStation pads use their HID output reports because
+ * Chromium's Windows Gamepad API does not rumble DualSense motors.
+ */
+export function vibrateMetroX() {
+  if (!vibrationEnabled) return
+  const strength = vibrationStrength
+  if (!(strength > 0)) return
+  const pads = readGamepads()
+  const sonyPads = pads.filter((pad) => playStationPadInfo(pad.id) !== null)
+  const sonySent = sonyPads.length > 0 ? playStationHidRumble(strength) : false
+  for (const pad of pads) {
+    if (sonySent && playStationPadInfo(pad.id) !== null) continue
+    playViaActuator(pad, strength)
   }
 }
 
 function stopMetroXVibration() {
-  const actuator = activeHapticActuator()
-  if (!actuator?.reset) return
-  try {
-    const result = actuator.reset()
-    if (result && typeof result.catch === 'function') result.catch(() => undefined)
-  } catch {
-    /* haptics are best-effort */
+  for (const pad of readGamepads()) {
+    const actuator = actuatorForPad(pad)
+    if (!actuator?.reset) continue
+    try {
+      const result = actuator.reset()
+      if (result && typeof result.catch === 'function') result.catch(() => undefined)
+    } catch {
+      /* haptics are best-effort */
+    }
   }
 }
 
@@ -212,6 +273,7 @@ export function useMetroXGamepad(
 
     const onConnected = (event: GamepadEvent) => {
       log(`gamepadconnected ${describePad(event.gamepad)}`)
+      if (playStationPadInfo(event.gamepad.id)) void ensurePlayStationHid()
     }
     const onDisconnected = (event: GamepadEvent) => {
       log(`gamepaddisconnected #${event.gamepad.index} "${event.gamepad.id}"`)
@@ -224,10 +286,14 @@ export function useMetroXGamepad(
       `MetroX opened; pads=${initialPads.length} focused=${document.hasFocus()}` +
         (initialPads.length ? `; ${initialPads.map(describePad).join(' | ')}` : ''),
     )
+    if (initialPads.some((entry) => playStationPadInfo(entry.id))) void ensurePlayStationHid()
 
     const tick = () => {
       const now = performance.now()
       const pads = readGamepads()
+      if (pads.some((entry) => playStationPadInfo(entry.id) !== null)) {
+        void ensurePlayStationHid()
+      }
       const pad = pads[0]
       if (!pad) {
         if (activePad) {

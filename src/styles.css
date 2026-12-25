@@ -5849,16 +5849,33 @@ input:focus-visible {
   transform: translateY(-4px);
 }
 
+.metrox-card-art-fill {
+  position: absolute;
+  inset: -14%;
+  background-position: center;
+  background-size: cover;
+  filter: blur(18px) saturate(1.15) brightness(0.46);
+  transition: transform 0.45s ease;
+}
+
 .metrox-card-art {
   position: absolute;
   inset: 0;
   background-position: center;
+  background-repeat: no-repeat;
   background-size: cover;
   transition: transform 0.45s ease;
 }
 
 .metrox-card:hover .metrox-card-art {
   transform: scale(1.04);
+}
+
+/* GAME SHELF title cards fit the whole original cover inside the 16:9 tile,
+   so the contained cover must never be zoom-cropped on hover. */
+.metrox-card:hover .metrox-card-art.is-cover,
+.metrox[data-metrox-theme='metro'] .metrox-card:hover .metrox-card-art.is-cover {
+  transform: none;
 }
 
 .metrox-card-shade {
@@ -6015,6 +6032,34 @@ input:focus-visible {
   filter: saturate(1.04) brightness(0.76);
   transform-origin: center 22%;
   animation: metrox-details-art-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Original cover art selected as the game's background: the same framed
+   portrait presentation as the MetroX backdrop, kept fixed behind the cells. */
+.metrox-details-portrait {
+  position: absolute;
+  top: 50%;
+  right: 7.5%;
+  width: min(24vw, 330px);
+  aspect-ratio: 2 / 3;
+  border-radius: 16px;
+  background-position: center;
+  background-size: cover;
+  filter: saturate(1.04) brightness(0.8);
+  box-shadow: 0 44px 110px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  transform: translateY(-50%);
+  animation: metrox-details-portrait-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes metrox-details-portrait-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
 }
 
 @keyframes metrox-details-art-in {
@@ -6809,6 +6854,18 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* The original cover entry in SNEAK PEEKS is a portrait tile so the full box
+   art shows without being cropped into the 16:9 screenshot frame. */
+.metrox-details-shot-card.is-cover {
+  flex: 0 0 clamp(170px, 15vw, 270px);
+  aspect-ratio: 2 / 3;
+  background: radial-gradient(circle at 50% 42%, rgba(20, 30, 40, 0.96), #05090d 78%);
+}
+
+.metrox-details-shot-card.is-cover img {
+  object-fit: contain;
 }
 
 /* Desktop launcher parity panels: game details, about, file location. */
@@ -7787,6 +7844,7 @@ input:focus-visible {
   inset: 0;
   z-index: 0;
   background-position: center;
+  background-repeat: no-repeat;
   background-size: cover;
   animation:
     metro-art-next 0.6s cubic-bezier(0.16, 0.84, 0.3, 1) backwards,

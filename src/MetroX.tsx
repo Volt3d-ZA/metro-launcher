@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
-import { configureMetroXVibration, useMetroXGamepad } from './gamepad'
+import { configureMetroXVibration, configureMetroXVibrationStrength, useMetroXGamepad } from './gamepad'
 import { ControllerGlyph } from './controller-glyphs'
 import { METRO_ICONS } from './metrox-icons'
 import MetroXSettings from './MetroXSettings'
@@ -70,7 +70,8 @@ function driveLetterForPath(path?: string) {
   return match ? `${match[1].toUpperCase()}:` : '—'
 }
 
-function backgroundShot(game: Game, backgroundIndex?: number) {
+function backgroundShot(game: Game, backgroundIndex?: number | 'cover') {
+  if (backgroundIndex === 'cover') return game.coverUrl || game.screenshots?.[0]
   if (typeof backgroundIndex === 'number') {
     const selected = game.screenshots?.[backgroundIndex]
     if (selected) return selected
@@ -78,26 +79,35 @@ function backgroundShot(game: Game, backgroundIndex?: number) {
   return game.screenshots?.[0]
 }
 
-function artStyle(game: Game, wide: boolean, backgroundIndex?: number): CSSProperties {
+function artStyle(game: Game, wide: boolean, backgroundIndex?: number | 'cover'): CSSProperties {
   const shot = backgroundShot(game, backgroundIndex)
   if (shot) {
+    // The original cover is a portrait (2:3) image; fitting it contained
+    // means the whole cover stays visible instead of being zoom-cropped.
+    const isCover = backgroundIndex === 'cover' && Boolean(game.coverUrl)
     return {
       backgroundImage: `url("${shot}")`,
-      backgroundSize: 'cover',
+      backgroundSize: isCover ? 'contain' : 'cover',
       backgroundPosition: 'center',
+      backgroundRepeat: 'no-repeat',
     }
   }
   if (game.coverUrl) {
     return {
       backgroundImage: `url("${game.coverUrl}")`,
-      backgroundSize: 'cover',
-      backgroundPosition: wide ? 'center 28%' : 'center',
+      backgroundSize: 'contain',
+      backgroundPosition: 'center',
+      backgroundRepeat: 'no-repeat',
     }
   }
   const hue = hueFor(game.title)
   return {
     backgroundImage: `linear-gradient(${wide ? 100 : 150}deg, hsl(${hue} 42% 28%), hsl(${(hue + 40) % 360} 42% 9%))`,
   }
+}
+
+function coverFillStyle(game: Game): CSSProperties {
+  return { backgroundImage: `url("${game.coverUrl}")` }
 }
 
 function cardArtStyle(game: Game): CSSProperties {
@@ -112,13 +122,15 @@ function cardArtStyle(game: Game): CSSProperties {
 }
 
 // GAME SHELF title cards show the game's original cover art (the source box
-// art) instead of the first in-game screenshot.
+// art) instead of the first in-game screenshot. Covers are portrait (2:3),
+// so the image is fitted contained inside the 16:9 card instead of being
+// zoomed/cropped by `cover`.
 function titleCardArtStyle(game: Game): CSSProperties {
   if (game.coverUrl) {
     return {
       backgroundImage: `url("${game.coverUrl}")`,
-      backgroundSize: 'cover',
-      backgroundPosition: 'center 22%',
+      backgroundSize: 'contain',
+      backgroundPosition: 'center',
     }
   }
   return cardArtStyle(game)
@@ -476,6 +488,10 @@ export default function MetroX({
     configureMetroXVibration(preferences.vibrationEnabled)
   }, [preferences.vibrationEnabled])
 
+  useEffect(() => {
+    configureMetroXVibrationStrength(preferences.vibrationStrength)
+  }, [preferences.vibrationStrength])
+
   const updatePreferences = (patch: Partial<MetroXPreferences>) => {
     setPreferences((current) => {
       const next = { ...current, ...patch }
@@ -660,7 +676,8 @@ export default function MetroX({
     setDetailsGameId(gameId)
     const target = games.find((entry) => entry.id === gameId)
     const hasAchievements = (target?.achievements?.length ?? 0) > 0
-    const hasShots = (target?.screenshots?.filter(Boolean).length ?? 0) > 0
+    const hasShots =
+      (target?.screenshots?.filter(Boolean).length ?? 0) > 0 || Boolean(target?.coverUrl)
     setDetailsRailFocus({
       achievements: 0,
       shots: 0,
@@ -944,11 +961,14 @@ export default function MetroX({
     return true
   }
 
-  // X / Square on the focused sneak peek makes it this game's MetroX backdrop.
-  const setDetailsBackground = (index: number) => {
+  // X / Square on the focused sneak peek (or the original cover entry) makes
+  // it this game's MetroX backdrop.
+  const setDetailsBackground = (index: number | 'cover') => {
     if (!detailsGame) return false
-    const shot = detailsGame.screenshots?.[index]
-    if (!shot) return false
+    if (index !== 'cover') {
+      const shot = detailsGame.screenshots?.[index]
+      if (!shot) return false
+    }
     playMetroXSound('accent')
     if (preferences.gameBackgrounds[detailsGame.id] !== index) {
       updatePreferences({
@@ -957,6 +977,11 @@ export default function MetroX({
     }
     return true
   }
+
+  // Rail indices that point past the displayed sneak peeks select the
+  // original cover art instead of a screenshot.
+  const selectionForRailIndex = (index: number) =>
+    index >= Math.min(detailsShots.length, 3) ? 'cover' : index
 
   const controller = useMetroXGamepad((action) => {
     if (detailsGame || detailsClosingId) {
@@ -973,7 +998,9 @@ export default function MetroX({
       } else if (detailsGame && action.type === 'browse') {
         cycleDetailsRail(action.direction)
       } else if (detailsGame && action.type === 'favorite') {
-        if (pickDetailsRail() === 'shots') setDetailsBackground(detailsRailFocus.shots)
+        if (pickDetailsRail() === 'shots') {
+          setDetailsBackground(selectionForRailIndex(detailsRailFocus.shots))
+        }
       } else if (detailsGame && action.type === 'filter') {
         if (action.direction === -1) {
           if (!scrollDetailsBy(-1)) closeDetails()
@@ -1233,6 +1260,11 @@ export default function MetroX({
   const detailsBackgroundIndex = detailsPageGame
     ? preferences.gameBackgrounds[detailsPageGame.id]
     : undefined
+  const detailsBackgroundIsCover = Boolean(
+    detailsPageGame &&
+      detailsBackgroundIndex === 'cover' &&
+      detailsPageGame.coverUrl,
+  )
   const detailsSourceLabel =
     detailsPageGame?.achievementSource === 'emulator'
       ? 'LOCAL EMULATOR'
@@ -1264,19 +1296,29 @@ export default function MetroX({
             : 'Version unknown'
           : 'Version detecting…'
   // HOME always shows the recently played game as its fullscreen backdrop,
-  // while the library tabs follow the selected shelf game. A sneak peek picked
-  // with X / Square in details overrides the default screenshot for that game.
+  // while the library tabs follow the selected shelf game. A sneak peek or the
+  // original cover picked with X / Square in details overrides the default
+  // screenshot for that game.
   const backgroundGame =
     tab === 'home' ? homeStats.recentlyPlayed ?? active ?? items[0] ?? null : active ?? null
   const backgroundIndex = backgroundGame
     ? preferences.gameBackgrounds[backgroundGame.id]
     : undefined
+  const backgroundIsCover = Boolean(
+    backgroundGame && backgroundIndex === 'cover' && backgroundGame.coverUrl,
+  )
   const backgroundSelectedShot =
-    backgroundGame && typeof backgroundIndex === 'number'
-      ? backgroundGame.screenshots?.[backgroundIndex] || ''
+    backgroundGame && backgroundIndex !== undefined
+      ? backgroundShot(backgroundGame, backgroundIndex) || ''
       : ''
+  const backgroundPortrait = Boolean(backgroundGame?.coverUrl) &&
+    (backgroundIsCover ||
+      (!backgroundGame?.screenshots?.length && !backgroundSelectedShot))
   const ambientImage =
-    backgroundSelectedShot || backgroundGame?.screenshots?.[0] || backgroundGame?.coverUrl || ''
+    (backgroundIsCover ? backgroundGame?.coverUrl : backgroundSelectedShot) ||
+    backgroundGame?.screenshots?.[0] ||
+    backgroundGame?.coverUrl ||
+    ''
   // Long titles would otherwise wrap into four oversized lines and crowd the
   // shelf at common window sizes.
   const longTitle = (active?.title.length ?? 0) > 30
@@ -1638,6 +1680,7 @@ export default function MetroX({
       <div className="metrox-shade" aria-hidden="true" />
 
       {backgroundGame &&
+        !backgroundIsCover &&
         (backgroundSelectedShot ||
           backgroundGame.screenshots?.length ||
           !backgroundGame.coverUrl) && (
@@ -1647,16 +1690,13 @@ export default function MetroX({
             aria-hidden="true"
           />
         )}
-      {backgroundGame &&
-        !backgroundSelectedShot &&
-        !backgroundGame.screenshots?.length &&
-        backgroundGame.coverUrl && (
-          <div
-            className="metrox-portrait"
-            style={{ backgroundImage: `url("${backgroundGame.coverUrl}")` }}
-            aria-hidden="true"
-          />
-        )}
+      {backgroundGame && backgroundPortrait && backgroundGame.coverUrl && (
+        <div
+          className="metrox-portrait"
+          style={{ backgroundImage: `url("${backgroundGame.coverUrl}")` }}
+          aria-hidden="true"
+        />
+      )}
 
       <header className="metrox-bar">
         {isMetro ? (
@@ -1887,7 +1927,17 @@ export default function MetroX({
                         }
                         title={game.title}
                       >
-                        <span className="metrox-card-art" style={titleCardArtStyle(game)} />
+                        {game.coverUrl && (
+                          <span
+                            className="metrox-card-art-fill"
+                            style={coverFillStyle(game)}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span
+                          className={`metrox-card-art${game.coverUrl ? ' is-cover' : ''}`}
+                          style={titleCardArtStyle(game)}
+                        />
                         <span className="metrox-card-shade" />
                         {running && <span className="metrox-card-running">● RUNNING</span>}
                         {game.favorite && (
@@ -1988,7 +2038,17 @@ export default function MetroX({
                       }
                       title={game.title}
                     >
-                      <span className="metrox-card-art" style={titleCardArtStyle(game)} />
+                      {game.coverUrl && (
+                        <span
+                          className="metrox-card-art-fill"
+                          style={coverFillStyle(game)}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={`metrox-card-art${game.coverUrl ? ' is-cover' : ''}`}
+                        style={titleCardArtStyle(game)}
+                      />
                       <span className="metrox-card-shade" />
                       {running && <span className="metrox-card-running">● RUNNING</span>}
                       {game.favorite && (
@@ -2024,10 +2084,17 @@ export default function MetroX({
           }}
         >
           <div className="metrox-details-backdrop" aria-hidden="true">
-            <div
-              className="metrox-details-art"
-              style={artStyle(detailsPageGame, true, detailsBackgroundIndex)}
-            />
+            {detailsBackgroundIsCover && detailsPageGame.coverUrl ? (
+              <div
+                className="metrox-details-portrait"
+                style={{ backgroundImage: `url("${detailsPageGame.coverUrl}")` }}
+              />
+            ) : (
+              <div
+                className="metrox-details-art"
+                style={artStyle(detailsPageGame, true, detailsBackgroundIndex)}
+              />
+            )}
             <div className="metrox-details-shade" />
           </div>
 
@@ -2172,7 +2239,7 @@ export default function MetroX({
                   )}
                 </section>
 
-                {detailsShots.length > 0 && (
+                {(detailsShots.length > 0 || detailsPageGame.coverUrl) && (
                   <section className="metrox-details-section metrox-details-shots">
                     <div className="metrox-details-section-head">
                       <h3>SNEAK PEEKS</h3>
@@ -2205,6 +2272,34 @@ export default function MetroX({
                           </figure>
                         )
                       })}
+                      {detailsPageGame.coverUrl ? (() => {
+                        const coverIndex = Math.min(detailsShots.length, 3)
+                        const focused =
+                          detailsRailFocus.active === 'shots' &&
+                          coverIndex === detailsRailFocus.shots
+                        const isBackground = detailsBackgroundIndex === 'cover'
+                        return (
+                          <figure
+                            key="cover"
+                            className={`metrox-details-shot-card is-cover${focused ? ' is-focused' : ''}${
+                              isBackground ? ' is-background' : ''
+                            }`}
+                            data-focused={focused ? 'true' : undefined}
+                            data-background={isBackground ? 'true' : undefined}
+                            data-kind="cover"
+                          >
+                            <img
+                              src={detailsPageGame.coverUrl}
+                              alt={`${detailsPageGame.title} original cover`}
+                            />
+                            {isBackground && (
+                              <figcaption className="metrox-details-shot-badge">
+                                ✓ Background
+                              </figcaption>
+                            )}
+                          </figure>
+                        )
+                      })() : null}
                     </div>
                   </section>
                 )}

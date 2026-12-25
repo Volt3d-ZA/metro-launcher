@@ -479,6 +479,7 @@ const browserApi: LauncherAPI = {
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },
+  requestPlayStationHid: async () => false,
   window: {
     minimize: async () => undefined,
     toggleMaximize: async () => undefined,

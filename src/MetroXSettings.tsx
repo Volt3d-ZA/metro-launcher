@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import type { CSSProperties, ReactNode } from 'react'
 import { api } from './api'
 import type { ConnectedGamepad } from './gamepad'
-import { configureMetroXVibration } from './gamepad'
+import { configureMetroXVibration, configureMetroXVibrationStrength } from './gamepad'
 import { configureMetroXSound, playMetroXSound } from './metrox-sounds'
 import type { MetroXSound } from './metrox-sounds'
 import {
@@ -15,10 +15,11 @@ import {
   METROX_HINT_SIZES,
   METROX_MOTION,
   METROX_TITLE_SIZES,
+  METROX_VIBRATION_STRENGTHS,
   metroXAccentDefinition,
   stepOption,
 } from './metrox-prefs'
-import type { MetroXPreferences } from './metrox-prefs'
+import type { MetroXPreferences, MetroXVibrationStrength } from './metrox-prefs'
 import { METRO_ICONS } from './metrox-icons'
 import { METROX_THEMES, metroXThemeDefinition } from './metrox-themes'
 import { ControllerGlyph } from './controller-glyphs'
@@ -52,7 +53,7 @@ const SECTIONS: {
     label: 'AUDIO',
     hint: 'Interface sounds & rumble',
     description:
-      'Navigation ticks and cues are taken from the reference launcher recording. Controller vibration follows those cues and can be turned off here.',
+      'Navigation ticks and cues are taken from the reference launcher recording. Controller vibration can be turned off here and has its own 5%, 10%, or 15% strength, independent of the interface sound volume.',
   },
   {
     key: 'system',
@@ -112,6 +113,13 @@ function optionLabel<T extends string>(
   id: T,
 ) {
   return options.find((entry) => entry.id === id)?.label ?? id.toUpperCase()
+}
+
+function stepVibrationStrength(current: MetroXVibrationStrength, direction: 1 | -1) {
+  const index = METROX_VIBRATION_STRENGTHS.findIndex((option) => option.id === current)
+  return METROX_VIBRATION_STRENGTHS[
+    (index + direction + METROX_VIBRATION_STRENGTHS.length) % METROX_VIBRATION_STRENGTHS.length
+  ].id
 }
 
 const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
@@ -290,6 +298,11 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
       configureMetroXVibration(next)
     }
 
+    const setVibrationStrength = (next: MetroXVibrationStrength) => {
+      onPreferencesChange({ vibrationStrength: next })
+      configureMetroXVibrationStrength(next)
+    }
+
     const resetCustomization = () => {
       onPreferencesChange({ ...DEFAULT_METROX_PREFERENCES })
       configureMetroXSound(
@@ -297,6 +310,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
         DEFAULT_METROX_PREFERENCES.soundVolume,
       )
       configureMetroXVibration(DEFAULT_METROX_PREFERENCES.vibrationEnabled)
+      configureMetroXVibrationStrength(DEFAULT_METROX_PREFERENCES.vibrationStrength)
       setNotice('MetroX customization restored to defaults.')
     }
 
@@ -604,7 +618,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   key: 'vibrationEnabled',
                   label: 'CONTROLLER VIBRATION',
                   description:
-                    'Rumble while navigating with a controller. Strength follows each navigation sound cue.',
+                    'Rumble while navigating with a controller. Independent of the interface sound volume.',
                   kind: 'toggle',
                   sound: 'none',
                   value: (
@@ -619,6 +633,26 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   ),
                   activate: () => setVibrationEnabled(!preferences.vibrationEnabled),
                   adjust: (direction) => setVibrationEnabled(direction > 0),
+                },
+                {
+                  key: 'vibrationStrength',
+                  label: 'VIBRATION STRENGTH',
+                  description:
+                    'Controller rumble level in percent, independent of the interface sound volume.',
+                  kind: 'choice',
+                  sound: 'none',
+                  value: (
+                    <span className="metrox-setting-choice">
+                      {METROX_VIBRATION_STRENGTHS.find((option) => option.id === preferences.vibrationStrength)
+                        ?.label ?? String(preferences.vibrationStrength)}
+                    </span>
+                  ),
+                  activate: () =>
+                    setVibrationStrength(stepVibrationStrength(preferences.vibrationStrength, 1)),
+                  adjust: (direction) =>
+                    setVibrationStrength(
+                      stepVibrationStrength(preferences.vibrationStrength, direction),
+                    ),
                 },
               ]
             : [
