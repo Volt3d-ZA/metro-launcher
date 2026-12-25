@@ -14,7 +14,7 @@ import {
 } from './metrox-prefs'
 import type { MetroXPreferences } from './metrox-prefs'
 import type { ThemeId } from './themes'
-import type { Achievement, Game, RunningGame } from './types'
+import type { Achievement, Game, LaunchResult, RunningGame } from './types'
 
 type MetroXFilter = 'all' | 'favorites'
 type MetroXTab = 'home' | MetroXFilter
@@ -384,12 +384,14 @@ interface MetroXProps {
   activeProfileId: string
   runningGames: RunningGame[]
   initialGameId: string | null
-  onLaunch: (game: Game) => void
+  onLaunch: (game: Game) => Promise<LaunchResult> | LaunchResult
   onStop: (game: Game) => void
   onToggleFavorite: (game: Game) => void
   onOpenLibrary: (game: Game) => void
   onAddGame: () => void
   onRequestInfo: (game: Game) => void
+  /** Leaves MetroX and minimizes Metro so the launched game takes over. */
+  onGameHandoff: () => void
   theme: ThemeId
   onThemeChange: (theme: ThemeId) => void
   onExit: () => void
@@ -409,6 +411,7 @@ export default function MetroX({
   onOpenLibrary,
   onAddGame,
   onRequestInfo,
+  onGameHandoff,
   theme,
   onThemeChange,
   onExit,
@@ -444,6 +447,15 @@ export default function MetroX({
   }>({ achievements: 0, shots: 0, active: 'achievements' })
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const [launching, setLaunching] = useState(false)
+  // Console-style launch state: 'pending' while launchGame is being requested,
+  // 'waiting' for the game window to take focus (or the patience timeout),
+  // then 'leaving' while the hub fades away before the window handoff.
+  type LaunchPhase = 'idle' | 'pending' | 'waiting' | 'leaving'
+  const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('idle')
+  const launchPhaseRef = useRef<LaunchPhase>('idle')
+  const launchFlowRef = useRef(0)
+  const patienceTimerRef = useRef<number | null>(null)
+  const handoffTimerRef = useRef<number | null>(null)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
     loadMetroXPreferences(),
   )
@@ -468,8 +480,11 @@ export default function MetroX({
 
   useEffect(
     () => () => {
+      launchFlowRef.current += 1
       if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current)
       if (detailsTimerRef.current) window.clearTimeout(detailsTimerRef.current)
+      if (patienceTimerRef.current) window.clearTimeout(patienceTimerRef.current)
+      if (handoffTimerRef.current) window.clearTimeout(handoffTimerRef.current)
     },
     [],
   )
@@ -801,28 +816,99 @@ export default function MetroX({
     launchTimerRef.current = window.setTimeout(() => setLaunching(false), 720)
   }
 
-  const activate = () => {
-    if (tab === 'home') return
+  const setLaunchStage = (phase: LaunchPhase) => {
+    launchPhaseRef.current = phase
+    setLaunchPhase(phase)
+  }
+
+  const clearLaunchWaitTimers = () => {
+    if (patienceTimerRef.current) {
+      window.clearTimeout(patienceTimerRef.current)
+      patienceTimerRef.current = null
+    }
+    if (handoffTimerRef.current) {
+      window.clearTimeout(handoffTimerRef.current)
+      handoffTimerRef.current = null
+    }
+  }
+
+  // The hub fades to a dark launch veil (with the console-style "Please wait..."
+  // pill still visible), then hands the display over to the game window.
+  const beginLeavingMetroX = (flow: number) => {
+    if (launchFlowRef.current !== flow || launchPhaseRef.current !== 'waiting') return
+    clearLaunchWaitTimers()
+    setLaunchStage('leaving')
+    const fadeMs = preferences.motion === 'calm' ? 90 : 420
+    handoffTimerRef.current = window.setTimeout(() => {
+      handoffTimerRef.current = null
+      if (launchFlowRef.current !== flow || launchPhaseRef.current !== 'leaving') return
+      onGameHandoff()
+    }, fadeMs)
+  }
+
+  const startLaunch = async (game: Game) => {
+    if (launchPhaseRef.current !== 'idle') return
+    const flow = ++launchFlowRef.current
+    clearLaunchWaitTimers()
+    setLaunchStage('pending')
     playMetroXSound('confirm')
+    triggerLaunch()
+    let result: LaunchResult
+    try {
+      result = await onLaunch(game)
+    } catch {
+      result = { ok: false, error: 'Could not launch this game.' }
+    }
+    if (launchFlowRef.current !== flow) return
+    if (!result || !result.ok) {
+      setLaunchStage('idle')
+      return
+    }
+    setLaunchStage('waiting')
+    // Wait for the game window to take focus; if it takes longer, hold the
+    // "Please wait..." state briefly like a console and then reveal the game.
+    const waitMs = preferences.motion === 'calm' ? 900 : 2600
+    patienceTimerRef.current = window.setTimeout(() => {
+      patienceTimerRef.current = null
+      beginLeavingMetroX(flow)
+    }, waitMs)
+    if (!document.hasFocus()) beginLeavingMetroX(flow)
+  }
+
+  useEffect(() => {
+    if (launchPhase !== 'waiting') return
+    const flow = launchFlowRef.current
+    const onBlur = () => beginLeavingMetroX(flow)
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+    // The listener only lives while waiting; beginLeavingMetroX reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchPhase])
+
+  const activate = () => {
+    if (launchPhaseRef.current !== 'idle') return
+    if (tab === 'home') return
     if (!active) {
+      playMetroXSound('confirm')
       if (filter === 'all') onAddGame()
       else setTab('all')
       return
     }
-    if (activeIsRunning) onStop(active)
-    else {
-      triggerLaunch()
-      onLaunch(active)
+    if (activeIsRunning) {
+      playMetroXSound('confirm')
+      onStop(active)
+    } else {
+      void startLaunch(active)
     }
   }
 
   const launchOrStop = (game: Game) => {
-    playMetroXSound('confirm')
+    if (launchPhaseRef.current !== 'idle') return
     if (runningGames.some((entry) => entry.profileId === activeProfileId && entry.gameId === game.id)) {
+      playMetroXSound('confirm')
       onStop(game)
     } else {
-      triggerLaunch()
-      onLaunch(game)
+      void startLaunch(game)
     }
   }
 
@@ -1464,7 +1550,12 @@ export default function MetroX({
               {isMetro ? 'stop' : 'STOP'}
             </button>
           ) : (
-            <button className="metrox-play" onClick={activate}>
+            <button
+              className="metrox-play"
+              onClick={activate}
+              disabled={launchPhase !== 'idle'}
+              aria-busy={launchPhase !== 'idle'}
+            >
               <span className="metrox-play-glyph">▶</span>
               {isMetro ? 'play' : 'PLAY'}
             </button>
@@ -1661,6 +1752,7 @@ export default function MetroX({
       data-browse={browseDir === 1 ? 'next' : 'prev'}
       data-details={detailsGame ? 'open' : undefined}
       data-launching={launching ? 'true' : undefined}
+      data-launch-phase={launchPhase === 'idle' ? undefined : launchPhase}
       role="dialog"
       aria-modal="true"
       aria-label="MetroX fullscreen mode"
@@ -2431,6 +2523,12 @@ export default function MetroX({
           onThemeChange={onThemeChange}
           onClose={closeSettings}
         />
+      )}
+      <div className="metrox-launch-veil" aria-hidden="true" />
+      {launchPhase !== 'idle' && (
+        <div className="metrox-please-wait" role="status" aria-live="polite">
+          Please wait...
+        </div>
       )}
     </div>
   )

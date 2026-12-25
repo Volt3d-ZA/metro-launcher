@@ -12,6 +12,7 @@ import type {
   Game,
   GameBackupStatus,
   GameInfoResult,
+  LaunchResult,
   Profile,
   ProfileState,
   RunningGame,
@@ -572,21 +573,27 @@ export default function App() {
     return status.message || 'No saves were found to back up.'
   }
 
-  const handleLaunch = async (game: Game) => {
-    if (!profileState) return
+  const handleLaunch = async (
+    game: Game,
+    options?: { quietSuccess?: boolean },
+  ): Promise<LaunchResult> => {
+    if (!profileState) return { ok: false, error: 'No profile is active.' }
     if (isGameRunning(game)) {
       setToast(`${game.title} is already running.`)
-      return
+      return { ok: false, error: `${game.title} is already running.` }
     }
     try {
       const result = await api.launchGame(profileState.activeId, game.id, game.executablePath)
       if (!result.ok) {
         setToast(result.error ?? 'Could not launch this game.')
-        return
+        return result
       }
-      setToast(`Launching ${game.title} — play time is being tracked`)
+      // MetroX shows its own "Please wait..." launch handoff instead of a toast.
+      if (!options?.quietSuccess) setToast(`Launching ${game.title} - play time is being tracked`)
+      return result
     } catch {
       setToast('Could not launch this game.')
+      return { ok: false, error: 'Could not launch this game.' }
     }
   }
 
@@ -769,6 +776,25 @@ export default function App() {
     setMetroX(false)
     void api.window.hideFullscreenCover().catch(() => undefined)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
+  }
+
+  // Console-style game launch handoff: after MetroX has faded out the hub,
+  // restore the window to its pre-MetroX state and minimize it so the game
+  // window takes over the display (pressing Home brings MetroX back).
+  const handoffMetroXToGame = async () => {
+    setMetroXLaunchFx(null)
+    void api.window.hideFullscreenCover().catch(() => undefined)
+    try {
+      await api.window.setFullScreen(metroXWasFullscreen.current)
+    } catch {
+      /* fullscreen restore is best effort */
+    }
+    setMetroX(false)
+    try {
+      await api.window.minimize()
+    } catch {
+      /* minimizing is best effort */
+    }
   }
 
   const openGameFromMetroX = (game: Game) => {
@@ -1585,7 +1611,7 @@ export default function App() {
           activeProfileId={profileState?.activeId ?? ''}
           runningGames={runningGames}
           initialGameId={selected?.id ?? null}
-          onLaunch={handleLaunch}
+          onLaunch={(game) => handleLaunch(game, { quietSuccess: true })}
           onStop={handleStop}
           onToggleFavorite={handleToggleFavorite}
           onOpenLibrary={openGameFromMetroX}
@@ -1594,6 +1620,7 @@ export default function App() {
             setModal({ open: true })
           }}
           onRequestInfo={fetchInfoForGame}
+          onGameHandoff={() => void handoffMetroXToGame()}
           theme={theme}
           onThemeChange={setTheme}
           onExit={exitMetroX}
