@@ -321,7 +321,12 @@ export interface LauncherAPI {
   syncAchievements: (profileId?: string, gameId?: string) => Promise<AchievementSyncResult>
   getAchievementStatus: () => Promise<AchievementStatus>
   onAchievementUnlocked: (callback: (event: AchievementUnlockEvent) => void) => () => void
-  launchGame: (profileId: string, gameId: string, executablePath: string) => Promise<LaunchResult>
+  launchGame: (
+    profileId: string,
+    gameId: string,
+    executablePath: string,
+    options?: { suppressToast?: boolean },
+  ) => Promise<LaunchResult>
   stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
   getRunningGames: () => Promise<RunningGame[]>
   getLaunchFailures: () => Promise<LaunchFailure[]>

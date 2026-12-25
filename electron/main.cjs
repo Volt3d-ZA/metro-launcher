@@ -3541,7 +3541,7 @@ async function finishGameSession(key, entry, options = {}) {
   ])
 }
 
-async function launchGame(profileId, gameId, executablePath) {
+async function launchGame(profileId, gameId, executablePath, options = {}) {
   let state = null
   try {
     state = await getProfileState()
@@ -3670,7 +3670,9 @@ async function launchGame(profileId, gameId, executablePath) {
       /* launching still succeeds if stats can't be written */
     }
 
-    showLaunchToast(gameTitle, libraryGame?.coverUrl)
+    // MetroX shows the fullscreen title-card launch splash instead of the
+    // separate "LAUNCHED" toast window.
+    if (!options?.suppressToast) showLaunchToast(gameTitle, libraryGame?.coverUrl)
 
     return { ok: true }
   } catch (error) {
@@ -3688,8 +3690,8 @@ async function launchGame(profileId, gameId, executablePath) {
   }
 }
 
-ipcMain.handle('game:launch', (_event, profileId, gameId, executablePath) =>
-  launchGame(profileId, gameId, executablePath),
+ipcMain.handle('game:launch', (_event, profileId, gameId, executablePath, options) =>
+  launchGame(profileId, gameId, executablePath, options || {}),
 )
 
 /**

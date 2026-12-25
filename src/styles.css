@@ -10603,3 +10603,85 @@ input:focus-visible {
     animation: none;
   }
 }
+
+/* Fullscreen launch splash: the chosen game's title card fills the screen
+   while it starts, replacing the hub until the game window takes over. */
+.metrox-launch-splash {
+  position: absolute;
+  inset: 0;
+  z-index: 125;
+  overflow: hidden;
+  background: #02050a;
+  pointer-events: none;
+  animation: metrox-launch-splash-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.metrox[data-motion='calm'] .metrox-launch-splash {
+  animation-duration: 0.09s;
+}
+
+.metrox-launch-splash-bg {
+  position: absolute;
+  inset: -8%;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(38px) saturate(1.12) brightness(0.48);
+  transform: scale(1.14);
+}
+
+.metrox-launch-splash-media {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.metrox-launch-splash-media.is-cover {
+  background-size: contain;
+}
+
+.metrox-launch-splash-media.is-shot {
+  background-size: cover;
+}
+
+.metrox-launch-splash-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 6vw;
+  text-align: center;
+}
+
+.metrox-launch-splash-fallback h2 {
+  max-width: 92%;
+  margin: 0;
+  color: #fff;
+  font-size: clamp(42px, 8vw, 140px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 0.95;
+  text-shadow: 0 12px 42px rgba(0, 0, 0, 0.5);
+}
+
+.metrox-launch-splash-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(95% 85% at 50% 45%, transparent 42%, rgba(0, 0, 0, 0.34) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.16), transparent 28%, transparent 74%, rgba(0, 0, 0, 0.42));
+}
+
+@keyframes metrox-launch-splash-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: scale(1.035);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}

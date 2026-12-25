@@ -27,8 +27,8 @@ contextBridge.exposeInMainWorld('launcher', {
     ipcRenderer.on('achievement:unlocked', listener)
     return () => ipcRenderer.removeListener('achievement:unlocked', listener)
   },
-  launchGame: (profileId, gameId, executablePath) =>
-    ipcRenderer.invoke('game:launch', profileId, gameId, executablePath),
+  launchGame: (profileId, gameId, executablePath, options) =>
+    ipcRenderer.invoke('game:launch', profileId, gameId, executablePath, options),
   stopGame: (profileId, gameId) => ipcRenderer.invoke('game:stop', profileId, gameId),
   getRunningGames: () => ipcRenderer.invoke('game:running'),
   getLaunchFailures: () => ipcRenderer.invoke('game:launch-failures'),

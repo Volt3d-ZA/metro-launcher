@@ -583,12 +583,17 @@ export default function App() {
       return { ok: false, error: `${game.title} is already running.` }
     }
     try {
-      const result = await api.launchGame(profileState.activeId, game.id, game.executablePath)
+      const result = await api.launchGame(
+        profileState.activeId,
+        game.id,
+        game.executablePath,
+        options?.quietSuccess ? { suppressToast: true } : undefined,
+      )
       if (!result.ok) {
         setToast(result.error ?? 'Could not launch this game.')
         return result
       }
-      // MetroX shows its own "Please wait..." launch handoff instead of a toast.
+      // MetroX shows its own fullscreen launch splash instead of a toast.
       if (!options?.quietSuccess) setToast(`Launching ${game.title} - play time is being tracked`)
       return result
     } catch {

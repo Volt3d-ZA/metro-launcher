@@ -412,7 +412,7 @@ const browserApi: LauncherAPI = {
     cachePath: 'Desktop app only',
   }),
   onAchievementUnlocked: () => () => undefined,
-  launchGame: async (_profileId, _gameId, target) => {
+  launchGame: async (_profileId, _gameId, target, _options) => {
     window.alert(`Launch requested:\n${target}`)
     return { ok: true }
   },

@@ -452,6 +452,7 @@ export default function MetroX({
   // then 'leaving' while the hub fades away before the window handoff.
   type LaunchPhase = 'idle' | 'pending' | 'waiting' | 'leaving'
   const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('idle')
+  const [launchGameId, setLaunchGameId] = useState<string | null>(null)
   const launchPhaseRef = useRef<LaunchPhase>('idle')
   const launchFlowRef = useRef(0)
   const patienceTimerRef = useRef<number | null>(null)
@@ -850,6 +851,7 @@ export default function MetroX({
     if (launchPhaseRef.current !== 'idle') return
     const flow = ++launchFlowRef.current
     clearLaunchWaitTimers()
+    setLaunchGameId(game.id)
     setLaunchStage('pending')
     playMetroXSound('confirm')
     triggerLaunch()
@@ -861,6 +863,7 @@ export default function MetroX({
     }
     if (launchFlowRef.current !== flow) return
     if (!result || !result.ok) {
+      setLaunchGameId(null)
       setLaunchStage('idle')
       return
     }
@@ -1401,6 +1404,17 @@ export default function MetroX({
     backgroundGame?.screenshots?.[0] ||
     backgroundGame?.coverUrl ||
     ''
+  // Fullscreen launch splash: while a game is starting, its own title card
+  // (portrait cover over a blurred fill, or its first screenshot / title for
+  // games without a cover) fills the whole screen until the game takes over.
+  const launchSplashGame =
+    launchPhase !== 'idle'
+      ? games.find((game) => game.id === launchGameId) ?? active ?? null
+      : null
+  const launchSplashCover = launchSplashGame?.coverUrl ?? ''
+  const launchSplashShot = launchSplashCover ? '' : launchSplashGame?.screenshots?.[0] ?? ''
+  const launchSplashImage = launchSplashCover || launchSplashShot
+  const launchSplashHue = launchSplashGame ? hueFor(launchSplashGame.title) : 210
   // Long titles would otherwise wrap into four oversized lines and crowd the
   // shelf at common window sizes.
   const longTitle = (active?.title.length ?? 0) > 30
@@ -2523,6 +2537,37 @@ export default function MetroX({
           onThemeChange={onThemeChange}
           onClose={closeSettings}
         />
+      )}
+      {launchSplashGame && (
+        <div className="metrox-launch-splash" aria-hidden="true">
+          {launchSplashImage && (
+            <div
+              className="metrox-launch-splash-bg"
+              style={{ backgroundImage: `url("${launchSplashImage}")` }}
+            />
+          )}
+          {launchSplashCover ? (
+            <div
+              className="metrox-launch-splash-media is-cover"
+              style={{ backgroundImage: `url("${launchSplashCover}")` }}
+            />
+          ) : launchSplashShot ? (
+            <div
+              className="metrox-launch-splash-media is-shot"
+              style={{ backgroundImage: `url("${launchSplashShot}")` }}
+            />
+          ) : (
+            <div
+              className="metrox-launch-splash-fallback"
+              style={{
+                backgroundImage: `linear-gradient(140deg, hsl(${launchSplashHue} 48% 32%), hsl(${(launchSplashHue + 45) % 360} 48% 12%))`,
+              }}
+            >
+              <h2>{launchSplashGame.title}</h2>
+            </div>
+          )}
+          {launchSplashImage && <div className="metrox-launch-splash-shade" />}
+        </div>
       )}
       <div className="metrox-launch-veil" aria-hidden="true" />
       {launchPhase !== 'idle' && (
