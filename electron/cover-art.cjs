@@ -304,6 +304,18 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       .filter(Boolean)
       .slice(0, 3)
       .map((url) => url.replace(/^http:\/\//i, 'https://'))
+    // Steam's store-page hero artwork is 16:9 (typically 1438x810) and works
+    // as a fullscreen widescreen title card. Games without a raw store
+    // background fall back to the 616x353 widescreen store capsule.
+    const rawWide = String(data.background_raw ?? '').trim()
+    // Steam returns a low-res generated storepage background for games without
+    // real page_bg_raw artwork; use the widescreen store capsule instead there.
+    const hasRawArt = Boolean(rawWide) && !/images\/storepagebackground/i.test(rawWide)
+    const wideArtUrl = hasRawArt
+      ? rawWide.startsWith('//')
+        ? `https:${rawWide}`
+        : rawWide.replace(/^http:\/\//i, 'https://')
+      : `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`
 
     return {
       appId,
@@ -311,6 +323,7 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       description: description || undefined,
       genres,
       screenshots,
+      wideArtUrl,
     }
   } catch (error) {
     return { appId, matchedName, error: error instanceof Error ? error.message : 'Game details lookup failed.' }

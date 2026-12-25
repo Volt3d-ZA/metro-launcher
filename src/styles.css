@@ -10645,6 +10645,11 @@ input:focus-visible {
   background-size: cover;
 }
 
+.metrox-launch-splash-media.is-wide {
+  background-size: cover;
+  background-position: center;
+}
+
 .metrox-launch-splash-fallback {
   position: absolute;
   inset: 0;

@@ -13,6 +13,8 @@ export interface GameInfoResult {
   description?: string
   genres?: string[]
   screenshots?: string[]
+  /** Widescreen 16:9 Steam store/key art used for launch splashes. */
+  wideArtUrl?: string
   error?: string
 }
 
@@ -136,6 +138,7 @@ export interface Game {
   description?: string
   genres?: string[]
   screenshots?: string[]
+  wideArtUrl?: string
   infoFetchedAt?: string
   steamAppId?: number
   achievementSource?: 'steam' | 'emulator' | 'schema'

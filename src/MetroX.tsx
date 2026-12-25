@@ -1211,7 +1211,11 @@ export default function MetroX({
   useEffect(() => {
     const infoGame = detailsGame ?? active
     if (!infoGame) return
-    if (infoGame.description || infoGame.genres?.length || infoGame.screenshots?.length) return
+    if (
+      (infoGame.description || infoGame.genres?.length || infoGame.screenshots?.length) &&
+      (!infoGame.steamAppId || infoGame.wideArtUrl)
+    )
+      return
     onRequestInfo(infoGame)
     // Only ask once per focused game; the library update flows back in as props.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1411,9 +1415,10 @@ export default function MetroX({
     launchPhase !== 'idle'
       ? games.find((game) => game.id === launchGameId) ?? active ?? null
       : null
-  const launchSplashCover = launchSplashGame?.coverUrl ?? ''
-  const launchSplashShot = launchSplashCover ? '' : launchSplashGame?.screenshots?.[0] ?? ''
-  const launchSplashImage = launchSplashCover || launchSplashShot
+  const launchSplashWide = launchSplashGame?.wideArtUrl ?? ''
+  const launchSplashCover = launchSplashWide ? '' : launchSplashGame?.coverUrl ?? ''
+  const launchSplashShot = launchSplashWide || launchSplashCover ? '' : launchSplashGame?.screenshots?.[0] ?? ''
+  const launchSplashImage = launchSplashWide || launchSplashCover || launchSplashShot
   const launchSplashHue = launchSplashGame ? hueFor(launchSplashGame.title) : 210
   // Long titles would otherwise wrap into four oversized lines and crowd the
   // shelf at common window sizes.
@@ -2540,31 +2545,40 @@ export default function MetroX({
       )}
       {launchSplashGame && (
         <div className="metrox-launch-splash" aria-hidden="true">
-          {launchSplashImage && (
+          {launchSplashWide ? (
             <div
-              className="metrox-launch-splash-bg"
-              style={{ backgroundImage: `url("${launchSplashImage}")` }}
-            />
-          )}
-          {launchSplashCover ? (
-            <div
-              className="metrox-launch-splash-media is-cover"
-              style={{ backgroundImage: `url("${launchSplashCover}")` }}
-            />
-          ) : launchSplashShot ? (
-            <div
-              className="metrox-launch-splash-media is-shot"
-              style={{ backgroundImage: `url("${launchSplashShot}")` }}
+              className="metrox-launch-splash-media is-wide"
+              style={{ backgroundImage: `url("${launchSplashWide}")` }}
             />
           ) : (
-            <div
-              className="metrox-launch-splash-fallback"
-              style={{
-                backgroundImage: `linear-gradient(140deg, hsl(${launchSplashHue} 48% 32%), hsl(${(launchSplashHue + 45) % 360} 48% 12%))`,
-              }}
-            >
-              <h2>{launchSplashGame.title}</h2>
-            </div>
+            <>
+              {launchSplashImage && (
+                <div
+                  className="metrox-launch-splash-bg"
+                  style={{ backgroundImage: `url("${launchSplashImage}")` }}
+                />
+              )}
+              {launchSplashCover ? (
+                <div
+                  className="metrox-launch-splash-media is-cover"
+                  style={{ backgroundImage: `url("${launchSplashCover}")` }}
+                />
+              ) : launchSplashShot ? (
+                <div
+                  className="metrox-launch-splash-media is-shot"
+                  style={{ backgroundImage: `url("${launchSplashShot}")` }}
+                />
+              ) : (
+                <div
+                  className="metrox-launch-splash-fallback"
+                  style={{
+                    backgroundImage: `linear-gradient(140deg, hsl(${launchSplashHue} 48% 32%), hsl(${(launchSplashHue + 45) % 360} 48% 12%))`,
+                  }}
+                >
+                  <h2>{launchSplashGame.title}</h2>
+                </div>
+              )}
+            </>
           )}
           {launchSplashImage && <div className="metrox-launch-splash-shade" />}
         </div>
