@@ -521,6 +521,12 @@ const browserApi: LauncherAPI = {
   getNativeControllerState: async (): Promise<NativeControllerState> => ({ connected: false }),
   setControllerBridgeActive: async () => false,
   onNativeControllerState: () => () => undefined,
+  simulateGuide: async () => false,
+  overlay: {
+    getContext: async () => ({ visible: false, game: null }),
+    close: async () => true,
+    onContext: () => () => undefined,
+  },
   logGamepad: async (message) => {
     console.debug('[controller]', message)
   },

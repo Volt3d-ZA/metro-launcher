@@ -4,7 +4,7 @@ const fs = require('fs/promises')
 const fsSync = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
-const { spawn, execFile } = require('child_process')
+const { spawn, spawnSync, execFile } = require('child_process')
 const wishlistPrices = require('./wishlist-prices.cjs')
 const { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
@@ -35,6 +35,11 @@ const PROFILE_COLORS = ['#66c0f4', '#8bc34a', '#f5c542', '#c77dff', '#ff8a65', '
 let mainWindow = null
 let controllerBridgeActive = false
 let activeMetroXHandoff = null
+let overlayWindow = null
+let overlayVisible = false
+let overlayShowPending = false
+let overlayForGame = null
+let overlayReturnHwnd = null
 let profilesCache = null
 let preferencesCache = null
 const fileVersionCache = new Map()
@@ -2109,6 +2114,7 @@ function requestQuit() {
   destroyTray()
 
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+  hideGameOverlay({ restoreFocus: false })
   showClosingToast()
 
   if (closingTimer) clearTimeout(closingTimer)
@@ -2547,22 +2553,293 @@ function showMainWindow() {
 }
 
 function forwardNativeControllerState(state) {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  if (mainWindow.webContents.isLoading()) return
-  mainWindow.webContents.send('controller:native-state', state || { connected: false })
+  const payload = state || { connected: false }
+  const targets = [mainWindow, overlayWindow]
+  for (const win of targets) {
+    if (!win || win.isDestroyed()) continue
+    if (win.webContents.isLoading()) continue
+    try {
+      win.webContents.send('controller:native-state', payload)
+    } catch {
+      /* receiver may be unloading */
+    }
+  }
 }
 
 function syncControllerBridgeListener() {
   try {
-    // While MetroX is open, the native watcher streams the physical pad to the
-    // renderer independently of Chromium's Gamepad API / HidHide state.
+    // Keep the native SDL watcher running while MetroX is open and while any
+    // game is running, so the in-game overlay can react to the Home button.
     metroInput.configurePadBridge({
-      enabled: controllerBridgeActive,
+      enabled: controllerBridgeActive || runningGames.size > 0,
       onPad: (state) => forwardNativeControllerState(state),
+      onGuide: (details) => handleControllerGuide(details),
     })
   } catch (error) {
     console.warn('Controller bridge listener could not be configured:', error instanceof Error ? error.message : error)
   }
+}
+
+function overlayContext() {
+  return {
+    visible: overlayVisible,
+    game: overlayForGame ? { ...overlayForGame } : null,
+  }
+}
+
+function sendOverlayContext() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return
+  try {
+    overlayWindow.webContents.send('overlay:context', overlayContext())
+  } catch {
+    /* overlay page is reloading */
+  }
+}
+
+function forceForegroundWindow(win) {
+  if (!win || win.isDestroyed()) return
+  try {
+    const handle = win.getNativeWindowHandle()
+    const hwnd =
+      handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0))
+    if (!hwnd) return
+    const script = `
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MetroOverlayFocus {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+}'
+$target = [IntPtr]${hwnd.toString()}
+for ($i = 0; $i -lt 6; $i++) {
+  if ([MetroOverlayFocus]::GetForegroundWindow() -eq $target) { break }
+  $fg = [MetroOverlayFocus]::GetForegroundWindow()
+  [uint32]$fgPid = 0
+  $fgThread = [MetroOverlayFocus]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+  $cur = [MetroOverlayFocus]::GetCurrentThreadId()
+  [void][MetroOverlayFocus]::AttachThreadInput($cur, $fgThread, $true)
+  [void][MetroOverlayFocus]::ShowWindow($target, 5)
+  [void][MetroOverlayFocus]::BringWindowToTop($target)
+  [void][MetroOverlayFocus]::SetForegroundWindow($target)
+  [void][MetroOverlayFocus]::AttachThreadInput($cur, $fgThread, $false)
+  Start-Sleep -Milliseconds 90
+}
+`
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout: 10000 },
+      () => undefined,
+    )
+  } catch {
+    /* focus is best effort */
+  }
+}
+
+function readForegroundWindowHandle() {
+  try {
+    const script =
+      "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MetroFgRead { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); }'; " +
+      '[MetroFgRead]::GetForegroundWindow().ToInt64()'
+    const result = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { encoding: 'utf8', windowsHide: true, timeout: 3000 },
+    )
+    const value = Number(String(result.stdout || '').trim().split(/\s+/)[0])
+    return Number.isFinite(value) && value > 0 ? value : null
+  } catch {
+    return null
+  }
+}
+
+function restoreForegroundWindow(hwnd) {
+  if (!hwnd) return
+  try {
+    const script = `
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MetroFgRestore {
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+}'
+$target = [IntPtr]${hwnd}
+if ([MetroFgRestore]::IsWindow($target)) {
+  for ($i = 0; $i -lt 4; $i++) {
+    if ([MetroFgRestore]::GetForegroundWindow() -eq $target) { break }
+    $fg = [MetroFgRestore]::GetForegroundWindow()
+    [uint32]$fgPid = 0
+    $fgThread = [MetroFgRestore]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+    $cur = [MetroFgRestore]::GetCurrentThreadId()
+    [void][MetroFgRestore]::AttachThreadInput($cur, $fgThread, $true)
+    [void][MetroFgRestore]::BringWindowToTop($target)
+    [void][MetroFgRestore]::SetForegroundWindow($target)
+    [void][MetroFgRestore]::AttachThreadInput($cur, $fgThread, $false)
+    Start-Sleep -Milliseconds 60
+  }
+}
+`
+    spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout: 4000 },
+    )
+  } catch {
+    /* focus restore is best effort */
+  }
+}
+
+function showOverlayWindow() {
+  const win = overlayWindow
+  if (!win || win.isDestroyed()) return
+  if (!overlayReturnHwnd) overlayReturnHwnd = readForegroundWindowHandle()
+  const bounds = screen.getPrimaryDisplay().bounds
+  win.setBounds(bounds)
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.setIgnoreMouseEvents(false)
+  win.show()
+  win.moveTop()
+  win.focus()
+  forceForegroundWindow(win)
+  overlayVisible = true
+  overlayShowPending = false
+  sendOverlayContext()
+  void logGamepad(`[overlay] opened for "${overlayForGame?.title || 'game'}"`)
+}
+
+function ensureOverlayWindow() {
+  if (overlayWindow && !overlayWindow.isDestroyed()) return overlayWindow
+  const bounds = screen.getPrimaryDisplay().bounds
+  const win = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    show: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    title: 'Metro Overlay',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+    },
+  })
+  overlayWindow = win
+  overlayVisible = false
+  overlayShowPending = false
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.setMenuBarVisibility(false)
+  win.setIgnoreMouseEvents(false)
+  win.on('close', (event) => {
+    if (isQuitting) return
+    event.preventDefault()
+    hideGameOverlay()
+  })
+  win.on('closed', () => {
+    if (overlayWindow === win) {
+      overlayWindow = null
+      overlayVisible = false
+      overlayShowPending = false
+    }
+  })
+  win.webContents.on('did-finish-load', () => {
+    if (!overlayShowPending || win.isDestroyed()) return
+    showOverlayWindow()
+  })
+  if (isDev) {
+    void win.loadURL('http://localhost:5173/?overlay=1')
+  } else {
+    void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: { overlay: '1' } })
+  }
+  return win
+}
+
+function prepareOverlayWindow() {
+  if (isQuitting) return
+  try {
+    ensureOverlayWindow()
+  } catch (error) {
+    void logGamepad(`[overlay] could not prepare: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function showGameOverlay() {
+  if (isQuitting || !runningGames || runningGames.size === 0) return false
+  const entries = [...runningGames.values()].sort(
+    (a, b) => (b.startedAt || 0) - (a.startedAt || 0),
+  )
+  const entry = entries[0]
+  if (!entry) return false
+  overlayForGame = { profileId: entry.profileId, gameId: entry.gameId, title: entry.title }
+  let win
+  try {
+    win = ensureOverlayWindow()
+  } catch (error) {
+    void logGamepad(`[overlay] could not open: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
+  if (!win || win.isDestroyed()) return false
+  if (overlayVisible) {
+    sendOverlayContext()
+    return true
+  }
+  if (win.webContents.isLoading()) {
+    overlayShowPending = true
+    return true
+  }
+  showOverlayWindow()
+  return true
+}
+
+function hideGameOverlay({ restoreFocus = true } = {}) {
+  const wasVisible = overlayVisible || overlayShowPending
+  const returnHwnd = overlayReturnHwnd
+  overlayReturnHwnd = null
+  overlayVisible = false
+  overlayShowPending = false
+  overlayForGame = null
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    try {
+      overlayWindow.hide()
+    } catch {
+      /* best effort */
+    }
+  }
+  if (wasVisible) {
+    void logGamepad('[overlay] closed')
+    if (restoreFocus) restoreForegroundWindow(returnHwnd)
+  }
+}
+
+function handleControllerGuide(details = {}) {
+  if (isQuitting) return
+  if (overlayVisible || overlayShowPending) {
+    hideGameOverlay()
+    return
+  }
+  if (!runningGames || runningGames.size === 0) return
+  const label = details && details.name ? ` on "${details.name}"` : ''
+  void logGamepad(`[overlay] Home button pressed${label}`)
+  showGameOverlay()
 }
 
 const LAUNCH_COVER_ACCENT = '#66c0f4'
@@ -2882,6 +3159,8 @@ if (!isPrimaryInstance) {
       /* cleanup is best effort */
     }
     hideLaunchCover()
+    if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.destroy()
+    overlayWindow = null
     if (gameFocusWatcher) stopGameFocusWatcher()
     if (launchCover && !launchCover.isDestroyed()) launchCover.destroy()
     if (updateFirstCheckTimer) clearTimeout(updateFirstCheckTimer)
@@ -2935,6 +3214,13 @@ ipcMain.handle('controller:set-bridge-active', (_event, active) => {
   return true
 })
 ipcMain.handle('controller:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
+ipcMain.handle('controller:test-guide', () => metroInput.simulateGuideForTest())
+
+ipcMain.handle('overlay:get-context', () => overlayContext())
+ipcMain.handle('overlay:close', () => {
+  hideGameOverlay()
+  return true
+})
 
 // -------------------------------------------------------------- save backup
 
@@ -3444,6 +3730,7 @@ async function finishGameSession(key, entry, options = {}) {
   entry.finished = true
   const returnToMetroX = Boolean(entry.returnToMetroX)
   entry.returnToMetroX = false
+  hideGameOverlay({ restoreFocus: false })
   if (returnToMetroX) {
     // Bring MetroX back immediately when a MetroX-launched game closes; the
     // remaining save/achievement work runs in the background.
@@ -3465,6 +3752,7 @@ async function finishGameSession(key, entry, options = {}) {
   }
   runningGames.delete(key)
   broadcastRunningGames()
+  syncControllerBridgeListener()
 
   // A launch that never produced a running game should not add play time or
   // trigger an exit save scan.
@@ -3598,6 +3886,8 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
       handoffScanning: false,
     }
     runningGames.set(key, entry)
+    prepareOverlayWindow()
+    syncControllerBridgeListener()
     child.once('error', (error) => {
       void handleChildExit(key, entry, { error })
     })

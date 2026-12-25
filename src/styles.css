@@ -3839,13 +3839,6 @@ input:focus-visible {
   outline: none;
 }
 
-/* With a controller connected, MetroX is controller-driven: hide the mouse
-   cursor along with the keyboard/mouse button hints. */
-.metrox[data-controller='true'],
-.metrox[data-controller='true'] * {
-  cursor: none !important;
-}
-
 /* MetroX appearance preferences (set in the MetroX control deck). */
 
 .metrox[data-backdrop='minimal'] {
@@ -11321,5 +11314,279 @@ input:focus-visible {
   }
   to {
     opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Metro in-game overlay (separate transparent always-on-top window)  */
+/* ------------------------------------------------------------------ */
+
+html.is-overlay-window,
+html.is-overlay-window body,
+html.is-overlay-window #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.metro-overlay {
+  --metrox-hint-scale: 1;
+  --overlay-accent: #66c0f4;
+  --overlay-accent-bright: #a6e2ff;
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: clamp(18px, 4vh, 46px) clamp(20px, 4vw, 64px);
+  background:
+    radial-gradient(900px 520px at 78% 8%, rgba(102, 192, 244, 0.12), transparent 64%),
+    linear-gradient(180deg, rgba(3, 7, 12, 0.18) 0%, rgba(3, 7, 12, 0.46) 50%, rgba(3, 7, 12, 0.86) 100%);
+  color: #fff;
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  cursor: default;
+  animation: metro-overlay-fade-in 0.16s ease both;
+}
+
+.metro-overlay-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.metro-overlay-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(680px, 92vw);
+  padding: 22px 24px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+  background:
+    radial-gradient(520px 240px at 100% 0%, rgba(102, 192, 244, 0.12), transparent 70%),
+    linear-gradient(155deg, rgba(17, 27, 39, 0.94), rgba(5, 10, 16, 0.97));
+  box-shadow:
+    0 28px 90px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  animation: metro-overlay-panel-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.metro-overlay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.metro-overlay-brand {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 2.6px;
+}
+
+.metro-overlay-brand span {
+  color: var(--overlay-accent);
+}
+
+.metro-overlay-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid rgba(156, 204, 101, 0.35);
+  border-radius: 999px;
+  background: rgba(156, 204, 101, 0.1);
+  color: #c7e7a3;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.metro-overlay-live i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9ccc65;
+  box-shadow: 0 0 10px rgba(156, 204, 101, 0.9);
+}
+
+.metro-overlay-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.metro-overlay-kicker {
+  color: var(--overlay-accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+}
+
+.metro-overlay-title-block h1 {
+  margin: 0;
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(26px, 3.2vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metro-overlay-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.metro-overlay-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 13px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.metro-overlay-item.is-focused {
+  border-color: color-mix(in srgb, var(--overlay-accent) 72%, transparent);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--overlay-accent) 22%, transparent), rgba(255, 255, 255, 0.045));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--overlay-accent) 28%, transparent),
+    0 14px 34px rgba(0, 0, 0, 0.28);
+  transform: translateX(4px);
+}
+
+.metro-overlay-item-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--overlay-accent) 17%, transparent);
+  color: var(--overlay-accent-bright);
+}
+
+.metro-overlay-item[data-overlay-action='stop'] .metro-overlay-item-icon {
+  background: rgba(255, 120, 110, 0.14);
+  color: #ffb4a8;
+}
+
+.metro-overlay-item[data-overlay-action='stop'].is-focused {
+  border-color: rgba(255, 140, 130, 0.68);
+  background: linear-gradient(90deg, rgba(255, 120, 110, 0.2), rgba(255, 255, 255, 0.045));
+}
+
+.metro-overlay-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.metro-overlay-item-copy strong {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+}
+
+.metro-overlay-item-copy small {
+  color: rgba(230, 238, 245, 0.62);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.metro-overlay-item-arrow {
+  flex: none;
+  color: rgba(255, 255, 255, 0.32);
+  font-size: 17px;
+  transition: color 0.16s ease, transform 0.16s ease;
+}
+
+.metro-overlay-item.is-focused .metro-overlay-item-arrow {
+  color: var(--overlay-accent-bright);
+  transform: translateX(2px);
+}
+
+.metro-overlay-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 18px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(230, 238, 245, 0.66);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+.metro-overlay-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metro-overlay-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 5px;
+  background: rgba(8, 13, 19, 0.5);
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.metro-overlay-hint .controller-glyph-art {
+  height: 21px;
+}
+
+@keyframes metro-overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes metro-overlay-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
