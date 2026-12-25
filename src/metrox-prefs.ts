@@ -49,6 +49,22 @@ export const METROX_CARD_SIZES = [
 
 export type MetroXCardSize = (typeof METROX_CARD_SIZES)[number]['id']
 
+export const METROX_CLOCK_SIZES = [
+  { id: 'small', label: 'SMALL' },
+  { id: 'standard', label: 'STANDARD' },
+  { id: 'large', label: 'LARGE' },
+] as const
+
+export type MetroXClockSize = (typeof METROX_CLOCK_SIZES)[number]['id']
+
+export const METROX_HINT_SIZES = [
+  { id: 'small', label: 'SMALL' },
+  { id: 'standard', label: 'STANDARD' },
+  { id: 'large', label: 'LARGE' },
+] as const
+
+export type MetroXHintSize = (typeof METROX_HINT_SIZES)[number]['id']
+
 export interface MetroXPreferences {
   metroxTheme: MetroXThemeId
   accent: MetroXAccent
@@ -57,6 +73,8 @@ export interface MetroXPreferences {
   motion: MetroXMotion
   titleSize: MetroXTitleSize
   cardSize: MetroXCardSize
+  clockSize: MetroXClockSize
+  hintSize: MetroXHintSize
   showClock: boolean
   showProfile: boolean
   showMeta: boolean
@@ -78,6 +96,8 @@ export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
   motion: 'full',
   titleSize: 'standard',
   cardSize: 'standard',
+  clockSize: 'standard',
+  hintSize: 'standard',
   showClock: true,
   showProfile: true,
   showMeta: true,
@@ -143,6 +163,8 @@ export function loadMetroXPreferences(): MetroXPreferences {
       motion: pickOption(METROX_MOTION, parsed.motion, defaults.motion),
       titleSize: pickOption(METROX_TITLE_SIZES, parsed.titleSize, defaults.titleSize),
       cardSize: pickOption(METROX_CARD_SIZES, parsed.cardSize, defaults.cardSize),
+      clockSize: pickOption(METROX_CLOCK_SIZES, parsed.clockSize, defaults.clockSize),
+      hintSize: pickOption(METROX_HINT_SIZES, parsed.hintSize, defaults.hintSize),
       showClock: readBoolean(parsed.showClock, defaults.showClock),
       showProfile: readBoolean(parsed.showProfile, defaults.showProfile),
       showMeta: readBoolean(parsed.showMeta, defaults.showMeta),

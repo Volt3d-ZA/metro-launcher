@@ -21,12 +21,13 @@ type MetroXTab = 'home' | MetroXFilter
 type MetroXDetailsRail = 'achievements' | 'shots'
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
-  { key: 'all', label: 'GAME SHELF' },
   { key: 'favorites', label: 'FAVORITES' },
+  { key: 'all', label: 'GAME SHELF' },
   { key: 'recent', label: 'RECENT' },
 ]
 
-// HOME mirrors the Metro desktop top-bar tab, followed by the library filters.
+// HOME mirrors the Metro desktop top-bar tab, with FAVORITES sitting directly
+// to its right, followed by the rest of the library filters.
 const TABS: { key: MetroXTab; label: string }[] = [
   { key: 'home', label: 'HOME' },
   ...FILTERS,
@@ -752,9 +753,9 @@ export default function MetroX({
   }
 
   // Hovering a card and pressing d-pad down (or scrolling down) reveals that
-  // card's game in the stage details. With a controller and no card under the
-  // pointer, the press applies to the selected shelf game (or, on HOME, the
-  // first visible dashboard game card) so d-pad down always responds.
+  // card's game in the stage details. On GAME SHELF and FAVORITES, a d-pad
+  // press with no card under the pointer applies to the hovered or selected
+  // shelf game so it always responds there.
   const openGameDetailsFromHover = () => {
     const root = rootRef.current
     const domHovered = root?.querySelector<HTMLElement>(
@@ -987,7 +988,11 @@ export default function MetroX({
     const idleInHome =
       tab === 'home' &&
       (action.type === 'browse' || action.type === 'activate' || action.type === 'favorite')
-    if (!settingsOpen && !idleInHome) {
+    // D-pad / left stick up and down only act on GAME SHELF and FAVORITES; on
+    // HOME and RECENT they stay completely idle.
+    const filterDetailsEnabled = tab === 'all' || tab === 'favorites'
+    const idleFilter = action.type === 'filter' && !filterDetailsEnabled
+    if (!settingsOpen && !idleInHome && !idleFilter) {
       pulseHint(
         action.type === 'activate'
           ? 'confirm'
@@ -1014,12 +1019,16 @@ export default function MetroX({
     }
     if (idleInHome) return
     if (action.type === 'browse') stepGame(action.direction)
-    // With a controller connected, the top filter bar is bumper-only (LB / RB);
-    // the d-pad and left stick only browse the shelf.
+    // With a controller connected, the top filter bar is bumper-only (LB / RB).
+    // D-pad / left stick up and down only reveal the hovered game in details
+    // on GAME SHELF and FAVORITES; they stay idle on HOME and RECENT.
     else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'filter') {
-      // D-pad / left stick down reveals the card under the mouse pointer.
-      if (action.direction === 1) revealGame(openGameDetailsFromHover())
+      // D-pad / left stick down reveals the card under the mouse pointer on
+      // GAME SHELF and FAVORITES only.
+      if (action.direction === 1 && filterDetailsEnabled) {
+        revealGame(openGameDetailsFromHover())
+      }
     } else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
@@ -1609,6 +1618,8 @@ export default function MetroX({
       data-motion={preferences.motion}
       data-title-size={preferences.titleSize}
       data-card-size={preferences.cardSize}
+      data-clock-size={preferences.clockSize}
+      data-hint-size={preferences.hintSize}
       data-browse={browseDir === 1 ? 'next' : 'prev'}
       data-details={detailsGame ? 'open' : undefined}
       data-launching={launching ? 'true' : undefined}

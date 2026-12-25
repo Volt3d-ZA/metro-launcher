@@ -11,6 +11,8 @@ import {
   METROX_BACKDROPS,
   METROX_BRIGHTNESS,
   METROX_CARD_SIZES,
+  METROX_CLOCK_SIZES,
+  METROX_HINT_SIZES,
   METROX_MOTION,
   METROX_TITLE_SIZES,
   metroXAccentDefinition,
@@ -479,6 +481,25 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
         : section === 'hud'
           ? [
               toggleRow('showClock', 'CLOCK', 'Show the time in the top-right corner.'),
+              {
+                key: 'clockSize',
+                label: 'CLOCK SIZE',
+                description: 'Small, Standard, or Large size for the top-right HUD clock.',
+                kind: 'choice',
+                value: (
+                  <span className="metrox-setting-choice">
+                    {optionLabel(METROX_CLOCK_SIZES, preferences.clockSize)}
+                  </span>
+                ),
+                activate: () =>
+                  onPreferencesChange({
+                    clockSize: stepOption(METROX_CLOCK_SIZES, preferences.clockSize, 1),
+                  }),
+                adjust: (direction) =>
+                  onPreferencesChange({
+                    clockSize: stepOption(METROX_CLOCK_SIZES, preferences.clockSize, direction),
+                  }),
+              },
               toggleRow('showProfile', 'PROFILE BADGE', 'Show the active profile badge in the HUD.'),
               toggleRow(
                 'showMeta',
@@ -509,6 +530,25 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                 adjust: (direction) =>
                   onPreferencesChange({
                     cardSize: stepOption(METROX_CARD_SIZES, preferences.cardSize, direction),
+                  }),
+              },
+              {
+                key: 'hintSize',
+                label: 'HINT BUTTON SIZE',
+                description: 'Small, Standard, or Large size for keyboard and controller hint badges.',
+                kind: 'choice',
+                value: (
+                  <span className="metrox-setting-choice">
+                    {optionLabel(METROX_HINT_SIZES, preferences.hintSize)}
+                  </span>
+                ),
+                activate: () =>
+                  onPreferencesChange({
+                    hintSize: stepOption(METROX_HINT_SIZES, preferences.hintSize, 1),
+                  }),
+                adjust: (direction) =>
+                  onPreferencesChange({
+                    hintSize: stepOption(METROX_HINT_SIZES, preferences.hintSize, direction),
                   }),
               },
             ]
@@ -651,7 +691,7 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   key: 'reset',
                   label: 'RESET METROX CUSTOMIZATION',
                   description:
-                    'Restore the MetroX theme, accent, backdrop, HUD, shelf, and audio options to defaults.',
+                    'Restore the MetroX theme, accent, backdrop, HUD, shelf, hint sizes, and audio options to defaults.',
                   kind: 'action',
                   value: <span className="metrox-setting-action">RESET</span>,
                   activate: resetCustomization,
@@ -926,6 +966,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
               data-art-brightness={preferences.artBrightness}
               data-title-size={preferences.titleSize}
               data-card-size={preferences.cardSize}
+              data-clock-size={preferences.clockSize}
+              data-hint-size={preferences.hintSize}
               data-shelf={preferences.showShelf ? 'on' : 'off'}
               data-motion={preferences.motion}
               style={
@@ -947,8 +989,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                   <>
                     <div className="metrox-preview-nav">
                       <span>home</span>
-                      <b>games</b>
                       <span>favorites</span>
+                      <b>games</b>
                       <span>recent</span>
                       <span>library</span>
                       <span>settings</span>
@@ -1063,8 +1105,8 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                       </span>
                       <span className="metrox-preview-tabs">
                         <em>HOME</em>
-                        <b>ALL</b>
                         <em>FAVORITES</em>
+                        <b>GAME SHELF</b>
                         <em>RECENT</em>
                       </span>
                       <span className="metrox-preview-bar-right">
