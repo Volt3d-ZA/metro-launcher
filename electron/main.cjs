@@ -2585,7 +2585,7 @@ function hideLaunchCover() {
 }
 
 const PLAYSTATION_HID_VENDOR_ID = 0x054c
-const PLAYSTATION_HID_PRODUCTS = new Set([0x0ce6, 0x0df2, 0x05c4, 0x09cc, 0x0ba0])
+const PLAYSTATION_HID_PRODUCTS = new Set([0x0ce6, 0x0df2, 0x05c4, 0x09cc, 0x0ba0, 0x0e5f])
 
 function isPlayStationHidDevice(device) {
   return Boolean(
@@ -2604,7 +2604,12 @@ function setupPlayStationHid(win) {
   const ses = win.webContents.session
   ses.on('select-hid-device', (event, details, callback) => {
     event.preventDefault()
-    const match = (details.deviceList || []).find(isPlayStationHidDevice)
+    const matches = (details.deviceList || []).filter(isPlayStationHidDevice)
+    // Prefer the gamepad interface when a Sony pad exposes several HID
+    // collections (for example DualSense audio/control interfaces).
+    const match =
+      matches.find((device) => /wireless controller|dualsense|dualshock/i.test(device.name || '')) ||
+      matches[0]
     callback(match ? match.deviceId : undefined)
   })
   ses.setDevicePermissionHandler(

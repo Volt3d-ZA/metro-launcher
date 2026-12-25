@@ -64,7 +64,21 @@ export function gamepadKind(id: string): GamepadKind {
 
 export function gamepadLabel(kind: GamepadKind, id: string) {
   if (kind === 'xbox') return 'Xbox controller'
-  if (kind === 'playstation') return 'PlayStation controller'
+  if (kind === 'playstation') {
+    const value = id.toLowerCase()
+    if (value.includes('dualsense edge') || value.includes('0df2')) return 'DualSense Edge controller'
+    if (value.includes('dualsense') || value.includes('0ce6')) return 'DualSense controller'
+    if (
+      value.includes('dualshock') ||
+      value.includes('05c4') ||
+      value.includes('09cc') ||
+      value.includes('0ba0') ||
+      value.includes('0e5f')
+    ) {
+      return 'DualShock 4 controller'
+    }
+    return 'PlayStation controller'
+  }
   const base = id.replace(/\s*\(.*\)\s*$/, '').trim()
   return base || 'Controller'
 }

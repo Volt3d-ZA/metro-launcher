@@ -140,9 +140,9 @@ export default function ControllerDiagnostics() {
     <div className="controller-settings">
       <h2>CONTROLLERS</h2>
       <p className="muted-copy settings-copy">
-        Xbox and PlayStation controllers navigate MetroX. Use the d-pad or left stick to browse and
-        switch filters, A / Cross to play or stop, X / Square to favorite, Y / Triangle for your
-        library, and B / Circle to go back.
+        Xbox, PlayStation 5 DualSense (including DualSense Edge), and DualShock 4 controllers
+        navigate MetroX. Use the d-pad or left stick to browse and switch filters, A / Cross to play
+        or stop, X / Square to favorite, Y / Triangle for your library, and B / Circle to go back.
       </p>
 
       {pads.length === 0 ? (
