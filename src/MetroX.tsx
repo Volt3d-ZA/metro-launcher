@@ -17,7 +17,17 @@ import {
 } from './metrox-prefs'
 import type { MetroXGameBackground, MetroXPreferences } from './metrox-prefs'
 import type { ThemeId } from './themes'
-import type { Achievement, Game, LaunchResult, RunningGame } from './types'
+import type {
+  Achievement,
+  Game,
+  GameCategory,
+  LaunchResult,
+  RunningGame,
+  WishlistItem,
+  WishlistPlatform,
+  WishlistPlatformPrice,
+  WishlistPricesResult,
+} from './types'
 
 const SIDEBAR_ITEMS = [
   { id: 'settings', label: 'SETTINGS' },
@@ -25,21 +35,32 @@ const SIDEBAR_ITEMS = [
 ] as const
 type SidebarItemId = (typeof SIDEBAR_ITEMS)[number]['id']
 
-type MetroXFilter = 'all' | 'favorites'
+type MetroXFilter = 'favorites' | 'pc' | 'recomp' | 'app' | 'wishlist'
 type MetroXTab = 'home' | MetroXFilter
 type MetroXDetailsRail = 'achievements' | 'shots'
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
   { key: 'favorites', label: 'FAVORITES' },
-  { key: 'all', label: 'GAME SHELF' },
+  { key: 'pc', label: 'PC Games' },
+  { key: 'recomp', label: 'ReComps' },
+  { key: 'app', label: 'Apps' },
+  { key: 'wishlist', label: 'Wishlist' },
 ]
 
 // HOME mirrors the Metro desktop top-bar tab, with FAVORITES sitting directly
-// to its right, followed by the GAME SHELF filter.
+// to its right, followed by PC Games, ReComps, Apps, and Wishlist last.
 const TABS: { key: MetroXTab; label: string }[] = [
   { key: 'home', label: 'HOME' },
   ...FILTERS,
 ]
+
+function categoryForGame(game: Game): GameCategory {
+  return game.category === 'recomp' || game.category === 'app' ? game.category : 'pc'
+}
+
+function isGameCategoryTab(tab: MetroXTab): tab is GameCategory {
+  return tab === 'pc' || tab === 'recomp' || tab === 'app'
+}
 
 const versionCache = new Map<string, string | null>()
 
@@ -71,6 +92,97 @@ function formatPlayTime(seconds?: number) {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
+}
+
+const WISHLIST_PLATFORMS: WishlistPlatform[] = ['steam', 'epic', 'gog']
+const WISHLIST_PLATFORM_LABELS: Record<WishlistPlatform, string> = {
+  steam: 'Steam',
+  epic: 'Epic Games',
+  gog: 'GOG',
+}
+
+function formatPriceUpdated(value?: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function wishlistArtStyle(item: WishlistItem): CSSProperties {
+  if (item.coverUrl) {
+    return {
+      backgroundImage: `url("${item.coverUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  const hue = hueFor(item.title)
+  return {
+    backgroundImage: `linear-gradient(140deg, hsl(${hue} 46% 34%), hsl(${(hue + 45) % 360} 46% 12%))`,
+  }
+}
+
+function MetroXWishlistPriceRow({
+  platform,
+  entry,
+  loading,
+  regionCurrency,
+  lowestAmount,
+}: {
+  platform: WishlistPlatform
+  entry?: WishlistPlatformPrice
+  loading: boolean
+  regionCurrency?: string
+  lowestAmount: number | null
+}) {
+  const label = entry?.label || WISHLIST_PLATFORM_LABELS[platform]
+  const amount = typeof entry?.amount === 'number' && Number.isFinite(entry.amount) ? entry.amount : null
+  const hasPrice = Boolean(entry?.available && amount !== null)
+  const sameCurrency = !entry?.currency || !regionCurrency || entry.currency === regionCurrency
+  const isBest = hasPrice && sameCurrency && lowestAmount !== null && amount !== null && amount <= lowestAmount + 0.0001
+  const discount = hasPrice && typeof entry?.discountPercent === 'number' ? entry.discountPercent : 0
+  const content = hasPrice ? (
+    <>
+      <strong className="metrox-wishlist-price-final">{entry?.formatted || String(entry?.amount)}</strong>
+      {discount > 0 && entry?.originalFormatted && (
+        <span className="metrox-wishlist-price-was">
+          <em className="metrox-wishlist-price-original">{entry.originalFormatted}</em>
+          <span className="metrox-wishlist-price-off">-{discount}%</span>
+        </span>
+      )}
+    </>
+  ) : (
+    <span className="metrox-wishlist-price-unavailable">{loading ? 'Checking…' : 'Unavailable'}</span>
+  )
+  return (
+    <div
+      className={`metrox-wishlist-price${hasPrice ? ' is-available' : ' is-unavailable'}${
+        isBest ? ' is-best' : ''
+      }`}
+      data-platform={platform}
+      data-available={hasPrice ? 'true' : 'false'}
+    >
+      <span className="metrox-wishlist-price-platform">
+        {label}
+        {isBest && <small>BEST</small>}
+      </span>
+      {hasPrice && entry?.url ? (
+        <button
+          type="button"
+          className="metrox-wishlist-price-link"
+          onClick={() => {
+            playMetroXSound('confirm')
+            void api.openExternal(entry.url as string)
+          }}
+          title={`Open the ${label} store page`}
+        >
+          {content}
+        </button>
+      ) : (
+        <span className="metrox-wishlist-price-value">{content}</span>
+      )}
+    </div>
+  )
 }
 
 function driveLetterForPath(path?: string) {
@@ -426,11 +538,12 @@ interface MetroXProps {
   activeProfileId: string
   runningGames: RunningGame[]
   initialGameId: string | null
+  wishlist: WishlistItem[]
   onLaunch: (game: Game) => Promise<LaunchResult> | LaunchResult
   onStop: (game: Game) => void
   onToggleFavorite: (game: Game) => void
   onOpenLibrary: (game: Game) => void
-  onAddGame: () => void
+  onAddGame: (category?: GameCategory) => void
   onRequestInfo: (game: Game) => void
   /** Leaves MetroX and minimizes Metro so the launched game takes over. */
   onGameHandoff: () => void
@@ -450,6 +563,7 @@ export default function MetroX({
   activeProfileId,
   runningGames,
   initialGameId,
+  wishlist,
   onLaunch,
   onStop,
   onToggleFavorite,
@@ -511,9 +625,9 @@ export default function MetroX({
     new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
   )
   const isMetro = preferences.metroxTheme === 'metro'
-  // While HOME is open the shelf still mirrors all games so the ambient art
-  // and hidden selection stay valid when switching back to a filter.
-  const filter: MetroXFilter = tab === 'home' ? 'all' : tab
+  // While HOME is open the shelf still mirrors PC Games so the ambient art and
+  // hidden selection stay valid when switching back to a library tab.
+  const filter: MetroXFilter = tab === 'home' ? 'pc' : tab
   const tabList: { key: MetroXTab; label: string }[] = isMetro ? FILTERS : TABS
   const [gameVersion, setGameVersion] = useState<{
     path: string
@@ -525,6 +639,19 @@ export default function MetroX({
   const rowRef = useRef<HTMLDivElement>(null)
   const settingsRef = useRef<MetroXSettingsHandle>(null)
   const launchTimerRef = useRef<number | null>(null)
+  const [wishlistFocus, setWishlistFocus] = useState(0)
+  const [wishlistPrices, setWishlistPrices] = useState<WishlistPricesResult | null>(null)
+  const [wishlistPriceLoading, setWishlistPriceLoading] = useState(false)
+  const [wishlistPriceError, setWishlistPriceError] = useState('')
+  const wishlistRequestRef = useRef(0)
+  const wishlistItemsRef = useRef(wishlist)
+  wishlistItemsRef.current = wishlist
+  const wishlistKey = wishlist
+    .map((item) => `${item.id}:${item.title}:${item.steamAppId ?? ''}`)
+    .join('|')
+  const wishlistLoadedKeyRef = useRef<string | null>(null)
+  const wishlistGridRef = useRef<HTMLDivElement>(null)
+  const wishlistCardRefs = useRef(new Map<string, HTMLElement>())
 
   useEffect(
     () => () => {
@@ -561,12 +688,71 @@ export default function MetroX({
   }
 
   const items = useMemo(() => {
+    if (filter === 'wishlist') return []
     const result = games.filter((game) => {
-      if (filter === 'favorites') return game.favorite
-      return true
+      if (filter === 'favorites') return Boolean(game.favorite)
+      return categoryForGame(game) === filter
     })
     return [...result].sort((a, b) => a.title.localeCompare(b.title))
   }, [games, filter])
+
+  const loadWishlistPrices = (force = false) => {
+    const current = wishlistItemsRef.current
+    const requestId = ++wishlistRequestRef.current
+    if (current.length === 0) {
+      setWishlistPrices(null)
+      setWishlistPriceLoading(false)
+      setWishlistPriceError('')
+      return
+    }
+    setWishlistPriceLoading(true)
+    setWishlistPriceError('')
+    api
+      .fetchWishlistPrices(
+        current.map((item) => ({
+          id: item.id,
+          title: item.title,
+          steamAppId: item.steamAppId,
+        })),
+        { force, forceContext: force },
+      )
+      .then((result) => {
+        if (wishlistRequestRef.current !== requestId) return
+        setWishlistPrices(result)
+      })
+      .catch(() => {
+        if (wishlistRequestRef.current !== requestId) return
+        setWishlistPriceError('Could not fetch store prices right now.')
+      })
+      .finally(() => {
+        if (wishlistRequestRef.current === requestId) setWishlistPriceLoading(false)
+      })
+  }
+
+  useEffect(() => {
+    if (tab !== 'wishlist') return
+    if (wishlistLoadedKeyRef.current === wishlistKey) return
+    wishlistLoadedKeyRef.current = wishlistKey
+    loadWishlistPrices(false)
+    // loadWishlistPrices reads the latest wishlist through wishlistItemsRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, wishlistKey])
+
+  useEffect(() => {
+    setWishlistFocus((current) => (wishlist.length ? Math.min(current, wishlist.length - 1) : 0))
+  }, [wishlist.length])
+
+  useEffect(() => {
+    if (tab !== 'wishlist') return
+    const item = wishlist[wishlistFocus]
+    if (!item) return
+    const node = wishlistCardRefs.current.get(item.id)
+    node?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
+    })
+  }, [tab, wishlistFocus, wishlist, preferences.motion])
 
   // Mirrors the Metro desktop Home tab: recently played, longest played, and
   // weekly / monthly trophy counts with the latest unlocked trophies.
@@ -626,7 +812,7 @@ export default function MetroX({
 
   useEffect(() => {
     // METRO is the dashboard theme and does not show the desktop HOME tab.
-    if (isMetro && tab === 'home') setTab('all')
+    if (isMetro && tab === 'home') setTab('pc')
   }, [isMetro, tab])
 
   useEffect(() => {
@@ -677,7 +863,7 @@ export default function MetroX({
   )
 
   const stepGame = (direction: 1 | -1) => {
-    if (tab === 'home' || !items.length) return
+    if (tab === 'home' || tab === 'wishlist' || !items.length) return
     playMetroXSound('browse')
     setBrowseDir(direction)
     const next = (activeIndex + direction + items.length) % items.length
@@ -704,15 +890,66 @@ export default function MetroX({
     setTab(key)
   }
 
+  const moveWishlistFocus = (dx: number, dy: number) => {
+    if (!wishlist.length) return
+    const grid = wishlistGridRef.current
+    let columns = 1
+    if (grid) {
+      const tracks = window
+        .getComputedStyle(grid)
+        .gridTemplateColumns.trim()
+        .split(/\s+/)
+        .filter(Boolean)
+      columns = Math.max(1, tracks.length)
+    }
+    const current = Math.max(0, Math.min(wishlistFocus, wishlist.length - 1))
+    let next = current
+    if (dx !== 0) {
+      next = Math.max(0, Math.min(wishlist.length - 1, current + dx))
+    } else if (dy !== 0) {
+      const target = current + dy * columns
+      if (target < 0 || target >= wishlist.length) return
+      next = target
+    }
+    if (next === current) return
+    playMetroXSound('browse')
+    setWishlistFocus(next)
+  }
+
+  const openWishlistBestDeal = (item?: WishlistItem) => {
+    const target = item ?? wishlist[wishlistFocus]
+    if (!target) return
+    const platforms = wishlistPrices?.items?.[target.id]?.platforms
+    const currency = wishlistPrices?.region?.currency
+    const candidates = WISHLIST_PLATFORMS.map((platform) => platforms?.[platform]).filter(
+      (entry): entry is WishlistPlatformPrice =>
+        Boolean(
+          entry?.available &&
+            typeof entry.amount === 'number' &&
+            entry.url &&
+            (!currency || !entry.currency || entry.currency === currency),
+        ),
+    )
+    if (candidates.length === 0) return
+    const best = candidates.reduce((lowest, entry) =>
+      (entry.amount ?? Number.POSITIVE_INFINITY) < (lowest.amount ?? Number.POSITIVE_INFINITY)
+        ? entry
+        : lowest,
+    )
+    if (!best.url) return
+    playMetroXSound('confirm')
+    void api.openExternal(best.url)
+  }
+
   // HOME's Recently Played / Longest Played cards jump straight to that game
-  // in the GAME SHELF view so its hero and shelf are ready to launch.
+  // in its category tab so its hero and shelf are ready to launch.
   const openHomeGame = (game: Game) => {
     playMetroXSound('confirm')
     const sorted = [...games].sort((a, b) => a.title.localeCompare(b.title))
     const from = sorted.findIndex((entry) => entry.id === activeId)
     const to = sorted.findIndex((entry) => entry.id === game.id)
     setBrowseDir(to >= from ? 1 : -1)
-    setTab('all')
+    setTab(categoryForGame(game))
     setActiveId(game.id)
   }
 
@@ -933,11 +1170,11 @@ export default function MetroX({
 
   const activate = () => {
     if (launchPhaseRef.current !== 'idle') return
-    if (tab === 'home') return
+    if (tab === 'home' || tab === 'wishlist') return
     if (!active) {
       playMetroXSound('confirm')
-      if (filter === 'all') onAddGame()
-      else setTab('all')
+      if (isGameCategoryTab(tab)) onAddGame(tab)
+      else setTab('pc')
       return
     }
     if (activeIsRunning) {
@@ -1195,6 +1432,35 @@ export default function MetroX({
       }
       return
     }
+    if (tab === 'wishlist' && !settingsOpen) {
+      if (action.type === 'browse') {
+        pulseHint('browse')
+        moveWishlistFocus(action.direction, 0)
+        return
+      }
+      if (action.type === 'filter') {
+        pulseHint('filter')
+        moveWishlistFocus(0, action.direction)
+        return
+      }
+      if (action.type === 'activate') {
+        pulseHint('confirm')
+        openWishlistBestDeal()
+        return
+      }
+      if (action.type === 'favorite') {
+        // X / Square refreshes store prices on the Wishlist tab.
+        pulseHint('favorite')
+        loadWishlistPrices(true)
+        return
+      }
+      if (action.type === 'section') {
+        pulseHint('filter')
+        stepFilter(action.direction)
+        return
+      }
+      if (action.type === 'metroInput') return
+    }
     // HOME is a read-only dashboard: browse, launch, and favorite act on the
     // shelf, so they wait until a library tab is selected again.
     const idleInHome =
@@ -1203,9 +1469,9 @@ export default function MetroX({
         action.type === 'activate' ||
         action.type === 'favorite' ||
         action.type === 'metroInput')
-    // D-pad / left stick up and down only act on GAME SHELF and FAVORITES; on
-    // HOME they stay completely idle.
-    const filterDetailsEnabled = tab === 'all' || tab === 'favorites'
+    // D-pad / left stick up and down reveal details on the library tabs
+    // (FAVORITES, PC Games, ReComps, Apps); on HOME they stay completely idle.
+    const filterDetailsEnabled = tab !== 'home' && tab !== 'wishlist'
     const idleFilter = action.type === 'filter' && !filterDetailsEnabled
     if (!settingsOpen && !idleInHome && !idleFilter) {
       pulseHint(
@@ -1236,11 +1502,12 @@ export default function MetroX({
     if (action.type === 'browse') stepGame(action.direction)
     // With a controller connected, the top filter bar is bumper-only (LB / RB).
     // D-pad / left stick up and down only reveal the hovered game in details
-    // on GAME SHELF and FAVORITES; they stay idle on HOME.
+    // on the library tabs (FAVORITES, PC Games, ReComps, Apps); they stay idle
+    // on HOME.
     else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'filter') {
       // D-pad / left stick down reveals the card under the mouse pointer on
-      // GAME SHELF and FAVORITES only.
+      // the library tabs only.
       if (action.direction === 1 && filterDetailsEnabled) {
         revealGame(openGameDetailsFromHover())
       }
@@ -1248,7 +1515,7 @@ export default function MetroX({
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
     } else if (action.type === 'metroInput') {
-      if (tab !== 'home' && active) onToggleMetroInput(active)
+      if (tab !== 'home' && tab !== 'wishlist' && active) onToggleMetroInput(active)
     } else if (action.type === 'settings') {
       openSettings()
     } else if (action.type === 'exit') {
@@ -1378,6 +1645,34 @@ export default function MetroX({
         exitMetroX()
         return
       }
+      if (tab === 'wishlist') {
+        if (
+          event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight' ||
+          event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown'
+        ) {
+          event.preventDefault()
+          const dx = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+          const dy = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+          pulseHint(dx ? 'browse' : 'filter')
+          moveWishlistFocus(dx, dy)
+          return
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+          if (target?.closest('.metrox-wishlist-card button, .metrox-wishlist-refresh')) return
+          event.preventDefault()
+          pulseHint('confirm')
+          openWishlistBestDeal()
+          return
+        }
+        if (event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          event.preventDefault()
+          pulseHint('favorite')
+          loadWishlistPrices(true)
+        }
+        return
+      }
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         if (tab === 'home') return
         event.preventDefault()
@@ -1415,7 +1710,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId, wishlist, wishlistFocus, wishlistPrices])
 
   // Scrolling down while the pointer rests on a game card (shelf or Home)
   // reveals that game's details. Registered natively (passive: false) so the
@@ -1757,29 +2052,167 @@ export default function MetroX({
     </div>
   ) : null
 
+  const wishlistRegion = wishlistPrices?.region
+  const wishlistPriceSummary =
+    wishlist.length === 0
+      ? 'Games on your Metro wishlist appear here with Steam, Epic Games, and GOG prices.'
+      : wishlistRegion
+        ? `Prices in ${wishlistRegion.currency} for ${wishlistRegion.regionName} (${wishlistRegion.country})${
+            wishlistPrices?.fetchedAt ? ` · Updated ${formatPriceUpdated(wishlistPrices.fetchedAt)}` : ''
+          }`
+        : wishlistPriceLoading
+          ? 'Reading your Windows region and fetching store prices…'
+          : 'Store prices use your Windows region and currency.'
+
+  const wishlistBlock = (
+    <main className="metrox-wishlist" aria-label="Wishlist">
+      <div className="metrox-wishlist-head">
+        <div className="metrox-wishlist-heading">
+          <span className="metrox-wishlist-kicker">
+            SAVED GAMES <b>{wishlist.length}</b>
+          </span>
+          <h1>Wishlist</h1>
+          <p>{wishlistPriceSummary}</p>
+        </div>
+        {wishlist.length > 0 && (
+          <button
+            type="button"
+            className="metrox-wishlist-refresh"
+            onClick={() => loadWishlistPrices(true)}
+            disabled={wishlistPriceLoading}
+          >
+            {wishlistPriceLoading ? 'CHECKING PRICES…' : 'REFRESH PRICES'}
+          </button>
+        )}
+      </div>
+      {controller && wishlist.length > 0 && (
+        <div className="metrox-wishlist-hints">
+          <span>
+            <ControllerGlyph kind={controller.kind} button="confirm" />
+            <span>Open best price</span>
+          </span>
+          <span>
+            <ControllerGlyph kind={controller.kind} button="favorite" />
+            <span>Refresh prices</span>
+          </span>
+        </div>
+      )}
+      {wishlistPriceError && <p className="metrox-wishlist-error">{wishlistPriceError}</p>}
+      {wishlist.length === 0 ? (
+        <div className="metrox-empty metrox-wishlist-empty">
+          <span className="metrox-empty-mark">☆</span>
+          <h1>YOUR WISHLIST IS EMPTY</h1>
+          <p>Add games to your wishlist in Metro and they will show up here with store prices.</p>
+          <div className="metrox-empty-actions">
+            <button className="metrox-play" onClick={exitMetroX}>
+              BACK TO METRO
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="metrox-wishlist-grid" ref={wishlistGridRef}>
+          {wishlist.map((item, index) => {
+            const platforms = wishlistPrices?.items?.[item.id]?.platforms
+            const comparable = WISHLIST_PLATFORMS.map((platform) => platforms?.[platform]).filter(
+              (entry): entry is WishlistPlatformPrice =>
+                Boolean(
+                  entry?.available &&
+                    typeof entry.amount === 'number' &&
+                    (!wishlistRegion ||
+                      !entry.currency ||
+                      entry.currency === wishlistRegion.currency),
+                ),
+            )
+            const lowestAmount =
+              comparable.length > 1
+                ? Math.min(...comparable.map((entry) => entry.amount as number))
+                : null
+            const focused = wishlistFocus === index
+            return (
+              <article
+                key={item.id}
+                ref={(node) => {
+                  if (node) wishlistCardRefs.current.set(item.id, node)
+                  else wishlistCardRefs.current.delete(item.id)
+                }}
+                className={`metrox-wishlist-card${focused ? ' is-focused' : ''}`}
+                data-wishlist-id={item.id}
+                data-focused={focused ? 'true' : undefined}
+                onMouseEnter={() => setWishlistFocus(index)}
+              >
+                <div className="metrox-wishlist-art" style={wishlistArtStyle(item)}>
+                  {!item.coverUrl && (
+                    <span className="metrox-wishlist-initials">{initials(item.title)}</span>
+                  )}
+                  <span className="metrox-wishlist-shade" />
+                  <span className="metrox-wishlist-card-index">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                </div>
+                <div className="metrox-wishlist-copy">
+                  <strong title={item.title}>{item.title}</strong>
+                  <small>Added {formatDate(item.addedAt)}</small>
+                </div>
+                <div className="metrox-wishlist-prices" aria-label={`Store prices for ${item.title}`}>
+                  {WISHLIST_PLATFORMS.map((platform) => (
+                    <MetroXWishlistPriceRow
+                      key={platform}
+                      platform={platform}
+                      entry={platforms?.[platform]}
+                      loading={wishlistPriceLoading}
+                      regionCurrency={wishlistRegion?.currency}
+                      lowestAmount={lowestAmount}
+                    />
+                  ))}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
+    </main>
+  )
+
+  const emptyCopy =
+    filter === 'pc'
+      ? {
+          title: 'YOUR LIBRARY IS EMPTY',
+          body: 'Add an installed game to start playing from MetroX.',
+          primary: 'ADD A GAME',
+        }
+      : filter === 'recomp'
+        ? {
+            title: 'NO RECOMPS YET',
+            body: 'Add a recompiled game and set its category to ReComps to see it here.',
+            primary: 'ADD A RECOMP',
+          }
+        : filter === 'app'
+          ? {
+              title: 'NO APPS YET',
+              body: 'Add an app and set its category to Apps to see it here.',
+              primary: 'ADD AN APP',
+            }
+          : filter === 'favorites'
+            ? {
+                title: 'NOTHING HERE YET',
+                body: 'Mark a game as a favorite in your library and it will show up here.',
+                primary: 'SHOW PC GAMES',
+              }
+            : {
+                title: 'NOTHING HERE YET',
+                body: 'Choose a library tab to browse again.',
+                primary: 'PC GAMES',
+              }
   const emptyBlock = (
     <div className="metrox-empty">
       <span className="metrox-empty-mark">◉</span>
-      <h1>{filter === 'all' ? 'YOUR LIBRARY IS EMPTY' : 'NOTHING HERE YET'}</h1>
-      <p>
-        {filter === 'all'
-          ? 'Add an installed game to start playing from MetroX.'
-          : filter === 'favorites'
-            ? 'Mark a game as a favorite in your library and it will show up here.'
-            : 'Play a game once and it will show up here.'}
-      </p>
+      <h1>{emptyCopy.title}</h1>
+      <p>{emptyCopy.body}</p>
       <div className="metrox-empty-actions">
-        {filter === 'all' ? (
-          <button className="metrox-play" onClick={activate}>
-            <span className="metrox-play-glyph">+</span>
-            ADD A GAME
-          </button>
-        ) : (
-          <button className="metrox-play" onClick={activate}>
-            <span className="metrox-play-glyph">↺</span>
-            SHOW GAME SHELF
-          </button>
-        )}
+        <button className="metrox-play" onClick={activate}>
+          <span className="metrox-play-glyph">{filter === 'favorites' ? '↺' : '+'}</span>
+          {emptyCopy.primary}
+        </button>
         <button className="metrox-view" onClick={exitMetroX}>
           BACK TO METRO
         </button>
@@ -1804,7 +2237,7 @@ export default function MetroX({
             <h1>YOUR HOME IS EMPTY</h1>
             <p>Add a game installed on this computer to see play stats and trophy activity here.</p>
             <div className="metrox-empty-actions">
-              <button className="metrox-play" onClick={onAddGame}>
+              <button className="metrox-play" onClick={() => onAddGame()}>
                 <span className="metrox-play-glyph">+</span>
                 ADD YOUR FIRST GAME
               </button>
@@ -1971,7 +2404,7 @@ export default function MetroX({
                   aria-pressed={filter === entry.key}
                   onClick={() => selectFilter(entry.key)}
                 >
-                  {entry.key === 'all' ? 'games' : entry.label.toLowerCase()}
+                  {entry.label.toLowerCase()}
                 </button>
               ))}
               <button
@@ -2065,7 +2498,9 @@ export default function MetroX({
         )}
       </header>
 
-      {isMetro ? (
+      {tab === 'wishlist' ? (
+        wishlistBlock
+      ) : isMetro ? (
         <main
           key={`${filter}-${preferences.showShelf && items.length > 0 ? 'shelf' : 'noshelf'}`}
           className={`metrox-dashboard${
@@ -2095,9 +2530,9 @@ export default function MetroX({
           >
             <div className="metrox-hubcol">
               <button
-                className={`metrox-hub-tile ${filter === 'all' ? 'active' : ''}`}
-                onClick={() => selectFilter('all')}
-                aria-pressed={filter === 'all'}
+                className={`metrox-hub-tile ${filter === 'pc' ? 'active' : ''}`}
+                onClick={() => selectFilter('pc')}
+                aria-pressed={filter === 'pc'}
               >
                 <span className="metrox-tile-icon">{METRO_ICONS.pad}</span>
                 <span className="metrox-tile-label">My Games</span>
@@ -2172,7 +2607,7 @@ export default function MetroX({
                       <button
                         key={`metro-add-${index}`}
                         className="metrox-add-tile"
-                        onClick={onAddGame}
+                        onClick={() => onAddGame()}
                         title="Add a game"
                       >
                         <span className="metrox-add-plus" aria-hidden="true">
@@ -2207,7 +2642,7 @@ export default function MetroX({
               </button>
               <button
                 className="metrox-peek-tile green"
-                onClick={onAddGame}
+                onClick={() => onAddGame()}
                 title="Add a game"
               >
                 <span className="metrox-tile-icon">{METRO_ICONS.bag}</span>

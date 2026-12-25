@@ -27,6 +27,9 @@ export interface GameInfoResult {
 
 export type ControllerSupport = 'full' | 'partial' | 'none'
 
+/** How the game is grouped in MetroX: PC Games, ReComps, or Apps. */
+export type GameCategory = 'pc' | 'recomp' | 'app'
+
 export interface ControllerCapabilities {
   controllerSupport: ControllerSupport
   playstationSupport: boolean
@@ -145,6 +148,8 @@ export interface Game {
   executablePath: string
   coverUrl?: string
   favorite: boolean
+  /** MetroX library tab: PC Games (default), ReComps, or Apps. */
+  category?: GameCategory
   addedAt: string
   lastPlayed?: string
   totalPlaySeconds: number

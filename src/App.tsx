@@ -18,6 +18,7 @@ import type {
   Achievement,
   Game,
   GameBackupStatus,
+  GameCategory,
   GameInfoResult,
   LaunchResult,
   Profile,
@@ -110,6 +111,7 @@ function normalizeGame(game: Game): Game {
   return {
     ...game,
     executablePath: game.executablePath ?? '',
+    category: game.category === 'recomp' || game.category === 'app' ? game.category : 'pc',
     totalPlaySeconds: game.totalPlaySeconds ?? 0,
     achievements: game.achievements ?? [],
   }
@@ -224,7 +226,12 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [modal, setModal] = useState<{ open: boolean; game?: Game; forceAdd?: boolean }>({ open: false })
+  const [modal, setModal] = useState<{
+    open: boolean
+    game?: Game
+    forceAdd?: boolean
+    defaultCategory?: GameCategory
+  }>({ open: false })
   const [profileState, setProfileState] = useState<ProfileState | null>(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileModal, setProfileModal] = useState<{ mode: 'create' | 'rename'; profile?: Profile } | null>(null)
@@ -1685,6 +1692,7 @@ export default function App() {
         <AddGameModal
           game={modal.game}
           forceAdd={modal.forceAdd}
+          defaultCategory={modal.defaultCategory}
           onClose={() => setModal({ open: false })}
           onSave={handleSave}
         />
@@ -1767,10 +1775,11 @@ export default function App() {
           onStop={handleStop}
           onToggleFavorite={handleToggleFavorite}
           onOpenLibrary={openGameFromMetroX}
-          onAddGame={() => {
+          onAddGame={(category) => {
             exitMetroX()
-            setModal({ open: true })
+            setModal({ open: true, defaultCategory: category })
           }}
+          wishlist={wishlist}
           onRequestInfo={fetchInfoForGame}
           onGameHandoff={() => void handoffMetroXToGame()}
           inputConfig={inputConfig}
@@ -3344,16 +3353,24 @@ function EditWishlistModal({ item, onClose, onSave }: EditWishlistModalProps) {
 interface AddGameModalProps {
   game?: Game
   forceAdd?: boolean
+  defaultCategory?: GameCategory
   onClose: () => void
   onSave: (game: Game, note?: string) => void
 }
 
-function AddGameModal({ game, forceAdd = false, onClose, onSave }: AddGameModalProps) {
+function AddGameModal({ game, forceAdd = false, defaultCategory, onClose, onSave }: AddGameModalProps) {
   const isEdit = Boolean(game) && !forceAdd
   const [title, setTitle] = useState(game?.title ?? '')
   const [executablePath, setExecutablePath] = useState(game?.executablePath ?? '')
   const [coverUrl, setCoverUrl] = useState(game?.coverUrl ?? '')
   const [favorite, setFavorite] = useState(game?.favorite ?? false)
+  const [category, setCategory] = useState<GameCategory>(
+    game?.category === 'recomp' || game?.category === 'app'
+      ? game.category
+      : game?.category === 'pc'
+        ? 'pc'
+        : (defaultCategory ?? 'pc'),
+  )
   const [error, setError] = useState('')
   const [fetchingCover, setFetchingCover] = useState(false)
   const [coverNote, setCoverNote] = useState('')
@@ -3501,6 +3518,7 @@ function AddGameModal({ game, forceAdd = false, onClose, onSave }: AddGameModalP
       title: title.trim(),
       executablePath: executablePath.trim(),
       favorite,
+      category,
       addedAt: new Date().toISOString(),
       totalPlaySeconds: 0,
       achievements: [],
@@ -3512,6 +3530,7 @@ function AddGameModal({ game, forceAdd = false, onClose, onSave }: AddGameModalP
       executablePath: executablePath.trim(),
       coverUrl: finalCover || undefined,
       favorite,
+      category,
       steamAppId: finalAppId,
     }, note)
   }
@@ -3596,6 +3615,20 @@ function AddGameModal({ game, forceAdd = false, onClose, onSave }: AddGameModalP
             )}
 
             <p className="field-hint">Pick a match to fill in the name, cover art, and Steam AppID automatically.</p>
+          </label>
+
+          <label className="field">
+            <span>CATEGORY</span>
+            <select
+              id="game-category"
+              value={category}
+              onChange={(event) => setCategory(event.target.value as GameCategory)}
+            >
+              <option value="pc">PC Games</option>
+              <option value="recomp">ReComps</option>
+              <option value="app">Apps</option>
+            </select>
+            <p className="field-hint">Choose which MetroX library tab this entry appears under.</p>
           </label>
 
           <label className="field">
