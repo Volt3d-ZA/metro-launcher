@@ -37,6 +37,13 @@ Launching into MetroX plays a quick fullscreen boot intro: the window switches t
 - MetroX plays navigation sounds taken from the JoySystem reference video: a tonal tick when browsing or switching filters, a brighter accent for favorites, a rising cue when playing or opening a game, and a soft click when going back. When navigating with a controller, it also rumbles at the **VIBRATION STRENGTH** chosen under **AUDIO** in the control deck (**5%**, **10%**, or **15%**, default **10%**). Vibration is independent of the interface sound volume and the mute toggle, persists across restarts, and works on Xbox controllers (standard gamepad rumble) and PlayStation controllers (PlayStation 5 DualSense, DualSense Edge, and DualShock 4 HID rumble reports over USB and Bluetooth); controller vibration can be turned off under **AUDIO**.
 - MetroX uses the same local library, profiles, achievements, and play-time tracking as the rest of Metro, and restores the window's previous fullscreen state when you leave.
 
+## Wishlist
+
+- The **WISHLIST** tab keeps saved games for the active profile; each card can be moved into the library or removed.
+- Each wishlist card shows current prices from **Steam**, **Epic Games Store**, and **GOG**, with the lowest available price marked **BEST** and discount/original prices when a store is running a sale. Price rows link to the matching store page.
+- Pricing follows the Windows region and currency settings: the country comes from Windows' Home location (falling back to the regional format), the currency comes from that country's Windows region (falling back to the regional format), and price formatting, locale, and time zone come from the regional format. **REFRESH PRICES** re-reads the Windows settings and store prices (cached lookups refresh after 10 minutes).
+- Use the pencil button on a wishlist card to edit that individual game's **name** and **cover art** after it has been added. Art can be a URL, a local image embedded through **BROWSE…**, or fetched automatically with **FETCH ART**; changes are saved to the profile's wishlist immediately.
+
 ## Requirements
 
 - Windows 10 or 11

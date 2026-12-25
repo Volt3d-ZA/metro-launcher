@@ -22,6 +22,9 @@ import type {
   StorageInfo,
   UpdateStatus,
   WishlistItem,
+  WishlistPlatform,
+  WishlistPlatformPrice,
+  WishlistPricesResult,
 } from './types'
 
 type Filter = 'all' | 'favorites' | 'recent'
@@ -181,6 +184,7 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([])
   const [wishlist, setWishlist] = useState<WishlistItem[]>([])
   const [wishlistModal, setWishlistModal] = useState(false)
+  const [editingWishlist, setEditingWishlist] = useState<WishlistItem | null>(null)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState<Page>('library')
   const [metroX, setMetroX] = useState(false)
@@ -395,6 +399,14 @@ export default function App() {
   const handleRemoveWishlist = (item: WishlistItem) => {
     void persistWishlist(wishlist.filter((existing) => existing.id !== item.id))
     setToast(`${item.title} removed from your wishlist.`)
+  }
+
+  const handleEditWishlist = (updated: WishlistItem, note?: string) => {
+    void persistWishlist(
+      wishlist.map((existing) => (existing.id === updated.id ? { ...existing, ...updated } : existing)),
+    )
+    setEditingWishlist(null)
+    setToast(note ?? `${updated.title} updated.`)
   }
 
   const handleWishlistToLibrary = (item: WishlistItem) => {
@@ -1158,6 +1170,7 @@ export default function App() {
             <WishlistPage
               items={wishlist}
               onAdd={() => setWishlistModal(true)}
+              onEdit={(item) => setEditingWishlist(item)}
               onRemove={handleRemoveWishlist}
               onAddToLibrary={handleWishlistToLibrary}
             />
@@ -1488,6 +1501,14 @@ export default function App() {
         <AddWishlistModal
           onClose={() => setWishlistModal(false)}
           onSave={handleAddWishlist}
+        />
+      )}
+
+      {editingWishlist && (
+        <EditWishlistModal
+          item={editingWishlist}
+          onClose={() => setEditingWishlist(null)}
+          onSave={handleEditWishlist}
         />
       )}
 
@@ -2472,11 +2493,139 @@ function HomePage({ games, onOpenGame, onAddGame }: HomePageProps) {
 interface WishlistPageProps {
   items: WishlistItem[]
   onAdd: () => void
+  onEdit: (item: WishlistItem) => void
   onRemove: (item: WishlistItem) => void
   onAddToLibrary: (item: WishlistItem) => void
 }
 
-function WishlistPage({ items, onAdd, onRemove, onAddToLibrary }: WishlistPageProps) {
+const WISHLIST_PLATFORMS: WishlistPlatform[] = ['steam', 'epic', 'gog']
+const WISHLIST_PLATFORM_LABELS: Record<WishlistPlatform, string> = {
+  steam: 'Steam',
+  epic: 'Epic Games',
+  gog: 'GOG',
+}
+
+function formatPriceUpdated(value?: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function WishlistPriceRow({
+  platform,
+  entry,
+  loading,
+  regionCurrency,
+  lowestAmount,
+}: {
+  platform: WishlistPlatform
+  entry?: WishlistPlatformPrice
+  loading: boolean
+  regionCurrency?: string
+  lowestAmount: number | null
+}) {
+  const label = entry?.label || WISHLIST_PLATFORM_LABELS[platform]
+  const hasPrice = Boolean(entry?.available && typeof entry.amount === 'number' && Number.isFinite(entry.amount))
+  const sameCurrency = !entry?.currency || !regionCurrency || entry.currency === regionCurrency
+  const isBest =
+    hasPrice &&
+    sameCurrency &&
+    lowestAmount !== null &&
+    typeof entry?.amount === 'number' &&
+    entry.amount <= lowestAmount + 0.0001
+  const discount = hasPrice && typeof entry?.discountPercent === 'number' ? entry.discountPercent : 0
+  const content = hasPrice ? (
+    <>
+      <strong className="wishlist-price-final">{entry?.formatted || String(entry?.amount)}</strong>
+      {discount > 0 && entry?.originalFormatted && (
+        <span className="wishlist-price-was">
+          <em className="wishlist-price-original">{entry.originalFormatted}</em>
+          <span className="wishlist-price-off">-{discount}%</span>
+        </span>
+      )}
+    </>
+  ) : (
+    <span className="wishlist-price-unavailable">{loading ? 'Checking…' : 'Unavailable'}</span>
+  )
+  return (
+    <div
+      className={`wishlist-price-row${hasPrice ? ' is-available' : ' is-unavailable'}${
+        isBest ? ' is-best' : ''
+      }`}
+      data-platform={platform}
+      data-available={hasPrice ? 'true' : 'false'}
+    >
+      <span className="wishlist-price-platform">
+        {label}
+        {isBest && <small>BEST</small>}
+      </span>
+      {hasPrice && entry?.url ? (
+        <button
+          className="wishlist-price-link"
+          onClick={() => void api.openExternal(entry.url as string)}
+          title={`Open the ${label} store page`}
+        >
+          {content}
+        </button>
+      ) : (
+        <span className="wishlist-price-value">{content}</span>
+      )}
+    </div>
+  )
+}
+
+function WishlistPage({ items, onAdd, onEdit, onRemove, onAddToLibrary }: WishlistPageProps) {
+  const [prices, setPrices] = useState<WishlistPricesResult | null>(null)
+  const [priceLoading, setPriceLoading] = useState(false)
+  const [priceError, setPriceError] = useState('')
+  const requestRef = useRef(0)
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  const itemsKey = items
+    .map((item) => `${item.id}:${item.title}:${item.steamAppId ?? ''}`)
+    .join('|')
+
+  const loadPrices = (force = false) => {
+    const current = itemsRef.current
+    const requestId = ++requestRef.current
+    if (current.length === 0) {
+      setPrices(null)
+      setPriceLoading(false)
+      setPriceError('')
+      return
+    }
+    setPriceLoading(true)
+    setPriceError('')
+    api
+      .fetchWishlistPrices(
+        current.map((item) => ({
+          id: item.id,
+          title: item.title,
+          steamAppId: item.steamAppId,
+        })),
+        { force, forceContext: force },
+      )
+      .then((result) => {
+        if (requestRef.current !== requestId) return
+        setPrices(result)
+      })
+      .catch(() => {
+        if (requestRef.current !== requestId) return
+        setPriceError('Could not fetch store prices right now.')
+      })
+      .finally(() => {
+        if (requestRef.current === requestId) setPriceLoading(false)
+      })
+  }
+
+  useEffect(() => {
+    loadPrices(false)
+    // loadPrices reads the latest items through itemsRef; re-run when item names change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey])
+
+  const region = prices?.region
   return (
     <div className="wishlist-page">
       <div className="wishlist-heading">
@@ -2488,6 +2637,33 @@ function WishlistPage({ items, onAdd, onRemove, onAddToLibrary }: WishlistPagePr
         <button className="primary-button" onClick={onAdd}>+ ADD TO WISHLIST</button>
       </div>
 
+      {items.length > 0 && (
+        <div className="wishlist-price-context">
+          <span>
+            {region ? (
+              <>
+                Prices in <strong>{region.currency}</strong> for {region.regionName} ({region.country})
+                {' · '}
+                {region.timeZone}
+                {prices?.fetchedAt ? ` · Updated ${formatPriceUpdated(prices.fetchedAt)}` : ''}
+              </>
+            ) : priceLoading ? (
+              'Reading your Windows region and fetching store prices…'
+            ) : (
+              'Store prices use your Windows region and currency.'
+            )}
+          </span>
+          <button
+            className="secondary-button wishlist-refresh-prices"
+            onClick={() => loadPrices(true)}
+            disabled={priceLoading}
+          >
+            {priceLoading ? 'CHECKING PRICES…' : 'REFRESH PRICES'}
+          </button>
+        </div>
+      )}
+      {priceError && <p className="wishlist-price-error">{priceError}</p>}
+
       {items.length === 0 ? (
         <div className="empty-state wishlist-empty">
           <h2>Your wishlist is empty</h2>
@@ -2495,28 +2671,63 @@ function WishlistPage({ items, onAdd, onRemove, onAddToLibrary }: WishlistPagePr
         </div>
       ) : (
         <div className="game-grid">
-          {items.map((item) => (
-            <article key={item.id} className="game-card wishlist-card">
-              <div className="card-art wishlist-art" style={wishlistArtStyle(item)}>
-                {!item.coverUrl && <span className="card-initials">{initials(item.title)}</span>}
-                <button
-                  className="wishlist-remove"
-                  onClick={() => onRemove(item)}
-                  title="Remove from wishlist"
-                  aria-label={`Remove ${item.title} from wishlist`}
-                >
-                  ×
-                </button>
-              </div>
-              <div className="card-copy">
-                <strong>{item.title}</strong>
-                <small>Added {formatDate(item.addedAt)}</small>
-              </div>
-              <div className="card-actions wishlist-actions">
-                <button onClick={() => onAddToLibrary(item)}>+ ADD TO LIBRARY</button>
-              </div>
-            </article>
-          ))}
+          {items.map((item) => {
+            const platforms = prices?.items?.[item.id]?.platforms
+            const comparable = WISHLIST_PLATFORMS.map((platform) => platforms?.[platform]).filter(
+              (entry): entry is WishlistPlatformPrice =>
+                Boolean(
+                  entry?.available &&
+                    typeof entry.amount === 'number' &&
+                    (!region || !entry.currency || entry.currency === region.currency),
+                ),
+            )
+            const lowestAmount =
+              comparable.length > 1
+                ? Math.min(...comparable.map((entry) => entry.amount as number))
+                : null
+            return (
+              <article key={item.id} className="game-card wishlist-card" data-wishlist-id={item.id}>
+                <div className="card-art wishlist-art" style={wishlistArtStyle(item)}>
+                  {!item.coverUrl && <span className="card-initials">{initials(item.title)}</span>}
+                  <button
+                    className="wishlist-edit"
+                    onClick={() => onEdit(item)}
+                    title="Edit name and art"
+                    aria-label={`Edit ${item.title}`}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="wishlist-remove"
+                    onClick={() => onRemove(item)}
+                    title="Remove from wishlist"
+                    aria-label={`Remove ${item.title} from wishlist`}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="card-copy">
+                  <strong title={item.title}>{item.title}</strong>
+                  <small>Added {formatDate(item.addedAt)}</small>
+                </div>
+                <div className="wishlist-prices" aria-label={`Store prices for ${item.title}`}>
+                  {WISHLIST_PLATFORMS.map((platform) => (
+                    <WishlistPriceRow
+                      key={platform}
+                      platform={platform}
+                      entry={platforms?.[platform]}
+                      loading={priceLoading}
+                      regionCurrency={region?.currency}
+                      lowestAmount={lowestAmount}
+                    />
+                  ))}
+                </div>
+                <div className="card-actions wishlist-actions">
+                  <button onClick={() => onAddToLibrary(item)}>+ ADD TO LIBRARY</button>
+                </div>
+              </article>
+            )
+          })}
         </div>
       )}
     </div>
@@ -2785,6 +2996,147 @@ function AddWishlistModal({ onClose, onSave }: AddWishlistModalProps) {
         <div className="modal-footer">
           <button className="secondary-button" onClick={onClose}>CANCEL</button>
           <button className="primary-button" onClick={submit}>{fetching ? 'ADDING…' : 'ADD TO WISHLIST'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface EditWishlistModalProps {
+  item: WishlistItem
+  onClose: () => void
+  onSave: (item: WishlistItem, note?: string) => void
+}
+
+function EditWishlistModal({ item, onClose, onSave }: EditWishlistModalProps) {
+  const [title, setTitle] = useState(item.title)
+  const [coverUrl, setCoverUrl] = useState(item.coverUrl ?? '')
+  const [steamAppId, setSteamAppId] = useState<number | undefined>(item.steamAppId)
+  const [fetching, setFetching] = useState(false)
+  const [coverNote, setCoverNote] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  const browseCover = async () => {
+    const picked = await api.pickImage()
+    if (!picked) return
+    setCoverUrl(picked.startsWith('data:') ? picked : await api.readImageAsDataUrl(picked))
+    setCoverNote('Local cover art selected.')
+    setError('')
+  }
+
+  const fetchCover = async () => {
+    const lookupTitle = title.trim()
+    if (!lookupTitle) return setError('Enter a name for the game first.')
+    if (fetching) return
+    setFetching(true)
+    setError('')
+    const result = await api.fetchCoverArt(lookupTitle, steamAppId)
+    setFetching(false)
+    if (result.coverUrl) {
+      setCoverUrl(result.coverUrl)
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(result.matchedName ? `Cover art matched: ${result.matchedName}` : 'Cover art loaded.')
+    } else {
+      if (result.appId) setSteamAppId(result.appId)
+      setCoverNote(result.error ?? 'No cover art found.')
+    }
+  }
+
+  const submit = () => {
+    if (fetching) return
+    const cleanTitle = title.trim()
+    if (!cleanTitle) return setError('Enter a name for the game.')
+    onSave(
+      {
+        ...item,
+        title: cleanTitle,
+        coverUrl: coverUrl.trim() || undefined,
+        steamAppId: cleanTitle === item.title.trim() ? item.steamAppId ?? steamAppId : steamAppId,
+      },
+      `${cleanTitle} updated.`,
+    )
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-titlebar">
+          <h2>EDIT WISHLIST ITEM</h2>
+          <button className="modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+
+        <div className="modal-body">
+          <div className="wishlist-edit-preview-row">
+            <div className="wishlist-edit-preview" style={coverUrl ? { backgroundImage: `url("${coverUrl}")` } : undefined}>
+              {!coverUrl && <span className="card-initials">{initials(title || item.title)}</span>}
+            </div>
+            <div className="wishlist-edit-preview-copy">
+              <strong>{title.trim() || item.title}</strong>
+              <small>Wishlist entry · Added {formatDate(item.addedAt)}</small>
+            </div>
+          </div>
+
+          <label className="field">
+            <span>GAME NAME</span>
+            <input
+              value={title}
+              autoFocus
+              onChange={(event) => {
+                const next = event.target.value
+                setTitle(next)
+                setError('')
+                setCoverNote('')
+                if (next.trim() !== item.title.trim()) setSteamAppId(undefined)
+              }}
+              placeholder="Game name"
+              spellCheck={false}
+            />
+            <p className="field-hint">Shown on the wishlist card and used when looking up store prices.</p>
+          </label>
+
+          <label className="field">
+            <span>COVER ART <em>(optional)</em></span>
+            <div className="field-row">
+              <input
+                value={coverUrl.startsWith('data:') ? 'Embedded image selected' : coverUrl}
+                onChange={(event) => setCoverUrl(event.target.value)}
+                placeholder="Cover image URL, or use BROWSE / FETCH ART"
+                readOnly={coverUrl.startsWith('data:')}
+              />
+              <button className="secondary-button" onClick={browseCover}>BROWSE…</button>
+              <button className="secondary-button" onClick={fetchCover} disabled={fetching}>
+                {fetching ? 'FETCHING…' : coverUrl ? 'REFRESH ART' : 'FETCH ART'}
+              </button>
+              {coverUrl && (
+                <button
+                  className="field-clear"
+                  onClick={() => {
+                    setCoverUrl('')
+                    setCoverNote('')
+                  }}
+                  title="Remove cover"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {coverNote && <p className="field-hint">{coverNote}</p>}
+          </label>
+
+          {error && <p className="form-error">{error}</p>}
+        </div>
+
+        <div className="modal-footer">
+          <button className="secondary-button" onClick={onClose}>CANCEL</button>
+          <button className="primary-button" onClick={submit}>{fetching ? 'FETCHING…' : 'SAVE CHANGES'}</button>
         </div>
       </div>
     </div>

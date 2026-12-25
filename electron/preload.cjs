@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('launcher', {
   saveLibrary: (profileId, games) => ipcRenderer.invoke('library:save', profileId, games),
   getWishlist: (profileId) => ipcRenderer.invoke('wishlist:get', profileId),
   saveWishlist: (profileId, items) => ipcRenderer.invoke('wishlist:save', profileId, items),
+  fetchWishlistPrices: (items, options) => ipcRenderer.invoke('wishlist:fetch-prices', items, options),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   pickExecutable: () => ipcRenderer.invoke('dialog:pick-executable'),
   pickImage: () => ipcRenderer.invoke('dialog:pick-image'),
   readImageAsDataUrl: (filePath) => ipcRenderer.invoke('image:to-data-url', filePath),

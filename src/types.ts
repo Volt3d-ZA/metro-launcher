@@ -71,6 +71,41 @@ export interface WishlistItem {
   steamAppId?: number
 }
 
+export type WishlistPlatform = 'steam' | 'epic' | 'gog'
+
+export interface WishlistPlatformPrice {
+  platform: WishlistPlatform
+  label: string
+  available: boolean
+  amount?: number
+  currency?: string
+  formatted?: string
+  originalAmount?: number | null
+  originalFormatted?: string | null
+  discountPercent?: number
+  url?: string
+}
+
+export interface WishlistItemPrices {
+  platforms: Partial<Record<WishlistPlatform, WishlistPlatformPrice>>
+}
+
+export interface WishlistPriceRegion {
+  country: string
+  currency: string
+  currencySymbol?: string
+  locale: string
+  regionName: string
+  timeZone: string
+  localTime?: string
+}
+
+export interface WishlistPricesResult {
+  region: WishlistPriceRegion
+  fetchedAt: string
+  items: Record<string, WishlistItemPrices>
+}
+
 export interface SteamSearchResult {
   appId: number
   name: string
@@ -258,6 +293,11 @@ export interface LauncherAPI {
   saveLibrary: (profileId: string, games: Game[]) => Promise<Game[]>
   getWishlist: (profileId: string) => Promise<WishlistItem[]>
   saveWishlist: (profileId: string, items: WishlistItem[]) => Promise<WishlistItem[]>
+  fetchWishlistPrices: (
+    items: { id: string; title: string; steamAppId?: number }[],
+    options?: { force?: boolean; forceContext?: boolean },
+  ) => Promise<WishlistPricesResult>
+  openExternal: (url: string) => Promise<boolean>
   pickExecutable: () => Promise<string | null>
   pickImage: () => Promise<string | null>
   readImageAsDataUrl: (filePath: string) => Promise<string>

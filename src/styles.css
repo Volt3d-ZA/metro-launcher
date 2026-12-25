@@ -2815,6 +2815,224 @@ input:focus-visible {
   color: #fff;
 }
 
+.wishlist-price-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 14px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.wishlist-price-context strong {
+  color: var(--accent-bright);
+  font-weight: 800;
+}
+
+.wishlist-refresh-prices {
+  flex-shrink: 0;
+  padding: 6px 10px !important;
+  font-size: 9px !important;
+  letter-spacing: 0.7px;
+}
+
+.wishlist-price-error {
+  margin: 0 0 12px;
+  color: #ff9b9b;
+  font-size: 11px;
+}
+
+.wishlist-edit {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(8, 14, 21, 0.72);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  transition:
+    opacity 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.wishlist-card:hover .wishlist-edit,
+.wishlist-edit:focus-visible {
+  opacity: 1;
+}
+
+.wishlist-edit:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.wishlist-prices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+  background: rgba(8, 13, 19, 0.32);
+}
+
+.wishlist-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 11px;
+}
+
+.wishlist-price-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: #cbd9e5;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+
+.wishlist-price-platform small {
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(139, 224, 156, 0.16);
+  color: #8be09c;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.wishlist-price-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 1px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: #f2f7fb;
+  font: inherit;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  text-align: right;
+}
+
+.wishlist-price-link:hover .wishlist-price-final {
+  color: var(--accent-bright);
+}
+
+.wishlist-price-final {
+  color: #f2f7fb;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.wishlist-price-was {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.wishlist-price-original {
+  color: var(--muted);
+  font-size: 8.5px;
+  font-style: normal;
+  text-decoration: line-through;
+}
+
+.wishlist-price-off {
+  color: #8be09c;
+  font-size: 8.5px;
+  font-weight: 800;
+}
+
+.wishlist-price-row.is-best .wishlist-price-final {
+  color: #8be09c;
+}
+
+.wishlist-price-unavailable {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.32);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.wishlist-price-value {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 1px;
+  color: #f2f7fb;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.wishlist-edit-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(8, 13, 19, 0.32);
+}
+
+.wishlist-edit-preview {
+  position: relative;
+  flex: 0 0 auto;
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface-3);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.wishlist-edit-preview .card-initials {
+  font-size: 26px;
+}
+
+.wishlist-edit-preview-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wishlist-edit-preview-copy strong {
+  color: #fff;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.wishlist-edit-preview-copy small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
 .game-search-results {
   max-height: 220px;
   overflow-y: auto;

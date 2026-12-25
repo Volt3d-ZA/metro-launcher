@@ -344,6 +344,45 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(wishlistKey(profileId), JSON.stringify(next))
     return next
   },
+  fetchWishlistPrices: async (items) => {
+    let locale = 'en-US'
+    try {
+      locale = Intl.DateTimeFormat().resolvedOptions().locale || 'en-US'
+    } catch {
+      /* keep fallback locale */
+    }
+    const country = (locale.split('-')[1] || 'US').toUpperCase()
+    const currencies: Record<string, string> = {
+      US: 'USD', GB: 'GBP', ZA: 'ZAR', DE: 'EUR', FR: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR',
+      AU: 'AUD', CA: 'CAD', JP: 'JPY', BR: 'BRL', IN: 'INR',
+    }
+    const currency = currencies[country] || 'USD'
+    const result = {
+      region: { country, currency, locale, regionName: country, timeZone: 'Local time' },
+      fetchedAt: new Date().toISOString(),
+      items: {} as Record<string, { platforms: Record<string, { platform: string; label: string; available: boolean }> }>,
+    }
+    for (const item of items) {
+      result.items[item.id] = {
+        platforms: {
+          steam: { platform: 'steam', label: 'Steam', available: false },
+          epic: { platform: 'epic', label: 'Epic Games', available: false },
+          gog: { platform: 'gog', label: 'GOG', available: false },
+        },
+      }
+    }
+    return result as unknown as import('./types').WishlistPricesResult
+  },
+  openExternal: async (url) => {
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      window.open(parsed.toString(), '_blank', 'noopener')
+      return true
+    } catch {
+      return false
+    }
+  },
   pickExecutable: async () => window.prompt('Path to game executable:') || null,
   pickImage: async () => window.prompt('Cover image URL or data URL:') || null,
   readImageAsDataUrl: async (value) => value,

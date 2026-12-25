@@ -5,6 +5,7 @@ const fsSync = require('fs')
 const path = require('path')
 const { pathToFileURL } = require('url')
 const { spawn, execFile } = require('child_process')
+const wishlistPrices = require('./wishlist-prices.cjs')
 const { fetchCoverArt, fetchGameInfo, searchSteamCatalog } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 const {
@@ -3034,6 +3035,21 @@ ipcMain.handle('wishlist:save', async (_event, profileId, items) => {
   await fs.mkdir(userDataPath, { recursive: true })
   await fs.writeFile(wishlistPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
   return next
+})
+
+ipcMain.handle('wishlist:fetch-prices', async (_event, items, options) => {
+  return wishlistPrices.fetchWishlistPrices(items, options || {})
+})
+
+ipcMain.handle('app:open-external', async (_event, rawUrl) => {
+  try {
+    const url = new URL(String(rawUrl || ''))
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    await shell.openExternal(url.toString())
+    return true
+  } catch {
+    return false
+  }
 })
 
 // ---------------------------------------------------------------- dialogs
