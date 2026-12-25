@@ -1025,7 +1025,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                       <span>home</span>
                       <span>favorites</span>
                       <b>games</b>
-                      <span>recent</span>
                       <span>library</span>
                       <span>settings</span>
                     </div>
@@ -1048,10 +1047,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
 
                     {preferences.showShelf && (
                       <div className="metrox-preview-peek left">
-                        <span className="metrox-preview-hub green faded">
-                          <i className="metrox-preview-glyph">{METRO_ICONS.clock}</i>
-                          <em>Recent</em>
-                        </span>
                         <span className="metrox-preview-hub dark">
                           <i className="metrox-preview-glyph">{METRO_ICONS.grid}</i>
                           <em>Library</em>
@@ -1141,7 +1136,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                         <em>HOME</em>
                         <em>FAVORITES</em>
                         <b>GAME SHELF</b>
-                        <em>RECENT</em>
                       </span>
                       <span className="metrox-preview-bar-right">
                         {preferences.showClock && <em>18:42</em>}

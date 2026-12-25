@@ -16,18 +16,17 @@ import type { MetroXPreferences } from './metrox-prefs'
 import type { ThemeId } from './themes'
 import type { Achievement, Game, RunningGame } from './types'
 
-type MetroXFilter = 'all' | 'favorites' | 'recent'
+type MetroXFilter = 'all' | 'favorites'
 type MetroXTab = 'home' | MetroXFilter
 type MetroXDetailsRail = 'achievements' | 'shots'
 
 const FILTERS: { key: MetroXFilter; label: string }[] = [
   { key: 'favorites', label: 'FAVORITES' },
   { key: 'all', label: 'GAME SHELF' },
-  { key: 'recent', label: 'RECENT' },
 ]
 
 // HOME mirrors the Metro desktop top-bar tab, with FAVORITES sitting directly
-// to its right, followed by the rest of the library filters.
+// to its right, followed by the GAME SHELF filter.
 const TABS: { key: MetroXTab; label: string }[] = [
   { key: 'home', label: 'HOME' },
   ...FILTERS,
@@ -503,12 +502,9 @@ export default function MetroX({
   const items = useMemo(() => {
     const result = games.filter((game) => {
       if (filter === 'favorites') return game.favorite
-      if (filter === 'recent') return Boolean(game.lastPlayed)
       return true
     })
-    return filter === 'recent'
-      ? [...result].sort((a, b) => (b.lastPlayed ?? '').localeCompare(a.lastPlayed ?? ''))
-      : [...result].sort((a, b) => a.title.localeCompare(b.title))
+    return [...result].sort((a, b) => a.title.localeCompare(b.title))
   }, [games, filter])
 
   // Mirrors the Metro desktop Home tab: recently played, longest played, and
@@ -1016,7 +1012,7 @@ export default function MetroX({
       tab === 'home' &&
       (action.type === 'browse' || action.type === 'activate' || action.type === 'favorite')
     // D-pad / left stick up and down only act on GAME SHELF and FAVORITES; on
-    // HOME and RECENT they stay completely idle.
+    // HOME they stay completely idle.
     const filterDetailsEnabled = tab === 'all' || tab === 'favorites'
     const idleFilter = action.type === 'filter' && !filterDetailsEnabled
     if (!settingsOpen && !idleInHome && !idleFilter) {
@@ -1048,7 +1044,7 @@ export default function MetroX({
     if (action.type === 'browse') stepGame(action.direction)
     // With a controller connected, the top filter bar is bumper-only (LB / RB).
     // D-pad / left stick up and down only reveal the hovered game in details
-    // on GAME SHELF and FAVORITES; they stay idle on HOME and RECENT.
+    // on GAME SHELF and FAVORITES; they stay idle on HOME.
     else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'filter') {
       // D-pad / left stick down reveals the card under the mouse pointer on
@@ -1849,15 +1845,6 @@ export default function MetroX({
         >
           {preferences.showShelf && (
             <div className="metrox-peek metrox-peek-left">
-              <button
-                className={`metrox-peek-tile green ${filter === 'recent' ? 'active' : ''}`}
-                onClick={() => selectFilter('recent')}
-                aria-pressed={filter === 'recent'}
-                title="Recent games"
-              >
-                <span className="metrox-tile-icon">{METRO_ICONS.clock}</span>
-                <span className="metrox-tile-label">Recent</span>
-              </button>
               <button
                 className="metrox-peek-tile dark"
                 onClick={() => {
