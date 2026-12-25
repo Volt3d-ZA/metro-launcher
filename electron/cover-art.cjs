@@ -10,20 +10,31 @@ const APP_VERSION = (() => {
 
 const USER_AGENT = `Metro Launcher/${APP_VERSION} (local game library)`
 const TIMEOUT_MS = 12000
+// Bump when art lookup improves so existing library games refresh once.
+const ART_VERSION = 2
 
-function request(url, { redirects = 0, binary = false, accept } = {}) {
+function request(url, { redirects = 0, binary = false, accept, method = 'GET', payload = null, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     if (redirects > 5) {
       reject(new Error('Too many redirects during cover art lookup.'))
       return
     }
 
-    const req = https.get(
+    const body = payload == null ? null : Buffer.from(JSON.stringify(payload), 'utf-8')
+    const req = https.request(
       url,
       {
+        method,
         headers: {
           'User-Agent': USER_AGENT,
           Accept: accept || (binary ? 'image/*,*/*;q=0.8' : 'application/json'),
+          ...(body
+            ? {
+                'Content-Type': 'application/json',
+                'Content-Length': String(body.length),
+              }
+            : {}),
+          ...headers,
         },
       },
       (res) => {
@@ -31,13 +42,13 @@ function request(url, { redirects = 0, binary = false, accept } = {}) {
         if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
           res.resume()
           const nextUrl = new URL(res.headers.location, url).toString()
-          resolve(request(nextUrl, { redirects: redirects + 1, binary, accept }))
+          resolve(request(nextUrl, { redirects: redirects + 1, binary, accept, method, payload, headers }))
           return
         }
 
         if (status < 200 || status >= 300) {
           res.resume()
-          reject(new Error(`Steam lookup failed (HTTP ${status}).`))
+          reject(new Error(`Artwork lookup failed (HTTP ${status}).`))
           return
         }
 
@@ -53,8 +64,10 @@ function request(url, { redirects = 0, binary = false, accept } = {}) {
       },
     )
 
-    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error('Steam lookup timed out.')))
+    req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error('Artwork lookup timed out.')))
     req.on('error', reject)
+    if (body) req.write(body)
+    req.end()
   })
 }
 
@@ -190,25 +203,212 @@ async function searchSteamCatalog(rawTerm) {
   return results
 }
 
-async function downloadCover(appId) {
-  const candidates = [
-    `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/library_600x900.jpg`,
-    `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/library_600x900.jpg`,
-    `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/header.jpg`,
-  ]
-
-  for (const url of candidates) {
-    try {
-      const { body, contentType } = await request(url, { binary: true })
-      if (!contentType.toLowerCase().startsWith('image/')) continue
-      if (body.length < 1000) continue
-      const mime = contentType.split(';')[0].trim()
-      return `data:${mime};base64,${body.toString('base64')}`
-    } catch {
-      // Try the next known Steam image location.
+function imageDimensions(buffer) {
+  if (!buffer || buffer.length < 24) return null
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }
+  }
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2
+    while (offset + 9 < buffer.length) {
+      if (buffer[offset] !== 0xff) {
+        offset += 1
+        continue
+      }
+      const marker = buffer[offset + 1]
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2
+        continue
+      }
+      const length = buffer.readUInt16BE(offset + 2)
+      if (marker >= 0xc0 && marker <= 0xc3) {
+        return { width: buffer.readUInt16BE(offset + 7), height: buffer.readUInt16BE(offset + 5) }
+      }
+      offset += 2 + length
     }
   }
+  return null
+}
 
+async function downloadImage(url, { minWidth = 0 } = {}) {
+  try {
+    const { body, contentType } = await request(url, { binary: true })
+    const mime = contentType.split(';')[0].trim().toLowerCase()
+    if (!mime.startsWith('image/')) return null
+    if (body.length < 1000) return null
+    const dims = imageDimensions(body)
+    if (minWidth > 0 && dims && dims.width < minWidth) return null
+    return {
+      dataUrl: `data:${mime};base64,${body.toString('base64')}`,
+      width: dims?.width ?? null,
+      height: dims?.height ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+const STEAM_ART_HOSTS = [
+  'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps',
+  'https://cdn.akamai.steamstatic.com/steam/apps',
+  'https://cdn.cloudflare.steamstatic.com/steam/apps',
+]
+
+async function downloadSteamCover(appId, names, { minWidth = 0 } = {}) {
+  for (const name of names) {
+    for (const host of STEAM_ART_HOSTS) {
+      const image = await downloadImage(`${host}/${appId}/${name}`, { minWidth })
+      if (image) return image
+    }
+  }
+  return null
+}
+
+function pickBestArtworkMatch(title, items, nameOf) {
+  let best = null
+  let bestScore = 0
+  for (const item of items || []) {
+    const score = scoreMatch(nameOf(item), title)
+    if (score > bestScore) {
+      best = item
+      bestScore = score
+    }
+  }
+  return bestScore >= 60 ? best : null
+}
+
+const artworkSearchCache = new Map()
+
+function cachedArtworkSearch(key, loader) {
+  if (artworkSearchCache.has(key)) return artworkSearchCache.get(key)
+  const promise = Promise.resolve()
+    .then(loader)
+    .catch(() => null)
+  artworkSearchCache.set(key, promise)
+  return promise
+}
+
+const EPIC_ART_QUERY = `query searchStoreQuery($country: String!, $locale: String!, $keywords: String!, $count: Int!, $allowCountries: String!) {
+  Catalog {
+    searchStore(country: $country, locale: $locale, keywords: $keywords, count: $count, allowCountries: $allowCountries) {
+      elements {
+        title id namespace productSlug urlSlug
+        keyImages { type url width height }
+      }
+    }
+  }
+}`
+
+async function searchEpicArtwork(rawTitle) {
+  const title = String(rawTitle ?? '').trim()
+  if (title.length < 2) return null
+  const key = `epic:${normalizeTitle(title)}`
+  return cachedArtworkSearch(key, async () => {
+    const { body } = await request('https://store.epicgames.com/graphql', {
+      method: 'POST',
+      payload: {
+        query: EPIC_ART_QUERY,
+        variables: {
+          country: 'US',
+          locale: 'en-US',
+          keywords: title,
+          count: 8,
+          allowCountries: 'US',
+        },
+      },
+      headers: {
+        Origin: 'https://store.epicgames.com',
+        Referer: 'https://store.epicgames.com/',
+      },
+    })
+    const data = JSON.parse(body.toString('utf-8'))
+    const elements = data?.data?.Catalog?.searchStore?.elements || []
+    const best = pickBestArtworkMatch(title, elements, (element) => element.title)
+    if (!best) return null
+    const images = Array.isArray(best.keyImages) ? best.keyImages : []
+    const pick = (types, minWidth) =>
+      images
+        .filter(
+          (img) =>
+            img &&
+            types.includes(img.type) &&
+            typeof img.url === 'string' &&
+            img.url.startsWith('https://'),
+        )
+        .filter((img) => !minWidth || !img.width || Number(img.width) >= minWidth)
+        .sort(
+          (a, b) =>
+            (Number(b.width) || 0) * (Number(b.height) || 0) -
+            (Number(a.width) || 0) * (Number(a.height) || 0),
+        )[0]
+    const wide =
+      pick(['OfferImageWide', 'DieselStoreFrontWide'], 1900) ||
+      pick(['OfferImageWide', 'DieselStoreFrontWide'], 0)
+    const tall =
+      pick(['OfferImageTall', 'DieselStoreFrontTall', 'Thumbnail'], 900) ||
+      pick(['OfferImageTall', 'DieselStoreFrontTall', 'Thumbnail'], 0)
+    return {
+      title: String(best.title || title),
+      wideUrl: wide?.url || '',
+      tallUrl: tall?.url || '',
+    }
+  })
+}
+
+async function searchGogArtwork(rawTitle) {
+  const title = String(rawTitle ?? '').trim()
+  if (title.length < 2) return null
+  const key = `gog:${normalizeTitle(title)}`
+  return cachedArtworkSearch(key, async () => {
+    const query = normalizeTitle(title) || title
+    const url = `https://catalog.gog.com/v1/catalog?query=${encodeURIComponent(query)}&countryCode=US&currencyCode=USD&locale=en-US&limit=20`
+    const { body } = await request(url, {
+      headers: { Origin: 'https://www.gog.com', Referer: 'https://www.gog.com/' },
+    })
+    const data = JSON.parse(body.toString('utf-8'))
+    const products = (Array.isArray(data?.products) ? data.products : []).filter(
+      (product) => product && product.productType !== 'dlc',
+    )
+    const best = pickBestArtworkMatch(title, products, (product) => product.title)
+    if (!best) return null
+    return {
+      title: String(best.title || title),
+      horizontalUrl:
+        typeof best.coverHorizontal === 'string' && best.coverHorizontal.startsWith('https://')
+          ? best.coverHorizontal
+          : '',
+      verticalUrl:
+        typeof best.coverVertical === 'string' && best.coverVertical.startsWith('https://')
+          ? best.coverVertical
+          : '',
+    }
+  })
+}
+
+/**
+ * Finds the highest-resolution portrait cover available across Steam, Epic
+ * Games Store and GOG: Steam's 600x900 library cover first, then Epic's
+ * 1200x1600 tall key art, then Steam's 300x450/header fallbacks, then GOG.
+ */
+async function resolveCoverArtwork({ steamAppId, epicArt, gogArt }) {
+  if (steamAppId) {
+    const highRes = await downloadSteamCover(steamAppId, ['library_600x900_2x.jpg'], {
+      minWidth: 500,
+    })
+    if (highRes) return highRes
+  }
+  if (epicArt?.tallUrl) {
+    const epicTall = await downloadImage(epicArt.tallUrl, { minWidth: 900 })
+    if (epicTall) return epicTall
+  }
+  if (steamAppId) {
+    const standard = await downloadSteamCover(steamAppId, ['library_600x900.jpg', 'header.jpg'])
+    if (standard) return standard
+  }
+  if (gogArt?.verticalUrl) {
+    const gogCover = await downloadImage(gogArt.verticalUrl, { minWidth: 300 })
+    if (gogCover) return gogCover
+  }
   return null
 }
 
@@ -219,27 +419,40 @@ async function fetchCoverArt(rawTitle, rawAppId) {
   if (!title && !hasAppId) return { error: 'Enter a game name before fetching cover art.' }
 
   try {
-    let match
+    let steamMatch = null
     if (hasAppId) {
-      match = { id: requestedAppId, name: title }
+      steamMatch = { id: requestedAppId, name: title || undefined }
     } else {
-      match = await searchSteam(title)
-      if (!match) return { error: 'No close Steam match was found for this game.' }
+      try {
+        steamMatch = await searchSteam(title)
+      } catch {
+        steamMatch = null
+      }
     }
 
-    const coverUrl = await downloadCover(match.id)
-    if (!coverUrl) {
+    const lookupTitle = title || steamMatch?.name || ''
+    const [epicArt, gogArt] = await Promise.all([
+      lookupTitle ? searchEpicArtwork(lookupTitle).catch(() => null) : Promise.resolve(null),
+      lookupTitle ? searchGogArtwork(lookupTitle).catch(() => null) : Promise.resolve(null),
+    ])
+    if (!steamMatch && !epicArt && !gogArt) {
+      return { error: 'No close Steam, Epic Games, or GOG match was found for this game.' }
+    }
+
+    const cover = await resolveCoverArtwork({ steamAppId: steamMatch?.id, epicArt, gogArt })
+    const matchedName = steamMatch?.name || epicArt?.title || gogArt?.title || undefined
+    if (!cover) {
       return {
-        matchedName: match.name,
-        appId: match.id,
-        error: `Matched "${match.name || 'this game'}", but its cover art could not be downloaded.`,
+        matchedName,
+        appId: steamMatch?.id,
+        error: `Matched "${matchedName || 'this game'}", but its cover art could not be downloaded.`,
       }
     }
 
     return {
-      coverUrl,
-      matchedName: match.name || undefined,
-      appId: match.id,
+      coverUrl: cover.dataUrl,
+      matchedName,
+      appId: steamMatch?.id,
     }
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Cover art lookup failed.' }
@@ -304,18 +517,29 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       .filter(Boolean)
       .slice(0, 3)
       .map((url) => url.replace(/^http:\/\//i, 'https://'))
-    // Steam's store-page hero artwork is 16:9 (typically 1438x810) and works
-    // as a fullscreen widescreen title card. Games without a raw store
-    // background fall back to the 616x353 widescreen store capsule.
+    // Widescreen 16:9 art, highest resolution first:
+    //  - Epic Games Store OfferImageWide / DieselStoreFrontWide (2560x1440)
+    //  - Steam store page background page_bg_raw (1438x810)
+    //  - GOG coverHorizontal (1600x740)
+    //  - Steam widescreen store capsule (616x353)
+    const providerTitle = title || data.name || matchedName || ''
+    const [epicArt, gogArt] = await Promise.all([
+      providerTitle ? searchEpicArtwork(providerTitle).catch(() => null) : Promise.resolve(null),
+      providerTitle ? searchGogArtwork(providerTitle).catch(() => null) : Promise.resolve(null),
+    ])
     const rawWide = String(data.background_raw ?? '').trim()
     // Steam returns a low-res generated storepage background for games without
     // real page_bg_raw artwork; use the widescreen store capsule instead there.
     const hasRawArt = Boolean(rawWide) && !/images\/storepagebackground/i.test(rawWide)
-    const wideArtUrl = hasRawArt
+    const steamRawWide = hasRawArt
       ? rawWide.startsWith('//')
         ? `https:${rawWide}`
         : rawWide.replace(/^http:\/\//i, 'https://')
-      : `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`
+      : ''
+    const steamCapsule = `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`
+    const wideArtUrl =
+      epicArt?.wideUrl || steamRawWide || gogArt?.horizontalUrl || steamCapsule
+    const cover = await resolveCoverArtwork({ steamAppId: appId, epicArt, gogArt })
 
     return {
       appId,
@@ -324,6 +548,8 @@ async function fetchGameInfo(rawTitle, rawAppId) {
       genres,
       screenshots,
       wideArtUrl,
+      coverUrl: cover?.dataUrl,
+      artVersion: ART_VERSION,
     }
   } catch (error) {
     return { appId, matchedName, error: error instanceof Error ? error.message : 'Game details lookup failed.' }

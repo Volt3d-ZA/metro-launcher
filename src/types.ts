@@ -13,8 +13,11 @@ export interface GameInfoResult {
   description?: string
   genres?: string[]
   screenshots?: string[]
-  /** Widescreen 16:9 Steam store/key art used for launch splashes. */
+  /** Widescreen 16:9 store/key art used for launch splashes and game tiles. */
   wideArtUrl?: string
+  /** High-resolution portrait cover art as a data URL when found. */
+  coverUrl?: string
+  artVersion?: number
   error?: string
 }
 
@@ -140,6 +143,8 @@ export interface Game {
   screenshots?: string[]
   wideArtUrl?: string
   infoFetchedAt?: string
+  /** Cover/artwork lookup version; bumped when higher-resolution sources are added. */
+  artVersion?: number
   steamAppId?: number
   achievementSource?: 'steam' | 'emulator' | 'schema'
   achievementSteamId?: string

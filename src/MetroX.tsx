@@ -110,6 +110,13 @@ function coverFillStyle(game: Game): CSSProperties {
 }
 
 function cardArtStyle(game: Game): CSSProperties {
+  if (game.wideArtUrl) {
+    return {
+      backgroundImage: `url("${game.wideArtUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
   if (game.screenshots?.[0]) {
     return {
       backgroundImage: `url("${game.screenshots[0]}")`,
@@ -120,11 +127,17 @@ function cardArtStyle(game: Game): CSSProperties {
   return artStyle(game, false)
 }
 
-// GAME SHELF title cards show the game's original cover art (the source box
-// art) instead of the first in-game screenshot. Covers are portrait (2:3),
-// so the image is fitted contained inside the 16:9 card instead of being
-// zoomed/cropped by `cover`.
+// GAME SHELF title cards use the game's 16:9 key art when available (the card
+// itself is 16:9, so it fills edge to edge). Without wide art they show the
+// original portrait cover fitted inside the tile, or the first screenshot.
 function titleCardArtStyle(game: Game): CSSProperties {
+  if (game.wideArtUrl) {
+    return {
+      backgroundImage: `url("${game.wideArtUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
   if (game.coverUrl) {
     return {
       backgroundImage: `url("${game.coverUrl}")`,
@@ -1213,7 +1226,7 @@ export default function MetroX({
     if (!infoGame) return
     if (
       (infoGame.description || infoGame.genres?.length || infoGame.screenshots?.length) &&
-      (!infoGame.steamAppId || infoGame.wideArtUrl)
+      (!infoGame.steamAppId || (infoGame.artVersion ?? 0) >= 2)
     )
       return
     onRequestInfo(infoGame)
@@ -2025,7 +2038,7 @@ export default function MetroX({
                         }
                         title={game.title}
                       >
-                        {game.coverUrl && (
+                        {game.coverUrl && !game.wideArtUrl && (
                           <span
                             className="metrox-card-art-fill"
                             style={coverFillStyle(game)}
@@ -2033,7 +2046,9 @@ export default function MetroX({
                           />
                         )}
                         <span
-                          className={`metrox-card-art${game.coverUrl ? ' is-cover' : ''}`}
+                          className={`metrox-card-art${
+                            game.coverUrl && !game.wideArtUrl ? ' is-cover' : ''
+                          }`}
                           style={titleCardArtStyle(game)}
                         />
                         <span className="metrox-card-shade" />
@@ -2136,7 +2151,7 @@ export default function MetroX({
                       }
                       title={game.title}
                     >
-                      {game.coverUrl && (
+                      {game.coverUrl && !game.wideArtUrl && (
                         <span
                           className="metrox-card-art-fill"
                           style={coverFillStyle(game)}
@@ -2144,7 +2159,9 @@ export default function MetroX({
                         />
                       )}
                       <span
-                        className={`metrox-card-art${game.coverUrl ? ' is-cover' : ''}`}
+                        className={`metrox-card-art${
+                          game.coverUrl && !game.wideArtUrl ? ' is-cover' : ''
+                        }`}
                         style={titleCardArtStyle(game)}
                       />
                       <span className="metrox-card-shade" />
