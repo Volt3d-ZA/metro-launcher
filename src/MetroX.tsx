@@ -466,6 +466,12 @@ function MetroXDetailsAchievement({
   const isAuto = Boolean(achievement.auto)
   const isImported = Boolean(achievement.source)
   const kind = isImported ? 'Trophy' : 'Milestone'
+  const badgeUrl =
+    isImported && !hidden
+      ? unlocked
+        ? achievement.iconUrl
+        : achievement.lockedIconUrl || achievement.iconUrl
+      : undefined
   return (
     <article
       className={`metrox-details-ach-card${unlocked ? ' unlocked' : ' locked'}${
@@ -487,8 +493,15 @@ function MetroXDetailsAchievement({
             AUTO
           </em>
         )}
+        {(achievement.points ?? 0) > 0 && (
+          <em className="metrox-details-ach-auto">{achievement.points} PTS</em>
+        )}
       </div>
-      <MetroXAchievementTrophy className="metrox-details-ach-art" />
+      {badgeUrl ? (
+        <img className="metrox-details-ach-art metrox-details-ach-badge" src={badgeUrl} alt="" />
+      ) : (
+        <MetroXAchievementTrophy className="metrox-details-ach-art" />
+      )}
       <div className="metrox-details-ach-copy">
         <span className="metrox-details-ach-kind">{kind}</span>
         <strong className="metrox-details-ach-name">
@@ -1888,13 +1901,15 @@ export default function MetroX({
     : null
   const detailsBackgroundIsPortrait = detailsBackground?.kind === 'portrait'
   const detailsSourceLabel =
-    detailsPageGame?.achievementSource === 'emulator'
-      ? 'LOCAL EMULATOR'
-      : detailsPageGame?.achievementSource === 'steam'
-        ? 'STEAM'
-        : detailsPageGame?.achievementSource === 'schema'
-          ? ''
-          : null
+    detailsPageGame?.achievementSource === 'retroachievements'
+      ? 'RETROACHIEVEMENTS'
+      : detailsPageGame?.achievementSource === 'emulator'
+        ? 'LOCAL EMULATOR'
+        : detailsPageGame?.achievementSource === 'steam'
+          ? 'STEAM'
+          : detailsPageGame?.achievementSource === 'schema'
+            ? ''
+            : null
   const detailsRunning = Boolean(
     detailsPageGame &&
       runningGames.some(
@@ -3133,6 +3148,12 @@ export default function MetroX({
                         <dt>Favorite</dt>
                         <dd>{detailsPageGame.favorite ? 'Yes' : 'No'}</dd>
                       </div>
+                      {detailsPageGame.category === 'recomp' && (
+                        <div>
+                          <dt>Launcher controls</dt>
+                          <dd>Click L3 + R3 while playing to use the controller as a mouse &amp; keys</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Metro Input</dt>
                         <dd>

@@ -12071,3 +12071,27 @@ input:focus-visible {
     height: 227px;
   }
 }
+
+/* RetroAchievements settings + badge art */
+.ra-settings-fields {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  max-width: 560px;
+}
+
+.ra-settings-message {
+  margin-top: 10px;
+  color: var(--accent-bright);
+}
+
+.achievement-icon.achievement-badge {
+  padding: 0;
+  object-fit: cover;
+  background: rgba(15, 23, 33, 0.9);
+}
+
+img.metrox-details-ach-badge {
+  object-fit: contain;
+  height: auto;
+}

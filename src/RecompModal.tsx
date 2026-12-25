@@ -665,6 +665,12 @@ function AddRecompModal({
                         Metadata and cover art come from recomp.party. ReComp projects do not ship
                         game files — you must own the original game.
                       </p>
+                      <p className="recomp-detail-note">
+                        Controller in ReComp launchers: while a ReComp is running, click L3 + R3 (both
+                        sticks) to use the controller as a mouse and keys in its launcher. It returns
+                        to the game&apos;s controller profile when the launcher starts the game, or
+                        click L3 + R3 again to toggle.
+                      </p>
                   </form>
                   </>
                 )}
@@ -697,6 +703,9 @@ function EditRecompModal({
   const [refreshingCover, setRefreshingCover] = useState(false)
   const [coverNote, setCoverNote] = useState('')
   const [metaNote, setMetaNote] = useState('')
+  const [raGameId, setRaGameId] = useState(
+    game.retroAchievements?.gameId ? String(game.retroAchievements.gameId) : '',
+  )
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -798,6 +807,22 @@ function EditRecompModal({
   const save = () => {
     if (!title.trim()) return setError('Enter a name for the game.')
     if (!executablePath.trim()) return setError('Choose the game executable.')
+    const raText = raGameId.trim()
+    const existingRaId = game.retroAchievements?.gameId ? String(game.retroAchievements.gameId) : ''
+    let retroAchievements = game.retroAchievements
+    if (raText !== existingRaId) {
+      if (!raText) {
+        retroAchievements = undefined
+      } else if (!/^\d+$/.test(raText) || Number(raText) <= 0) {
+        return setError('RetroAchievements game ID must be a positive number.')
+      } else {
+        retroAchievements = {
+          gameId: Number(raText),
+          auto: false,
+          matchedAt: new Date().toISOString(),
+        }
+      }
+    }
     const next: Game = {
       ...game,
       title: title.trim(),
@@ -808,6 +833,7 @@ function EditRecompModal({
       description: description.trim() || undefined,
       genres: genres.length > 0 ? genres : undefined,
       recomp,
+      ...(retroAchievements ? { retroAchievements } : { retroAchievements: undefined }),
     }
     onSave(next, `${title.trim()} updated.`)
   }
@@ -902,6 +928,42 @@ function EditRecompModal({
                 </div>
               </label>
 
+              <label className="field">
+                <span>RETROACHIEVEMENTS GAME ID (OPTIONAL)</span>
+                <input
+                  value={raGameId}
+                  onChange={(event) => {
+                    setRaGameId(event.target.value)
+                    setError('')
+                  }}
+                  placeholder="Auto-match by title when blank"
+                  inputMode="numeric"
+                  spellCheck={false}
+                />
+              </label>
+              <p className="field-hint">
+                {game.retroAchievements?.gameId ? (
+                  <>
+                    Linked to{' '}
+                    <strong>
+                      {game.retroAchievements.title || `game #${game.retroAchievements.gameId}`}
+                    </strong>
+                    {game.retroAchievements.consoleName
+                      ? ` (${game.retroAchievements.consoleName})`
+                      : ''}{' '}
+                    on RetroAchievements
+                    {game.retroAchievements.auto ? ', matched from the title and platform' : ''}.
+                    Clear this field and save, then sync achievements, to auto-match again.
+                  </>
+                ) : (
+                  <>
+                    No RetroAchievements game is linked yet. Leave blank to auto-match by title and
+                    platform when you sync achievements, or enter a game ID from
+                    retroachievements.org.
+                  </>
+                )}
+              </p>
+
               {recomp ? (
                 <div className="recomp-meta-card">
                   <div className="recomp-meta-card-head">
@@ -934,6 +996,13 @@ function EditRecompModal({
                   match it by exact title, or remove it and add it from the ReComp catalog.
                 </p>
               )}
+
+              <p className="field-hint">
+                Controller in ReComp launchers: while this ReComp is running, click L3 + R3 (both
+                sticks) to use the controller as a mouse and keys in its launcher. It returns to the
+                game&apos;s controller profile when the launcher starts the game, or click L3 + R3
+                again to toggle.
+              </p>
 
               <div className="recomp-edit-links">
                 {recomp?.pageUrl && (

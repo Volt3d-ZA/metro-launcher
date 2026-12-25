@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, screen } = require('electron')
+const { app, BrowserWindow, Notification, ipcMain, dialog, shell, Menu, Tray, nativeImage, screen } = require('electron')
 const { autoUpdater } = require('electron-updater')
 const fs = require('fs/promises')
 const fsSync = require('fs')
@@ -13,8 +13,9 @@ const {
   describeGameExit,
   unsignedExitCode,
 } = require('./game-launch.cjs')
-const { listProcessesUnder } = require('./process-tracker.cjs')
+const { listSessionProcesses } = require('./process-tracker.cjs')
 const { createRecompCatalog } = require('./recomp-catalog.cjs')
+const { createRetroAchievements } = require('./retroachievements.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 
 const isDev = !app.isPackaged
@@ -28,6 +29,14 @@ const profilesPath = path.join(userDataPath, 'profiles.json')
 const preferencesPath = path.join(userDataPath, 'preferences.json')
 const legacyLibraryPath = path.join(userDataPath, 'library.json')
 const achievementCachePath = path.join(userDataPath, 'achievement-cache')
+const retroAchievements = createRetroAchievements({
+  userDataPath,
+  cacheDir: achievementCachePath,
+  appVersion: app.getVersion(),
+  // Optional local proxy/base override for automated tests.
+  ...(process.env.METRO_RA_API_BASE ? { apiBase: process.env.METRO_RA_API_BASE } : {}),
+  ...(process.env.METRO_RA_MEDIA_BASE ? { mediaBase: process.env.METRO_RA_MEDIA_BASE } : {}),
+})
 const localAppData = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
 const saveBackupDir = path.join(localAppData, 'SaveState')
 const saveBackupSettingsPath = path.join(saveBackupDir, 'settings.txt')
@@ -1751,7 +1760,7 @@ async function resolveSteamAppId(game) {
   return resolved
 }
 
-async function syncAchievements(profileId, gameId) {
+async function syncAchievements(profileId, gameId, options = {}) {
   const state = await getProfileState()
   const profiles = profileId ? state.profiles.filter((profile) => profile.id === profileId) : state.profiles
   const libraries = new Map()
@@ -1785,6 +1794,73 @@ async function syncAchievements(profileId, gameId) {
     const unlockEvents = []
 
     for (const game of targets) {
+      // ReComps are not Steam games. When RetroAchievements sync is enabled,
+      // pull their RA achievement list and the player's progress instead.
+      if (game.category === 'recomp') {
+        try {
+          const ra = await retroAchievements.syncGame(game, { force: Boolean(options.force) })
+          if (ra.status === 'unconfigured' || ra.status === 'throttled') {
+            unchanged += 1
+            continue
+          }
+          if (ra.status !== 'ok') {
+            errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
+            continue
+          }
+
+          const previous = Array.isArray(game.achievements) ? game.achievements : []
+          const previousImported = new Map(
+            previous
+              .filter((achievement) => achievement.source === 'retroachievements')
+              .map((achievement) => [achievement.apiName, achievement]),
+          )
+          const manual = previous.filter((achievement) => !achievement.source && !achievement.auto)
+          const imported = ra.achievements.map((achievement) => {
+            const old = previousImported.get(achievement.apiName)
+            const unlockedAt = achievement.unlockedAt ?? old?.unlockedAt
+            if (unlockedAt && old && !old.unlockedAt) {
+              unlockEvents.push({
+                profileId: profile.id,
+                active: profile.id === state.activeId,
+                gameTitle: game.title,
+                name: achievement.name,
+                description: achievement.description || '',
+                coverUrl: game.coverUrl,
+                unlockedAt,
+              })
+            }
+            return {
+              id: achievement.id,
+              apiName: achievement.apiName,
+              name: achievement.name,
+              description: achievement.description || undefined,
+              unlockedAt,
+              points: achievement.points,
+              iconUrl: achievement.iconUrl,
+              lockedIconUrl: achievement.lockedIconUrl,
+              source: 'retroachievements',
+            }
+          })
+
+          const updated = withAutoAchievements({
+            ...game,
+            retroAchievements: ra.link,
+            achievementSource: 'retroachievements',
+            achievements: [...manual, ...imported],
+            lastAchievementSync: new Date().toISOString(),
+          })
+          const comparable = { ...updated, lastAchievementSync: game.lastAchievementSync }
+          if (JSON.stringify(game) !== JSON.stringify(comparable)) {
+            Object.assign(game, updated)
+            changed = true
+            synced += 1
+          }
+        } catch (error) {
+          errors.push(`${game.title}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        continue
+      }
+
       const existingAppId = Number(game.steamAppId)
       const appId = await resolveSteamAppId(game)
       if (!appId) {
@@ -1889,8 +1965,8 @@ let achievementSyncChain = Promise.resolve()
 // Serialize achievement scans. The game watcher, the exit handler and the
 // manual "sync" button all read-modify-write the same library files, so running
 // them at the same time could drop one of the updates.
-function queueAchievementSync(profileId, gameId) {
-  const run = () => syncAchievements(profileId, gameId)
+function queueAchievementSync(profileId, gameId, options = {}) {
+  const run = () => syncAchievements(profileId, gameId, options)
   const next = achievementSyncChain.then(run, run)
   achievementSyncChain = next.catch(() => {})
   return next
@@ -2937,6 +3013,15 @@ ipcMain.handle('controller:set-bridge-active', (_event, active) => {
   return true
 })
 ipcMain.handle('controller:test-pad', (_event, input) => metroInput.simulatePadForTest(input))
+// Test hook (only with --test-pad / --test-guide): drives the same ReComp
+// launcher-controls toggle the native helper's L3 + R3 hotkey triggers.
+ipcMain.handle('controller:test-hotkey', (_event, name) => {
+  if (!padTestMode) return false
+  for (const entry of runningGames.values()) {
+    handleInputHotkey(entry, { name: String(name || 'toggle-launcher') })
+  }
+  return true
+})
 
 // -------------------------------------------------------------- save backup
 
@@ -3168,7 +3253,18 @@ ipcMain.handle('steam:search', async (_event, term) => searchSteamCatalog(term))
 // ------------------------------------------------------------------ steam
 
 ipcMain.handle('steam:lookup', async (_event, title) => lookupSteamGame(title))
-ipcMain.handle('achievements:sync', async (_event, profileId, gameId) => queueAchievementSync(profileId, gameId))
+ipcMain.handle('achievements:sync', async (_event, profileId, gameId) =>
+  queueAchievementSync(profileId, gameId, { force: true }),
+)
+ipcMain.handle('ra:get-settings', () => retroAchievements.getSettings())
+ipcMain.handle('ra:save-settings', async (_event, input) => {
+  try {
+    return { ok: true, settings: await retroAchievements.saveSettings(input || {}) }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+ipcMain.handle('ra:test', async (_event, input) => retroAchievements.testConnection(input || null))
 ipcMain.handle('achievements:status', async () => {
   const customDirs = await achievementSearchDirs()
   return { ...(await getScanStatus(customDirs)), cachePath: achievementCachePath }
@@ -3300,15 +3396,29 @@ function clearHandoffTimer(entry) {
 
 // Looks for a game process a launcher stub may have left behind. Returns null
 // when the process list cannot be read, so callers do not mistake a failed
-// query for "the game is not running".
+// query for "the game is not running". Besides processes under the launched
+// executable's folder, every process descended from the started process (or a
+// process already tracked for the session) is followed, so ReComp launchers
+// can hand off to a game installed in a different folder and exit without
+// ending the Metro session early.
 async function scanForHandoff(entry) {
   if (!entry.executablePath) return null
-  const processes = await listProcessesUnder(path.dirname(entry.executablePath), {
+  const childPid = Number(entry.child?.pid) || 0
+  const rootPids = new Set()
+  if (childPid > 0) rootPids.add(childPid)
+  for (const pid of entry.trackedPids ?? []) {
+    if (Number.isInteger(pid) && pid > 0) rootPids.add(pid)
+  }
+  for (const pid of entry.handoffPids ?? []) {
+    if (Number.isInteger(pid) && pid > 0) rootPids.add(pid)
+  }
+  const processes = await listSessionProcesses({
+    folder: path.dirname(entry.executablePath),
     since: entry.startedAt - 1000,
+    rootPids: [...rootPids],
   })
   if (!processes) return null
 
-  const childPid = entry.child?.pid
   return processes.filter((item) => {
     if (item.pid === process.pid || item.pid === childPid) return false
     const name = path.basename(item.path || item.name).toLowerCase()
@@ -3318,8 +3428,112 @@ async function scanForHandoff(entry) {
   })
 }
 
-function trackHandoff(key, entry, processes) {
+function rememberHandoffProcesses(entry, processes) {
+  if (!entry.trackedPids) entry.trackedPids = new Set()
+  for (const item of processes) {
+    if (Number.isInteger(item.pid) && item.pid > 0) entry.trackedPids.add(item.pid)
+  }
   entry.handoffPids = processes.map((item) => item.pid)
+}
+
+// ----------------------------------------------------------------- ReComp
+// launcher controls
+//
+// Many individual ReComp builds open their own launcher window before the
+// game. Those launchers usually only understand a mouse and keyboard, so while
+// a ReComp session is running Metro Input can switch the controller from the
+// game's normal pad mapping to a mouse-and-keys mapping. Clicking both sticks
+// (L3 + R3) toggles it. Once the launcher starts a game process, the session
+// switches back to the game's own mapping automatically.
+
+function notifyInputMode(entry, mode) {
+  try {
+    if (!Notification.isSupported()) return
+    const notification = new Notification({
+      title: 'Metro Input',
+      body:
+        mode === 'launcher'
+          ? `${entry.title}: controller is now a mouse & keys for the launcher. Click L3 + R3 again for game controls.`
+          : `${entry.title}: game controller controls restored.`,
+      silent: true,
+    })
+    notification.show()
+  } catch {
+    /* notifications are best effort */
+  }
+}
+
+function stopLauncherInputWatch(entry) {
+  if (entry?.launcherInputWatch) {
+    clearInterval(entry.launcherInputWatch)
+    entry.launcherInputWatch = null
+  }
+}
+
+function startLauncherInputWatch(key, entry) {
+  stopLauncherInputWatch(entry)
+  if (!entry || entry.finished) return
+  entry.launcherInputWatch = setInterval(async () => {
+    if (entry.finished || entry.inputMode !== 'launcher') {
+      stopLauncherInputWatch(entry)
+      return
+    }
+    if (entry.launcherInputWatchBusy) return
+    entry.launcherInputWatchBusy = true
+    try {
+      // A child/descendant process started by the launcher is the game, so
+      // hand control back to the game's own controller mapping.
+      const processes = await scanForHandoff(entry)
+      if (entry.finished || entry.inputMode !== 'launcher') return
+      if (processes && processes.length > 0) {
+        switchRecompInputMode(entry, 'game')
+      }
+    } finally {
+      entry.launcherInputWatchBusy = false
+    }
+  }, 1800)
+  entry.launcherInputWatch.unref?.()
+}
+
+function switchRecompInputMode(entry, mode, options = {}) {
+  if (!entry || !entry.isRecomp || !entry.inputSession || !entry.inputGameProfile) return false
+  if (mode !== 'launcher' && mode !== 'game') return false
+  if (entry.inputMode === mode) return false
+  const profile =
+    mode === 'launcher'
+      ? metroInput.launcherProfile(entry.inputGameProfile)
+      : entry.inputGameProfile
+  if (!metroInput.applySessionProfile(entry.inputSession, profile)) return false
+  entry.inputMode = mode
+  entry.inputSession.mode = mode
+  if (mode === 'launcher') {
+    startLauncherInputWatch(`${entry.profileId}:${entry.gameId}`, entry)
+  } else {
+    stopLauncherInputWatch(entry)
+  }
+  void logGamepad(
+    `[metro-input] ReComp launcher controls ${mode === 'launcher' ? 'on' : 'off'} for "${entry.title}"`,
+  )
+  if (options.notify !== false) notifyInputMode(entry, mode)
+  return true
+}
+
+function handleInputHotkey(entry, message) {
+  if (!message || message.name !== 'toggle-launcher') return
+  if (!entry || !entry.isRecomp || !entry.inputSession) return
+  const next = entry.inputMode === 'launcher' ? 'game' : 'launcher'
+  switchRecompInputMode(entry, next)
+}
+
+function restoreGameInputMode(entry) {
+  if (entry?.inputMode === 'launcher') switchRecompInputMode(entry, 'game')
+}
+
+function trackHandoff(key, entry, processes) {
+  rememberHandoffProcesses(entry, processes)
+  // The launcher handed off to another process: if the controller was acting
+  // as a launcher mouse, return it to the game's own mapping.
+  restoreGameInputMode(entry)
   markEntryVisible(entry)
 
   clearHandoffTimer(entry)
@@ -3339,11 +3553,11 @@ function trackHandoff(key, entry, processes) {
         void finishGameSession(key, entry)
         return
       }
-      entry.handoffPids = current.map((item) => item.pid)
+      rememberHandoffProcesses(entry, current)
     } finally {
       entry.handoffScanning = false
     }
-  }, 5000)
+  }, 3000)
 }
 
 // A store launcher can start the real game a few seconds after its stub exits.
@@ -3446,6 +3660,7 @@ async function handleChildExit(key, entry, info) {
 async function finishGameSession(key, entry, options = {}) {
   if (entry.finished) return
   entry.finished = true
+  stopLauncherInputWatch(entry)
   const returnToMetroX = Boolean(entry.returnToMetroX)
   entry.returnToMetroX = false
   if (returnToMetroX) {
@@ -3491,7 +3706,7 @@ async function finishGameSession(key, entry, options = {}) {
   // achievements while the save scan runs.
   await new Promise((resolve) => setTimeout(resolve, 2500))
   await Promise.all([
-    queueAchievementSync(entry.profileId, entry.gameId).catch(() => {}),
+    queueAchievementSync(entry.profileId, entry.gameId, { force: true }).catch(() => {}),
     runGameExitSaveBackup(entry.profileId, entry.gameId, entry.title),
   ])
 }
@@ -3554,10 +3769,36 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
   }
 
   let inputSession = null
+  let entry = null
   try {
     const key = `${targetProfileId}:${gameId}`
     if (runningGames.has(key)) {
       return { ok: false, error: 'This game is already running.' }
+    }
+
+    const isRecomp = libraryGame?.category === 'recomp'
+    entry = {
+      profileId: targetProfileId,
+      gameId,
+      title: gameTitle,
+      executablePath,
+      startedAt: Date.now(),
+      child: null,
+      inputSession: null,
+      inputGameProfile: null,
+      inputMode: 'game',
+      isRecomp,
+      finished: false,
+      exitHandled: false,
+      stopRequested: false,
+      visible: false,
+      visibleTimer: null,
+      handoffPids: [],
+      trackedPids: new Set(),
+      handoffTimer: null,
+      handoffScanning: false,
+      launcherInputWatch: null,
+      launcherInputWatchBusy: false,
     }
 
     try {
@@ -3566,11 +3807,14 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
         playstationSupport: libraryGame?.playstationSupport,
       })
       if (inputProfile) {
+        entry.inputGameProfile = inputProfile
         inputSession = await metroInput.startInputSession({
           profile: inputProfile,
           gameId,
           gameTitle,
+          onHotkey: (message) => handleInputHotkey(entry, message),
         })
+        entry.inputSession = inputSession
       }
     } catch (inputError) {
       void logGamepad(
@@ -3584,23 +3828,8 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
       : spawn(executablePath, [], { cwd, detached: true, stdio: 'ignore', shell: false })
 
     const startedAt = Date.now()
-    const entry = {
-      profileId: targetProfileId,
-      gameId,
-      title: gameTitle,
-      executablePath,
-      startedAt,
-      child,
-      inputSession,
-      finished: false,
-      exitHandled: false,
-      stopRequested: false,
-      visible: false,
-      visibleTimer: null,
-      handoffPids: [],
-      handoffTimer: null,
-      handoffScanning: false,
-    }
+    entry.startedAt = startedAt
+    entry.child = child
     runningGames.set(key, entry)
     child.once('error', (error) => {
       void handleChildExit(key, entry, { error })
@@ -3722,6 +3951,9 @@ ipcMain.handle('game:stop', async (_event, profileId, gameId) => {
     entry.stopRequested = true
     const pids = new Set()
     for (const pid of entry.handoffPids ?? []) {
+      if (Number.isInteger(pid) && pid > 0) pids.add(pid)
+    }
+    for (const pid of entry.trackedPids ?? []) {
       if (Number.isInteger(pid) && pid > 0) pids.add(pid)
     }
     if (entry.child?.pid) pids.add(entry.child.pid)
@@ -4059,6 +4291,28 @@ function sleepFor(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+// Enter fullscreen on a window that may be minimized or freshly restored.
+// Electron/Windows can drop a setFullScreen(true) issued while minimized, so
+// callers restore the window first and check the resulting state here.
+async function ensureFullscreen(win) {
+  if (!win || win.isDestroyed()) return false
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (win.isDestroyed()) return false
+    if (win.isFullScreen()) return true
+    const settled = waitForWindowTransition(win, 'enter-full-screen', 650)
+    try {
+      win.setFullScreen(true)
+    } catch {
+      /* retry below */
+    }
+    await Promise.race([settled, sleepFor(700)])
+    if (win.isDestroyed()) return false
+    if (win.isFullScreen()) return true
+    await sleepFor(60)
+  }
+  return !win.isDestroyed() && win.isFullScreen()
+}
+
 function waitForWindowTransition(win, eventName, timeoutMs) {
   return new Promise((resolve) => {
     let settled = false
@@ -4219,14 +4473,23 @@ async function restoreMetroXAfterGame() {
     win.setOpacity(0)
     // Stay above the closing game/desktop while handing focus back to MetroX.
     win.setAlwaysOnTop(true, 'screen-saver')
-    if (!win.isFullScreen()) {
-      const settled = waitForWindowTransition(win, 'enter-full-screen', 900)
-      win.setFullScreen(true)
-      await Promise.race([settled, sleepFor(1000)])
-    }
-    if (win.isDestroyed()) return
+    // Restore first while the window is still fully transparent, then enter
+    // fullscreen. Asking a minimized window to go fullscreen can be ignored by
+    // Windows, which then surfaces MetroX later as a smaller windowed app over
+    // the closing game.
     if (win.isMinimized()) win.restore()
-    if (!win.isVisible()) win.show()
+    if (!win.isVisible()) win.showInactive()
+    await sleepFor(40)
+    if (win.isDestroyed()) return
+    const fullscreen = await ensureFullscreen(win)
+    if (win.isDestroyed()) return
+    if (!fullscreen) {
+      try {
+        win.maximize()
+      } catch {
+        /* best effort */
+      }
+    }
     win.moveTop()
     win.show()
     win.focus()
@@ -4240,6 +4503,11 @@ async function restoreMetroXAfterGame() {
         if (win.isDestroyed()) break
         win.moveTop()
         win.focus()
+      }
+      if (!win.isDestroyed() && !win.isFullScreen()) {
+        // A late focus change can take the window out of fullscreen; put it
+        // back before lifting the always-on-top cover.
+        await ensureFullscreen(win)
       }
       if (!win.isDestroyed()) {
         win.setAlwaysOnTop(false)
@@ -4273,7 +4541,6 @@ ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
     const entry = runningGames.get(`${profileId}:${gameId}`)
     if (entry) entry.returnToMetroX = true
   }
-  const targetFullscreen = Boolean(options?.wasFullscreen)
   const work = (async () => {
     try {
       // Keep the cover above the incoming game while it fades out, revealing
@@ -4284,15 +4551,12 @@ ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
       await fadeWindowForGame(win, options?.fadeMs)
       if (win.isDestroyed()) return false
       await sleepFor(16)
-      if (!win.isDestroyed() && win.isFullScreen() !== targetFullscreen) {
-        const transition = targetFullscreen ? 'enter-full-screen' : 'leave-full-screen'
-        const settled = waitForWindowTransition(win, transition, 1000)
-        win.setFullScreen(targetFullscreen)
-        await settled
-      }
       if (win.isDestroyed()) return false
-      // Opacity is 0 while the fullscreen state is restored and the window is
-      // minimized, so the window manager never paints the desktop or launcher.
+      // Opacity is 0 while the window is minimized, so the window manager
+      // never paints the desktop or launcher. Keep the fullscreen state until
+      // restoreMetroXAfterGame explicitly restores it: restoring the previous
+      // windowed size here left the minimized window one taskbar click away
+      // from showing a smaller MetroX on top of the game.
       win.minimize()
       await sleepFor(40)
       if (!win.isDestroyed()) {

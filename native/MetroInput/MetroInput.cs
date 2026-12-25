@@ -967,6 +967,59 @@ namespace MetroInput
         private static DateTime lastPadEmit = DateTime.MinValue;
         private static string pendingProfileId = null;
         private static string pendingProfileName = null;
+        private static bool toggleComboLatch = false;
+        private static bool toggleComboFired = false;
+        private static DateTime toggleComboSince = DateTime.MinValue;
+
+        // Clicking both sticks (L3 + R3) while a ReComp session is running asks
+        // Metro to switch between the game's controller profile and the
+        // launcher mouse-and-keys profile. The combo is only emitted after a
+        // short hold so a quick stick click never toggles it by accident.
+        private static bool UpdateToggleCombo(InputState state)
+        {
+            bool held = state != null && state.Buttons.Contains("L3") && state.Buttons.Contains("R3");
+            if (!held)
+            {
+                toggleComboLatch = false;
+                toggleComboFired = false;
+                toggleComboSince = DateTime.MinValue;
+                return false;
+            }
+            if (!toggleComboLatch)
+            {
+                toggleComboLatch = true;
+                toggleComboFired = false;
+                toggleComboSince = DateTime.UtcNow;
+            }
+            else if (!toggleComboFired && (DateTime.UtcNow - toggleComboSince).TotalMilliseconds >= 300)
+            {
+                toggleComboFired = true;
+                Out.Emit(new Dictionary<string, object>
+                {
+                    { "type", "hotkey" },
+                    { "name", "toggle-launcher" },
+                });
+            }
+            return true;
+        }
+
+        private static InputState WithoutButtons(InputState state, params string[] names)
+        {
+            var copy = new InputState
+            {
+                LeftX = state.LeftX,
+                LeftY = state.LeftY,
+                RightX = state.RightX,
+                RightY = state.RightY,
+                LeftTrigger = state.LeftTrigger,
+                RightTrigger = state.RightTrigger,
+            };
+            foreach (string name in state.Buttons)
+            {
+                if (Array.IndexOf(names, name) < 0) copy.Buttons.Add(name);
+            }
+            return copy;
+        }
 
         private static int Main(string[] args)
         {
@@ -1057,10 +1110,12 @@ namespace MetroInput
                 if (pad != null)
                 {
                     InputState state = ReadState(pad);
-                    Mapper.Tick(state, true, dt);
+                    bool combo = UpdateToggleCombo(state);
+                    Mapper.Tick(combo ? WithoutButtons(state, "L3", "R3") : state, true, dt);
                 }
                 else
                 {
+                    UpdateToggleCombo(null);
                     Mapper.Tick(null, false, dt);
                 }
             }
@@ -1306,7 +1361,8 @@ namespace MetroInput
             else if (type == "input" && simulate)
             {
                 InputState state = ParseInputState(command);
-                Mapper.Tick(state, true, 0.008);
+                bool combo = UpdateToggleCombo(state);
+                Mapper.Tick(combo ? WithoutButtons(state, "L3", "R3") : state, true, 0.008);
             }
             else if (type == "test-guide" && testGuide)
             {
@@ -1406,9 +1462,10 @@ namespace MetroInput
             bool wantVirtual = next != null && string.Equals(next.virtualController, "xbox360", StringComparison.OrdinalIgnoreCase);
             if (wantVirtual)
             {
-                List<int> before = simulate ? null : ListGamepadIds();
+                bool hadVirtual = OutputBridge.VirtualActive;
+                List<int> before = simulate || hadVirtual ? null : ListGamepadIds();
                 bool ok = OutputBridge.EnsureVirtual(simulate);
-                if (ok && !simulate && before != null) DiscoverVirtualPad(before);
+                if (ok && !simulate && before != null && !hadVirtual) DiscoverVirtualPad(before);
             }
             else
             {

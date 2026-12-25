@@ -529,6 +529,15 @@ const browserApi: LauncherAPI = {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next))
     return next
   },
+  getRetroAchievementsSettings: async () => ({ enabled: false, username: '', apiKey: '' }),
+  saveRetroAchievementsSettings: async () => ({
+    ok: false,
+    error: 'RetroAchievements sync is only available in the desktop app.',
+  }),
+  testRetroAchievements: async () => ({
+    ok: false,
+    error: 'RetroAchievements sync is only available in the desktop app.',
+  }),
   getNativeControllerState: async (): Promise<NativeControllerState> => ({ connected: false }),
   setControllerBridgeActive: async () => false,
   onNativeControllerState: () => () => undefined,

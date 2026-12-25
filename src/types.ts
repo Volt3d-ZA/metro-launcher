@@ -77,9 +77,31 @@ export interface Achievement {
   unlockedAt?: string
   auto?: boolean
   autoKey?: string
-  source?: 'steam' | 'emulator'
+  source?: 'steam' | 'emulator' | 'retroachievements'
   apiName?: string
   hidden?: boolean
+  points?: number
+  iconUrl?: string
+  lockedIconUrl?: string
+}
+
+export interface RetroAchievementsSettings {
+  enabled: boolean
+  username: string
+  apiKey: string
+}
+
+export interface RetroAchievementsLink {
+  gameId: number
+  title?: string
+  consoleId?: number
+  consoleName?: string
+  imageIcon?: string
+  iconUrl?: string
+  numAchievements?: number
+  /** True when matched from the game's title/platform, false for a manual game ID. */
+  auto?: boolean
+  matchedAt?: string
 }
 
 export interface WishlistItem {
@@ -245,8 +267,10 @@ export interface Game {
   /** Native PlayStation (DualShock / DualSense) support from Steam. */
   playstationSupport?: boolean
   steamAppId?: number
-  achievementSource?: 'steam' | 'emulator' | 'schema'
+  achievementSource?: 'steam' | 'emulator' | 'retroachievements' | 'schema'
   achievementSteamId?: string
+  /** Optional RetroAchievements link/progress for ReComp entries. */
+  retroAchievements?: RetroAchievementsLink
   steamLinked?: boolean
   lastAchievementSync?: string
 }
@@ -434,6 +458,13 @@ export interface LauncherAPI {
   lookupSteamGame: (title: string) => Promise<CoverArtResult>
   syncAchievements: (profileId?: string, gameId?: string) => Promise<AchievementSyncResult>
   getAchievementStatus: () => Promise<AchievementStatus>
+  getRetroAchievementsSettings: () => Promise<RetroAchievementsSettings>
+  saveRetroAchievementsSettings: (
+    input: RetroAchievementsSettings,
+  ) => Promise<{ ok: boolean; settings?: RetroAchievementsSettings; error?: string }>
+  testRetroAchievements: (
+    input?: Partial<RetroAchievementsSettings>,
+  ) => Promise<{ ok: boolean; error?: string; consoles?: number }>
   onAchievementUnlocked: (callback: (event: AchievementUnlockEvent) => void) => () => void
   launchGame: (
     profileId: string,

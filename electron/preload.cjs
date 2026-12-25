@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('launcher', {
   lookupSteamGame: (title) => ipcRenderer.invoke('steam:lookup', title),
   syncAchievements: (profileId, gameId) => ipcRenderer.invoke('achievements:sync', profileId, gameId),
   getAchievementStatus: () => ipcRenderer.invoke('achievements:status'),
+  getRetroAchievementsSettings: () => ipcRenderer.invoke('ra:get-settings'),
+  saveRetroAchievementsSettings: (input) => ipcRenderer.invoke('ra:save-settings', input),
+  testRetroAchievements: (input) => ipcRenderer.invoke('ra:test', input),
   onAchievementUnlocked: (callback) => {
     const listener = (_event, payload) => callback(payload)
     ipcRenderer.on('achievement:unlocked', listener)
@@ -88,6 +91,7 @@ contextBridge.exposeInMainWorld('launcher', {
     return () => ipcRenderer.removeListener('controller:native-state', listener)
   },
   simulateNativePad: (input) => ipcRenderer.invoke('controller:test-pad', input),
+  testInputHotkey: (name) => ipcRenderer.invoke('controller:test-hotkey', name),
   logGamepad: (message) => ipcRenderer.invoke('gamepad:log', message),
   requestPlayStationHid: () => ipcRenderer.invoke('hid:request-playstation'),
   getInputConfig: () => ipcRenderer.invoke('input:get-config'),

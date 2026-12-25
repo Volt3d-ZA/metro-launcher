@@ -104,6 +104,43 @@ function makeProfile(id, name, template) {
   }
 }
 
+// Built-in mapping for ReComp launcher windows: the controller acts like a
+// mouse and keyboard (cursor on both sticks, A/RT click, B/Back closes,
+// D-pad arrows, Start/X confirm, LB/RB scroll). L3/R3 stay free for the
+// click-both-sticks toggle back to the game's own profile. The virtual pad
+// setting follows the game's profile so switching never disconnects and
+// reconnects the virtual controller mid-game.
+function launcherProfile(baseProfile) {
+  const base = baseProfile && typeof baseProfile === 'object' ? baseProfile : {}
+  const buttons = {}
+  for (const input of INPUT_BUTTONS) buttons[input] = binding('none')
+  buttons.A = binding('mouse', 'left')
+  buttons.B = binding('key', 'ESC')
+  buttons.X = binding('key', 'ENTER')
+  buttons.Y = binding('key', 'TAB')
+  buttons.Start = binding('key', 'ENTER')
+  buttons.Back = binding('key', 'ESC')
+  buttons.LB = binding('mouse', 'wheelUp')
+  buttons.RB = binding('mouse', 'wheelDown')
+  buttons.Up = binding('key', 'UP')
+  buttons.Down = binding('key', 'DOWN')
+  buttons.Left = binding('key', 'LEFT')
+  buttons.Right = binding('key', 'RIGHT')
+  return {
+    id: `${String(base.id || 'game')}::launcher`,
+    name: 'Launcher (Mouse & Keys)',
+    template: 'custom',
+    virtualController: base.virtualController === 'none' ? 'none' : 'xbox360',
+    buttons,
+    leftStick: { mode: 'mouse', deadzone: 0.2, sensitivity: 0.55, keys: { up: '', down: '', left: '', right: '' } },
+    rightStick: { mode: 'mouse', deadzone: 0.16, sensitivity: 1.2, keys: { up: '', down: '', left: '', right: '' } },
+    leftTrigger: { mode: 'mouseRight', key: '', threshold: 0.35 },
+    rightTrigger: { mode: 'mouseLeft', key: '', threshold: 0.35 },
+    shiftButton: 'none',
+    shiftButtons: {},
+  }
+}
+
 function createDefaultConfig() {
   return {
     version: 1,
@@ -773,7 +810,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     if (activeSession) stopInputSessionSync(activeSession)
   }
 
-  async function startInputSession({ profile, gameId, gameTitle }) {
+  async function startInputSession({ profile, gameId, gameTitle, onHotkey }) {
     if (!profile || !fs.existsSync(helperPath())) {
       if (!fs.existsSync(helperPath())) logLine('[metro-input] native helper is missing; launching without mapping')
       return null
@@ -799,6 +836,9 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       hiddenDevices: [],
       cloakedByUs: false,
       events: [],
+      hotkeys: [],
+      mode: 'game',
+      onHotkey: typeof onHotkey === 'function' ? onHotkey : null,
       errors: [],
       stderr: '',
       ready: null,
@@ -835,13 +875,26 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
           resolveReady(message)
         }
       } else if (message.type === 'status') {
-        if (message.profileId === profile.id) {
-          session.status = message
-          session.virtual = Boolean(message.virtual)
-          session.vigem = Boolean(message.vigem)
-          session.slot = Number.isInteger(message.slot) ? message.slot : null
-          session.controller = message.controller ?? null
-          resolveStatus(message)
+        // Status is also emitted after a live profile switch (for example to
+        // the ReComp launcher mapping), so follow the helper's current mode
+        // instead of only accepting the profile that started the session.
+        session.status = message
+        if (typeof message.profileId === 'string' && message.profileId) session.profileId = message.profileId
+        if (typeof message.profileName === 'string' && message.profileName) session.profileName = message.profileName
+        session.virtual = Boolean(message.virtual)
+        session.vigem = Boolean(message.vigem)
+        session.slot = Number.isInteger(message.slot) ? message.slot : null
+        session.controller = message.controller ?? null
+        resolveStatus(message)
+      } else if (message.type === 'hotkey') {
+        session.hotkeys.push(message)
+        if (session.hotkeys.length > 20) session.hotkeys.shift()
+        if (session.onHotkey) {
+          try {
+            session.onHotkey(message)
+          } catch (error) {
+            logLine(`[metro-input] hotkey handler failed: ${error?.message || error}`)
+          }
         }
       } else if (message.type === 'controller') {
         session.controller = message.connected ? message.name ?? null : null
@@ -924,6 +977,28 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     return session
   }
 
+  // Switches an already-running helper to another mapping without restarting
+  // it, so the virtual pad slot and HidHide state stay intact. Used for the
+  // ReComp launcher mouse-and-keys toggle and its automatic return to game
+  // controls once the launcher hands off to the game.
+  function applySessionProfile(session, profile) {
+    if (!session || session.stopping || !profile || !session.child) return false
+    if (session.child.exitCode !== null) return false
+    try {
+      session.child.stdin.write(
+        JSON.stringify({
+          type: 'configure',
+          profile: helperProfile(profile),
+          profileId: profile.id,
+          profileName: profile.name,
+        }) + '\n',
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+
   function getActiveSessionInfo() {
     const session = activeSession
     if (!session) return null
@@ -932,6 +1007,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       gameTitle: session.gameTitle,
       profileId: session.profileId,
       profileName: session.profileName,
+      mode: session.mode || 'game',
       virtual: session.virtual,
       vigem: session.vigem,
       slot: session.slot,
@@ -968,6 +1044,8 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     resolveProfileForGame: resolveLaunchProfile,
     startInputSession,
     stopInputSession,
+    applySessionProfile,
+    launcherProfile,
     stopAllSync,
     getActiveSessionInfo,
     configurePadBridge,

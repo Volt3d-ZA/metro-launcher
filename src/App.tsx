@@ -1994,9 +1994,14 @@ function SettingsPage({
   metroXOpen: boolean
   onInputConfigChange: (config: InputConfig) => void
 }) {
-  const [activeTab, setActiveTab] = useState<'system' | 'storage' | 'savebackup' | 'controllers'>(
-    'system',
-  )
+  const [activeTab, setActiveTab] = useState<
+    'system' | 'storage' | 'savebackup' | 'controllers' | 'achievements'
+  >('system')
+  const [raEnabled, setRaEnabled] = useState(false)
+  const [raUsername, setRaUsername] = useState('')
+  const [raApiKey, setRaApiKey] = useState('')
+  const [raBusy, setRaBusy] = useState(false)
+  const [raMessage, setRaMessage] = useState('')
   const [runOnStartup, setRunOnStartup] = useState(false)
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
@@ -2031,6 +2036,72 @@ function SettingsPage({
       unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getRetroAchievementsSettings()
+      .then((settings) => {
+        if (cancelled || !settings) return
+        setRaEnabled(Boolean(settings.enabled))
+        setRaUsername(settings.username || '')
+        setRaApiKey(settings.apiKey || '')
+      })
+      .catch(() => {
+        /* keep defaults */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const saveRetroAchievements = async () => {
+    setRaBusy(true)
+    setRaMessage('')
+    try {
+      const result = await api.saveRetroAchievementsSettings({
+        enabled: raEnabled,
+        username: raUsername.trim(),
+        apiKey: raApiKey.trim(),
+      })
+      if (!result.ok || !result.settings) {
+        setRaMessage(result.error || 'Could not save RetroAchievements settings.')
+        return
+      }
+      setRaEnabled(Boolean(result.settings.enabled))
+      setRaUsername(result.settings.username)
+      setRaApiKey(result.settings.apiKey)
+      setRaMessage(
+        result.settings.enabled && result.settings.username && result.settings.apiKey
+          ? 'RetroAchievements sync saved. Use SYNC ACHIEVEMENTS on a ReComp to import its list and your progress.'
+          : 'RetroAchievements settings saved.',
+      )
+    } catch {
+      setRaMessage('Could not save RetroAchievements settings.')
+    } finally {
+      setRaBusy(false)
+    }
+  }
+
+  const testRetroAchievements = async () => {
+    setRaBusy(true)
+    setRaMessage('')
+    try {
+      const result = await api.testRetroAchievements({
+        username: raUsername.trim(),
+        apiKey: raApiKey.trim(),
+      })
+      setRaMessage(
+        result.ok
+          ? `Connected to RetroAchievements as ${raUsername.trim()}.`
+          : result.error || 'Could not connect to RetroAchievements.',
+      )
+    } catch {
+      setRaMessage('Could not connect to RetroAchievements.')
+    } finally {
+      setRaBusy(false)
+    }
+  }
 
   const checkForUpdates = async () => {
     setUpdateBusy(true)
@@ -2330,7 +2401,90 @@ function SettingsPage({
           >
             SAVE BACKUP
           </button>
+          <button
+            className={`settings-tab ${activeTab === 'achievements' ? 'active' : ''}`}
+            onClick={() => setActiveTab('achievements')}
+          >
+            ACHIEVEMENTS
+          </button>
         </aside>
+        {activeTab === 'achievements' && (
+          <section className="settings-card ra-settings-card">
+            <h2>RETROACHIEVEMENTS</h2>
+            <p className="muted-copy settings-copy">
+              Optionally import real achievement lists and your progress for ReComp games from
+              RetroAchievements. Enter the username and Web API key from your
+              retroachievements.org account settings. Metro only reads progress from
+              retroachievements.org; the ReComp itself must include RetroAchievements support for
+              unlocks to happen in game.
+            </p>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className={raEnabled ? 'primary-button' : 'secondary-button'}
+                onClick={() => {
+                  setRaEnabled((current) => !current)
+                  setRaMessage('')
+                }}
+              >
+                {raEnabled ? 'RETROACHIEVEMENTS SYNC: ON' : 'RETROACHIEVEMENTS SYNC: OFF'}
+              </button>
+            </div>
+            <div className="ra-settings-fields">
+              <label className="field">
+                <span>RETROACHIEVEMENTS USERNAME</span>
+                <input
+                  value={raUsername}
+                  onChange={(event) => {
+                    setRaUsername(event.target.value)
+                    setRaMessage('')
+                  }}
+                  placeholder="Your retroachievements.org username"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="field">
+                <span>WEB API KEY</span>
+                <input
+                  type="password"
+                  value={raApiKey}
+                  onChange={(event) => {
+                    setRaApiKey(event.target.value)
+                    setRaMessage('')
+                  }}
+                  placeholder="From retroachievements.org/settings"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+            </div>
+            <div className="settings-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void saveRetroAchievements()}
+                disabled={raBusy}
+              >
+                {raBusy ? 'WORKING...' : 'SAVE RETROACHIEVEMENTS'}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void testRetroAchievements()}
+                disabled={raBusy || !raUsername.trim() || !raApiKey.trim()}
+              >
+                TEST CONNECTION
+              </button>
+            </div>
+            {raMessage && <p className="field-hint ra-settings-message">{raMessage}</p>}
+            <p className="field-hint">
+              ReComps are matched to RetroAchievements by title and original platform. If a game
+              matches the wrong set or is not found, open EDIT RECOMP, enter its RetroAchievements
+              game ID, save, then use SYNC ACHIEVEMENTS in the library panel.
+            </p>
+          </section>
+        )}
         {activeTab === 'controllers' && (
           <div className="settings-card-stack">
             <section className="settings-card">
@@ -3856,13 +4010,15 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
   const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length
   const percent = achievements.length ? Math.round((unlocked / achievements.length) * 100) : 0
   const sourceLabel =
-    game.achievementSource === 'emulator'
-      ? 'LOCAL EMULATOR'
-      : game.achievementSource === 'steam'
-        ? 'STEAM'
-        : game.achievementSource === 'schema'
-          ? ''
-          : null
+    game.achievementSource === 'retroachievements'
+      ? 'RETROACHIEVEMENTS'
+      : game.achievementSource === 'emulator'
+        ? 'LOCAL EMULATOR'
+        : game.achievementSource === 'steam'
+          ? 'STEAM'
+          : game.achievementSource === 'schema'
+            ? ''
+            : null
 
   return (
     <section className="panel">
@@ -3888,7 +4044,8 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
 
       {achievements.length === 0 ? (
         <p className="muted-copy achievement-empty">
-          No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam data.
+          No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam, emulator, or
+          RetroAchievements data.
         </p>
       ) : (
         <div className="achievement-list">
@@ -3896,13 +4053,25 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
             const isAuto = Boolean(achievement.auto)
             const isImported = Boolean(achievement.source)
             const hidden = Boolean(achievement.hidden && !achievement.unlockedAt)
+            const badgeUrl =
+              isImported && !hidden
+                ? achievement.unlockedAt
+                  ? achievement.iconUrl
+                  : achievement.lockedIconUrl || achievement.iconUrl
+                : undefined
             return (
               <div key={achievement.id} className={`achievement-row ${achievement.unlockedAt ? 'unlocked' : ''}`}>
-                {isImported ? (
+                {badgeUrl ? (
+                  <img
+                    className={`achievement-icon achievement-badge ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
+                    src={badgeUrl}
+                    alt=""
+                    loading="lazy"
+                  />
+                ) : isImported ? (
                   <span
                     className={`achievement-icon ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
-                    aria-hidden="true"
-                  >
+                    aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
                       <path d="M8 6H5v2a3 3 0 0 0 3 3" />
@@ -3928,6 +4097,7 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
                   <div className="achievement-title">
                     <strong>{hidden ? 'Hidden achievement' : achievement.name}</strong>
                     {isAuto && <em>AUTO</em>}
+                    {(achievement.points ?? 0) > 0 && <em>{achievement.points} PTS</em>}
                   </div>
                   {!hidden && achievement.description && <p>{achievement.description}</p>}
                   {hidden && <p>Unlock this achievement to reveal its details.</p>}
