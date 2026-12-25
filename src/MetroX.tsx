@@ -12,7 +12,7 @@ import {
   metroXAccentDefinition,
   saveMetroXPreferences,
 } from './metrox-prefs'
-import type { MetroXPreferences } from './metrox-prefs'
+import type { MetroXGameBackground, MetroXPreferences } from './metrox-prefs'
 import type { ThemeId } from './themes'
 import type { Achievement, Game, LaunchResult, RunningGame } from './types'
 
@@ -69,32 +69,57 @@ function driveLetterForPath(path?: string) {
   return match ? `${match[1].toUpperCase()}:` : '—'
 }
 
-function backgroundShot(game: Game, backgroundIndex?: number | 'cover') {
-  if (backgroundIndex === 'cover') return game.coverUrl || game.screenshots?.[0]
+type ResolvedBackground =
+  | { kind: 'screenshot' | 'wide' | 'portrait'; url: string }
+  | { kind: 'none'; url: '' }
+
+// Picks the fullscreen backdrop for a game. A numeric selection is a sneak-peek
+// screenshot; `'wide'` is the game's 16:9 widescreen art (the old `'cover'`
+// selection migrates to it). Games without a 16:9 variant still fall back to
+// the portrait original cover or their first screenshot.
+function resolveBackground(
+  game: Game,
+  backgroundIndex?: MetroXGameBackground,
+): ResolvedBackground {
+  if (backgroundIndex === 'wide') {
+    if (game.wideArtUrl) return { kind: 'wide', url: game.wideArtUrl }
+    if (game.coverUrl) return { kind: 'portrait', url: game.coverUrl }
+    const shot = game.screenshots?.[0]
+    return shot ? { kind: 'screenshot', url: shot } : { kind: 'none', url: '' }
+  }
   if (typeof backgroundIndex === 'number') {
     const selected = game.screenshots?.[backgroundIndex]
-    if (selected) return selected
+    if (selected) return { kind: 'screenshot', url: selected }
   }
-  return game.screenshots?.[0]
+  if (game.screenshots?.[0]) return { kind: 'screenshot', url: game.screenshots[0] }
+  if (game.wideArtUrl) return { kind: 'wide', url: game.wideArtUrl }
+  if (game.coverUrl) return { kind: 'portrait', url: game.coverUrl }
+  return { kind: 'none', url: '' }
 }
 
-function artStyle(game: Game, wide: boolean, backgroundIndex?: number | 'cover'): CSSProperties {
-  const shot = backgroundShot(game, backgroundIndex)
-  if (shot) {
-    // The original cover is a portrait (2:3) image; fitting it contained
-    // means the whole cover stays visible instead of being zoom-cropped.
-    const isCover = backgroundIndex === 'cover' && Boolean(game.coverUrl)
+function artStyle(
+  game: Game,
+  wide: boolean,
+  backgroundIndex?: MetroXGameBackground,
+): CSSProperties {
+  const background = resolveBackground(game, backgroundIndex)
+  if (background.kind === 'portrait') {
+    // Fallback for games without widescreen art: keep the portrait cover whole.
     return {
-      backgroundImage: `url("${shot}")`,
-      backgroundSize: isCover ? 'contain' : 'cover',
+      backgroundImage: `url("${background.url}")`,
+      backgroundSize: 'contain',
       backgroundPosition: 'center',
       backgroundRepeat: 'no-repeat',
     }
   }
-  if (game.coverUrl) {
+  if (background.url) {
+    // Screenshots and the 16:9 widescreen variant fill the backdrop. `cover`
+    // scales and crops the art to the monitor's aspect ratio: exact 16:9
+    // screens show the whole variant, ultrawide screens crop top and bottom,
+    // and taller 16:10 / 4:3 screens crop the sides.
     return {
-      backgroundImage: `url("${game.coverUrl}")`,
-      backgroundSize: 'contain',
+      backgroundImage: `url("${background.url}")`,
+      backgroundSize: 'cover',
       backgroundPosition: 'center',
       backgroundRepeat: 'no-repeat',
     }
@@ -702,7 +727,9 @@ export default function MetroX({
     const target = games.find((entry) => entry.id === gameId)
     const hasAchievements = (target?.achievements?.length ?? 0) > 0
     const hasShots =
-      (target?.screenshots?.filter(Boolean).length ?? 0) > 0 || Boolean(target?.coverUrl)
+      (target?.screenshots?.filter(Boolean).length ?? 0) > 0 ||
+      Boolean(target?.wideArtUrl) ||
+      Boolean(target?.coverUrl)
     setDetailsRailFocus({
       achievements: 0,
       shots: 0,
@@ -1000,8 +1027,13 @@ export default function MetroX({
     const achRail = achRailRef.current
     const shotRail = shotRailRef.current
     if (!achRail && !shotRail) return null
-    if (!achRail) return 'shots'
-    if (!shotRail) return 'achievements'
+    // An empty rail (for example a game with no achievements yet) is not a
+    // navigable rail; the portrait-cover fallback counts as a shots card.
+    const hasAchievements = Boolean(achRail && achRail.children.length > 0)
+    const hasShots = Boolean(shotRail && shotRail.children.length > 0)
+    if (!hasAchievements && !hasShots) return null
+    if (!hasAchievements || !achRail) return 'shots'
+    if (!hasShots || !shotRail) return 'achievements'
     if (!scroller) return 'achievements'
     const view = scroller.getBoundingClientRect()
     const visibleShare = (rail: HTMLElement) => {
@@ -1059,11 +1091,13 @@ export default function MetroX({
     return true
   }
 
-  // X / Square on the focused sneak peek (or the original cover entry) makes
-  // it this game's MetroX backdrop.
-  const setDetailsBackground = (index: number | 'cover') => {
+  // X / Square on the focused sneak peek (or the 16:9 widescreen variant entry)
+  // makes it this game's MetroX backdrop.
+  const setDetailsBackground = (index: MetroXGameBackground) => {
     if (!detailsGame) return false
-    if (index !== 'cover') {
+    if (index === 'wide') {
+      if (!detailsGame.wideArtUrl && !detailsGame.coverUrl) return false
+    } else {
       const shot = detailsGame.screenshots?.[index]
       if (!shot) return false
     }
@@ -1076,10 +1110,10 @@ export default function MetroX({
     return true
   }
 
-  // Rail indices that point past the displayed sneak peeks select the
-  // original cover art instead of a screenshot.
-  const selectionForRailIndex = (index: number) =>
-    index >= Math.min(detailsShots.length, 3) ? 'cover' : index
+  // Rail indices past the displayed sneak peeks select the game's 16:9
+  // widescreen variant (or the portrait cover fallback) instead of a screenshot.
+  const selectionForRailIndex = (index: number): MetroXGameBackground =>
+    index >= Math.min(detailsShots.length, 3) ? 'wide' : index
 
   const controller = useMetroXGamepad((action) => {
     if (detailsGame || detailsClosingId) {
@@ -1362,11 +1396,10 @@ export default function MetroX({
   const detailsBackgroundIndex = detailsPageGame
     ? preferences.gameBackgrounds[detailsPageGame.id]
     : undefined
-  const detailsBackgroundIsCover = Boolean(
-    detailsPageGame &&
-      detailsBackgroundIndex === 'cover' &&
-      detailsPageGame.coverUrl,
-  )
+  const detailsBackground = detailsPageGame
+    ? resolveBackground(detailsPageGame, detailsBackgroundIndex)
+    : null
+  const detailsBackgroundIsPortrait = detailsBackground?.kind === 'portrait'
   const detailsSourceLabel =
     detailsPageGame?.achievementSource === 'emulator'
       ? 'LOCAL EMULATOR'
@@ -1399,28 +1432,20 @@ export default function MetroX({
           : 'Version detecting…'
   // HOME always shows the recently played game as its fullscreen backdrop,
   // while the library tabs follow the selected shelf game. A sneak peek or the
-  // original cover picked with X / Square in details overrides the default
-  // screenshot for that game.
+  // 16:9 widescreen variant picked with X / Square in details overrides the
+  // default screenshot for that game.
   const backgroundGame =
     tab === 'home' ? homeStats.recentlyPlayed ?? active ?? items[0] ?? null : active ?? null
   const backgroundIndex = backgroundGame
     ? preferences.gameBackgrounds[backgroundGame.id]
     : undefined
-  const backgroundIsCover = Boolean(
-    backgroundGame && backgroundIndex === 'cover' && backgroundGame.coverUrl,
-  )
-  const backgroundSelectedShot =
-    backgroundGame && backgroundIndex !== undefined
-      ? backgroundShot(backgroundGame, backgroundIndex) || ''
-      : ''
-  const backgroundPortrait = Boolean(backgroundGame?.coverUrl) &&
-    (backgroundIsCover ||
-      (!backgroundGame?.screenshots?.length && !backgroundSelectedShot))
-  const ambientImage =
-    (backgroundIsCover ? backgroundGame?.coverUrl : backgroundSelectedShot) ||
-    backgroundGame?.screenshots?.[0] ||
-    backgroundGame?.coverUrl ||
-    ''
+  const backgroundResolved = backgroundGame
+    ? resolveBackground(backgroundGame, backgroundIndex)
+    : null
+  const backgroundPortrait = backgroundResolved?.kind === 'portrait'
+  const backgroundHasArt =
+    backgroundResolved?.kind === 'screenshot' || backgroundResolved?.kind === 'wide'
+  const ambientImage = backgroundResolved?.url ?? ''
   // Fullscreen launch splash: while a game is starting, its own title card
   // (portrait cover over a blurred fill, or its first screenshot / title for
   // games without a cover) fills the whole screen until the game takes over.
@@ -1799,17 +1824,13 @@ export default function MetroX({
       )}
       <div className="metrox-shade" aria-hidden="true" />
 
-      {backgroundGame &&
-        !backgroundIsCover &&
-        (backgroundSelectedShot ||
-          backgroundGame.screenshots?.length ||
-          !backgroundGame.coverUrl) && (
-          <div
-            className="metrox-art"
-            style={artStyle(backgroundGame, true, backgroundIndex)}
-            aria-hidden="true"
-          />
-        )}
+      {backgroundGame && backgroundHasArt && (
+        <div
+          className="metrox-art"
+          style={artStyle(backgroundGame, true, backgroundIndex)}
+          aria-hidden="true"
+        />
+      )}
       {backgroundGame && backgroundPortrait && backgroundGame.coverUrl && (
         <div
           className="metrox-portrait"
@@ -2199,7 +2220,7 @@ export default function MetroX({
           }}
         >
           <div className="metrox-details-backdrop" aria-hidden="true">
-            {detailsBackgroundIsCover && detailsPageGame.coverUrl ? (
+            {detailsBackgroundIsPortrait && detailsPageGame.coverUrl ? (
               <div
                 className="metrox-details-portrait"
                 style={{ backgroundImage: `url("${detailsPageGame.coverUrl}")` }}
@@ -2354,7 +2375,9 @@ export default function MetroX({
                   )}
                 </section>
 
-                {(detailsShots.length > 0 || detailsPageGame.coverUrl) && (
+                {(detailsShots.length > 0 ||
+                  detailsPageGame.wideArtUrl ||
+                  detailsPageGame.coverUrl) && (
                   <section className="metrox-details-section metrox-details-shots">
                     <div className="metrox-details-section-head">
                       <h3>SNEAK PEEKS</h3>
@@ -2387,25 +2410,33 @@ export default function MetroX({
                           </figure>
                         )
                       })}
-                      {detailsPageGame.coverUrl ? (() => {
-                        const coverIndex = Math.min(detailsShots.length, 3)
+                      {detailsPageGame.wideArtUrl || detailsPageGame.coverUrl ? (() => {
+                        const wideIndex = Math.min(detailsShots.length, 3)
                         const focused =
                           detailsRailFocus.active === 'shots' &&
-                          coverIndex === detailsRailFocus.shots
-                        const isBackground = detailsBackgroundIndex === 'cover'
+                          wideIndex === detailsRailFocus.shots
+                        const isBackground = detailsBackgroundIndex === 'wide'
+                        const hasWideVariant = Boolean(detailsPageGame.wideArtUrl)
+                        const artUrl = detailsPageGame.wideArtUrl || detailsPageGame.coverUrl || ''
                         return (
                           <figure
-                            key="cover"
-                            className={`metrox-details-shot-card is-cover${focused ? ' is-focused' : ''}${
+                            key="wide"
+                            className={`metrox-details-shot-card${
+                              hasWideVariant ? ' is-wide' : ' is-cover'
+                            }${focused ? ' is-focused' : ''}${
                               isBackground ? ' is-background' : ''
                             }`}
                             data-focused={focused ? 'true' : undefined}
                             data-background={isBackground ? 'true' : undefined}
-                            data-kind="cover"
+                            data-kind="wide"
                           >
                             <img
-                              src={detailsPageGame.coverUrl}
-                              alt={`${detailsPageGame.title} original cover`}
+                              src={artUrl}
+                              alt={
+                                hasWideVariant
+                                  ? `${detailsPageGame.title} 16:9 widescreen variant`
+                                  : `${detailsPageGame.title} original cover`
+                              }
                             />
                             {isBackground && (
                               <figcaption className="metrox-details-shot-badge">
@@ -2510,7 +2541,10 @@ export default function MetroX({
               <kbd>→</kbd>
               <span>Browse cards</span>
             </span>
-            {controller && detailsShots.length > 0 && (
+            {controller &&
+              (detailsShots.length > 0 ||
+                Boolean(detailsPageGame.wideArtUrl) ||
+                Boolean(detailsPageGame.coverUrl)) && (
               <span
                 className={`metrox-details-hint metrox-details-hint-background${
                   detailsRailFocus.active === 'shots' ? ' is-active' : ''

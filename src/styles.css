@@ -6252,8 +6252,8 @@ input:focus-visible {
   animation: metrox-details-art-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-/* Original cover art selected as the game's background: the same framed
-   portrait presentation as the MetroX backdrop, kept fixed behind the cells. */
+/* Fallback when a game has no 16:9 widescreen art: the portrait original cover
+   is shown in the same framed presentation, kept fixed behind the cells. */
 .metrox-details-portrait {
   position: absolute;
   top: 50%;
@@ -7074,8 +7074,14 @@ input:focus-visible {
   object-fit: cover;
 }
 
-/* The original cover entry in SNEAK PEEKS is a portrait tile so the full box
-   art shows without being cropped into the 16:9 screenshot frame. */
+/* The 16:9 widescreen variant entry in SNEAK PEEKS shares the screenshot
+   frame. Games without widescreen art fall back to a portrait original-cover
+   tile so the full box art shows without being cropped. */
+.metrox-details-shot-card.is-wide {
+  flex: 0 0 clamp(280px, 27vw, 520px);
+  aspect-ratio: 16 / 9;
+}
+
 .metrox-details-shot-card.is-cover {
   flex: 0 0 clamp(170px, 15vw, 270px);
   aspect-ratio: 2 / 3;
