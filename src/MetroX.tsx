@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api } from './api'
+import GamepadIcon from './GamepadIcon'
 import { isMetroInputEnabledForGame } from './input-profiles'
 import type { InputConfig } from './input-profiles'
 import { configureMetroXVibration, configureMetroXVibrationStrength, useMetroXGamepad } from './gamepad'
@@ -1656,8 +1657,8 @@ export default function MetroX({
                   : `Enable Metro Input for ${active.title}`
             }
           >
-            <span className="metrox-input-toggle-dot" aria-hidden="true" />
-            METRO INPUT {activeInputEnabled ? 'ON' : 'OFF'}
+            <GamepadIcon size={22} />
+            <span className="input-toggle-state" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -2510,8 +2511,8 @@ export default function MetroX({
                                   : `Enable Metro Input for ${detailsPageGame.title}`
                             }
                           >
-                            <span className="metrox-input-toggle-dot" aria-hidden="true" />
-                            {detailsInputEnabled ? 'ON' : 'OFF'}
+                            <GamepadIcon size={13} />
+                            <span className="input-toggle-state" aria-hidden="true" />
                           </button>
                         </dd>
                       </div>

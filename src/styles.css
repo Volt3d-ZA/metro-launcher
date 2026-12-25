@@ -10702,29 +10702,37 @@ input:focus-visible {
   }
 }
 
-/* Per-game Metro Input on/off toggle (Metro hero + context menu, MetroX hero
-   + details). Green/blue dot + pill show the effective per-game state. */
-.input-toggle-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 43px;
-  padding: 0 19px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
+/* Per-game Metro Input icon toggle (Metro hero, MetroX hero + details).
+   A gamepad icon button with an active accent + status dot; no text label. */
+.input-toggle-button,
+.metrox-input-toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
   background: rgba(9, 16, 24, 0.6);
-  color: #cbd9e4;
-  font: inherit;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.62);
+  line-height: 0;
   backdrop-filter: blur(10px);
   transition:
     transform 0.16s ease,
     border-color 0.16s ease,
     background 0.16s ease,
     color 0.16s ease;
+}
+
+.input-toggle-button {
+  width: 43px;
+  height: 43px;
+}
+
+.metrox-input-toggle {
+  width: 48px;
+  height: 48px;
+  background: rgba(8, 14, 20, 0.46);
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .input-toggle-button:hover:not(:disabled) {
@@ -10734,74 +10742,26 @@ input:focus-visible {
   color: #fff;
 }
 
-.input-toggle-button.is-on {
-  border-color: rgba(102, 192, 244, 0.55);
-  background: rgba(102, 192, 244, 0.16);
-  color: #e5f6ff;
-}
-
-.input-toggle-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.input-toggle-dot,
-.metrox-input-toggle-dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.34);
-}
-
-.input-toggle-button.is-on .input-toggle-dot,
-.metrox-input-toggle.is-on .metrox-input-toggle-dot,
-.metrox-details-input-toggle.is-on .metrox-input-toggle-dot {
-  background: var(--accent, #66c0f4);
-  box-shadow: 0 0 9px color-mix(in srgb, var(--accent, #66c0f4) 78%, transparent);
-}
-
-.game-context-menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.metrox-input-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  height: 48px;
-  padding: 0 20px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  background: rgba(8, 14, 20, 0.46);
-  color: #fff;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-  white-space: nowrap;
-  backdrop-filter: blur(10px);
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease,
-    background 0.15s ease,
-    transform 0.15s ease;
-}
-
 .metrox-input-toggle:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: #fff;
+}
+
+.input-toggle-button.is-on {
+  border-color: rgba(102, 192, 244, 0.7);
+  background: rgba(102, 192, 244, 0.17);
+  color: #9ee0ff;
 }
 
 .metrox-input-toggle.is-on {
-  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 68%, transparent);
   background: color-mix(in srgb, var(--accent) 17%, rgba(8, 14, 20, 0.5));
   color: var(--accent-bright, #cdeeff);
 }
 
+.input-toggle-button:disabled,
 .metrox-input-toggle:disabled,
 .metrox-details-input-toggle:disabled {
   opacity: 0.45;
@@ -10809,20 +10769,39 @@ input:focus-visible {
   transform: none;
 }
 
+.input-toggle-state {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 2px rgba(9, 16, 24, 0.8);
+  pointer-events: none;
+}
+
+.input-toggle-button.is-on .input-toggle-state,
+.metrox-input-toggle.is-on .input-toggle-state,
+.metrox-details-input-toggle.is-on .input-toggle-state {
+  background: var(--accent, #66c0f4);
+  box-shadow:
+    0 0 8px color-mix(in srgb, var(--accent, #66c0f4) 78%, transparent),
+    0 0 0 2px rgba(9, 16, 24, 0.8);
+}
+
 .metrox-details-input-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.78);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  line-height: 1.2;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.62);
+  line-height: 0;
   cursor: pointer;
   transition:
     border-color 0.15s ease,
@@ -10830,13 +10809,27 @@ input:focus-visible {
     background 0.15s ease;
 }
 
+.metrox-details-input-toggle .input-toggle-state {
+  right: 1px;
+  bottom: 1px;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1.5px rgba(6, 10, 15, 0.85);
+}
+
 .metrox-details-input-toggle:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: #fff;
 }
 
 .metrox-details-input-toggle.is-on {
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent-bright, #cdeeff);
+}
+
+.game-context-menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

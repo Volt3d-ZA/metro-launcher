@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { api } from './api'
 import ControllerDiagnostics from './ControllerDiagnostics'
+import GamepadIcon from './GamepadIcon'
 import {
   isMetroInputEnabledForGame,
   normalizeInputConfig,
@@ -1454,8 +1455,8 @@ export default function App() {
                             : `Enable Metro Input for ${selected.title}`
                       }
                     >
-                      <span className="input-toggle-dot" aria-hidden="true" />
-                      METRO INPUT {selectedInputEnabled ? 'ON' : 'OFF'}
+                      <GamepadIcon size={21} />
+                      <span className="input-toggle-state" aria-hidden="true" />
                     </button>
                     {(() => {
                       if (isGameRunning(selected)) return null
