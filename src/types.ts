@@ -136,6 +136,24 @@ export interface OverlayContext {
   game: OverlayGameContext | null
 }
 
+export interface NativeOverlayState {
+  available: boolean
+  pid: number | null
+  title: string | null
+  injected: boolean
+  injectError: string | null
+  connected: boolean
+  d3d11: boolean
+  present: boolean
+  xinput: number
+  input: boolean
+  visible: boolean
+  drawnCount: number
+  shownCount: number
+  gameId?: string
+  profileId?: string
+}
+
 export interface NativeControllerState {
   connected: boolean
   id?: number
@@ -424,6 +442,7 @@ export interface LauncherAPI {
   simulateGuide: () => Promise<boolean>
   overlay: {
     getContext: () => Promise<OverlayContext>
+    getNativeState: () => Promise<NativeOverlayState>
     close: () => Promise<boolean>
     onContext: (callback: (context: OverlayContext) => void) => () => void
   }

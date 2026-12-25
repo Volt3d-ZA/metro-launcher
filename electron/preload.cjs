@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld('launcher', {
   simulateGuide: () => ipcRenderer.invoke('controller:test-guide'),
   overlay: {
     getContext: () => ipcRenderer.invoke('overlay:get-context'),
+    getNativeState: () => ipcRenderer.invoke('overlay:get-native-state'),
     close: () => ipcRenderer.invoke('overlay:close'),
     onContext: (callback) => {
       const listener = (_event, context) => callback(context)
