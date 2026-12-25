@@ -19,6 +19,9 @@ import type { MetroXGameBackground, MetroXPreferences } from './metrox-prefs'
 import type { ThemeId } from './themes'
 import type { Achievement, Game, LaunchResult, RunningGame } from './types'
 
+const SIDEBAR_ITEMS = [{ id: 'settings', label: 'SETTINGS' }] as const
+type SidebarItemId = (typeof SIDEBAR_ITEMS)[number]['id']
+
 type MetroXFilter = 'all' | 'favorites'
 type MetroXTab = 'home' | MetroXFilter
 type MetroXDetailsRail = 'achievements' | 'shots'
@@ -462,6 +465,8 @@ export default function MetroX({
   const [tab, setTab] = useState<MetroXTab>('home')
   const [activeId, setActiveId] = useState<string | null>(initialGameId)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarFocus, setSidebarFocus] = useState(0)
   const [browseDir, setBrowseDir] = useState<1 | -1>(1)
   // Shelf card currently under the mouse pointer. Pressing d-pad down (or
   // scrolling down) reveals that card's game in the stage details.
@@ -872,6 +877,8 @@ export default function MetroX({
 
   const startLaunch = async (game: Game) => {
     if (launchPhaseRef.current !== 'idle') return
+    setSidebarOpen(false)
+    setSidebarFocus(0)
     const flow = ++launchFlowRef.current
     setLaunchGameId(game.id)
     setLaunchStage('pending')
@@ -964,6 +971,8 @@ export default function MetroX({
   }
 
   const openSettings = () => {
+    setSidebarOpen(false)
+    setSidebarFocus(0)
     dismissDetailsImmediately()
     playMetroXSound('confirm')
     setSettingsOpen(true)
@@ -972,6 +981,32 @@ export default function MetroX({
   const closeSettings = () => {
     setSettingsOpen(false)
     rootRef.current?.focus()
+  }
+
+  const openSidebar = () => {
+    setSidebarFocus(0)
+    setSidebarOpen(true)
+    playMetroXSound('confirm')
+  }
+
+  const closeSidebar = () => {
+    setSidebarOpen(false)
+    setSidebarFocus(0)
+    rootRef.current?.focus()
+  }
+
+  const moveSidebarFocus = (direction: 1 | -1) => {
+    setSidebarFocus((current) => {
+      const count = SIDEBAR_ITEMS.length
+      return (current + direction + count) % count
+    })
+    playMetroXSound('browse')
+  }
+
+  const activateSidebarItem = (itemId: SidebarItemId) => {
+    setSidebarOpen(false)
+    setSidebarFocus(0)
+    if (itemId === 'settings') openSettings()
   }
 
   // Pops the matching hint badge like an Xbox 360 button prompt when its input
@@ -1109,6 +1144,25 @@ export default function MetroX({
     index >= Math.min(detailsShots.length, 3) ? 'wide' : index
 
   const controller = useMetroXGamepad((action) => {
+    // Controller Menu / Start / Options opens or closes the left sidebar.
+    // While the sidebar is open it owns the d-pad and face buttons so it can
+    // be navigated without leaking actions into the shelf, details or settings.
+    if (action.type === 'menu') {
+      if (settingsOpen) return
+      if (sidebarOpen) closeSidebar()
+      else openSidebar()
+      return
+    }
+    if (sidebarOpen) {
+      if (action.type === 'filter' || action.type === 'browse') {
+        moveSidebarFocus(action.direction)
+      } else if (action.type === 'activate') {
+        activateSidebarItem(SIDEBAR_ITEMS[sidebarFocus]?.id ?? 'settings')
+      } else if (action.type === 'exit') {
+        closeSidebar()
+      }
+      return
+    }
     if (detailsGame || detailsClosingId) {
       // The details page is a read-only cells view: d-pad / left stick up
       // flashes back out (scrolling the cells up first if they are scrolled,
@@ -1273,6 +1327,24 @@ export default function MetroX({
       if (event.defaultPrevented || settingsOpen) return
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target && /^(input|textarea|select)$/i.test(target.tagName)) return
+      if (sidebarOpen) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          closeSidebar()
+        } else if (
+          event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown' ||
+          event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight'
+        ) {
+          event.preventDefault()
+          moveSidebarFocus(event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1)
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          activateSidebarItem(SIDEBAR_ITEMS[sidebarFocus]?.id ?? 'settings')
+        }
+        return
+      }
       if (detailsGame || detailsClosingId) {
         // The details page is a read-only peek; up returns to the game shelf,
         // down scrolls the cells, and Escape / Enter / Space close it. While
@@ -1339,7 +1411,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, detailsGame, detailsClosingId])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId])
 
   // Scrolling down while the pointer rests on a game card (shelf or Home)
   // reveals that game's details. Registered natively (passive: false) so the
@@ -1348,7 +1420,7 @@ export default function MetroX({
     const root = rootRef.current
     if (!root) return
     const onWheel = (event: WheelEvent) => {
-      if (settingsOpen || detailsClosingId || event.ctrlKey) return
+      if (settingsOpen || sidebarOpen || detailsClosingId || event.ctrlKey) return
       if (detailsGame) {
         // Native wheel scrolling walks the details cells; wheeling up at the
         // very top returns to the game shelf, mirroring d-pad up.
@@ -2635,6 +2707,72 @@ export default function MetroX({
             </span>
             <span className="metrox-details-hint is-muted">Click outside to close</span>
           </footer>
+        </div>
+      )}
+      {sidebarOpen && (
+        <div className="metrox-sidebar-layer" role="dialog" aria-modal="true" aria-label="MetroX menu">
+          <div className="metrox-sidebar-scrim" onClick={closeSidebar} />
+          <aside className="metrox-sidebar">
+            <div className="metrox-sidebar-head">
+              <span>METROX</span>
+              <strong>MENU</strong>
+            </div>
+            <nav className="metrox-sidebar-items" aria-label="MetroX sidebar">
+              {SIDEBAR_ITEMS.map((item, index) => {
+                const focused = sidebarFocus === index
+                return (
+                  <button
+                    key={item.id}
+                    className={`metrox-sidebar-item${focused ? ' is-focused' : ''}`}
+                    data-focused={focused ? 'true' : undefined}
+                    data-item={item.id}
+                    onClick={() => activateSidebarItem(item.id)}
+                    onMouseEnter={() => setSidebarFocus(index)}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
+                    <span className="metrox-sidebar-item-label">{item.label}</span>
+                    {controller && focused && (
+                      <ControllerGlyph
+                        kind={controller.kind}
+                        button="confirm"
+                        className="metrox-sidebar-item-hint"
+                      />
+                    )}
+                  </button>
+                )
+              })}
+            </nav>
+            {controller && (
+              <div className="metrox-sidebar-foot">
+                <span className="metrox-sidebar-hint">
+                  <ControllerGlyph kind={controller.kind} button="dpadUp" />
+                  <ControllerGlyph kind={controller.kind} button="dpadDown" />
+                  <span>Navigate</span>
+                </span>
+                <span className="metrox-sidebar-hint">
+                  <ControllerGlyph kind={controller.kind} button="confirm" />
+                  <span>Select</span>
+                </span>
+                <span className="metrox-sidebar-hint">
+                  <ControllerGlyph kind={controller.kind} button="back" />
+                  <span>Close</span>
+                </span>
+              </div>
+            )}
+          </aside>
         </div>
       )}
       {settingsOpen && (

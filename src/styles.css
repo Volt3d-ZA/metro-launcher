@@ -10834,3 +10834,175 @@ input:focus-visible {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Controller Menu left sidebar. Opens from the Menu / Start / Options button
+   and owns d-pad navigation while visible. */
+.metrox-sidebar-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: flex;
+  pointer-events: none;
+}
+
+.metrox-sidebar-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 5, 9, 0.58);
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+  animation: metrox-sidebar-scrim-in 0.2s ease both;
+}
+
+.metrox-sidebar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 28vw);
+  min-width: 260px;
+  height: 100%;
+  padding: clamp(22px, 3.2vh, 34px) 18px clamp(18px, 2.5vh, 26px);
+  overflow: hidden;
+  border-right: 1px solid color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.12));
+  background:
+    radial-gradient(
+      360px 260px at 0% 0%,
+      color-mix(in srgb, var(--accent) 18%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(180deg, rgba(8, 14, 20, 0.985), rgba(4, 8, 13, 0.985));
+  box-shadow: 26px 0 70px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  animation: metrox-sidebar-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.metrox-sidebar-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px 12px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.metrox-sidebar-head span {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+}
+
+.metrox-sidebar-head strong {
+  color: #fff;
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.metrox-sidebar-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.metrox-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.metrox-sidebar-item svg {
+  flex: none;
+}
+
+.metrox-sidebar-item:hover,
+.metrox-sidebar-item.is-focused {
+  border-color: color-mix(in srgb, var(--accent) 68%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, 0.04));
+  color: #fff;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 12px 30px rgba(0, 0, 0, 0.28);
+}
+
+.metrox-sidebar-item.is-focused {
+  transform: translateX(3px);
+}
+
+.metrox-sidebar-item-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.metrox-sidebar-item-hint {
+  margin-left: auto;
+}
+
+.metrox-sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  margin-top: auto;
+  padding: 16px 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.metrox-sidebar-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metrox-sidebar-hint > span {
+  margin-left: 2px;
+}
+
+.metrox[data-motion='calm'] .metrox-sidebar,
+.metrox[data-motion='calm'] .metrox-sidebar-scrim {
+  animation: none;
+}
+
+@keyframes metrox-sidebar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes metrox-sidebar-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
