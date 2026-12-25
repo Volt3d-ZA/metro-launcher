@@ -6020,8 +6020,15 @@ input:focus-visible {
     background 0.18s ease;
 }
 
-.metrox-home-game-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+.metrox-home-game-card:hover,
+.metrox-home-game-card.is-home-focused {
+  border-color: color-mix(in srgb, var(--accent) 58%, transparent);
+}
+
+.metrox-home-game-card.is-home-focused {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
 .metrox-home-card-head {
@@ -6063,9 +6070,20 @@ input:focus-visible {
   cursor: pointer;
 }
 
-.metrox-home-game:focus-visible {
+.metrox-home-game:focus-visible,
+.metrox-home-game.is-home-focused {
   outline: 2px solid var(--accent-bright);
   outline-offset: 4px;
+}
+
+.metrox-home-game.is-home-focused .metrox-home-game-art {
+  transform: scale(1.035);
+}
+
+.metrox-home-view .metrox-empty-actions button.is-home-focused {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .metrox-home-game-art {

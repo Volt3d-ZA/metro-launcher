@@ -330,6 +330,7 @@ interface MetroXHomeGameCardProps {
   metric: string
   game: Game | null
   onOpenGame: (game: Game) => void
+  focused?: boolean
 }
 
 function MetroXHomeGameCard({
@@ -338,17 +339,23 @@ function MetroXHomeGameCard({
   metric,
   game,
   onOpenGame,
+  focused = false,
 }: MetroXHomeGameCardProps) {
   return (
-    <article className={`metrox-home-card metrox-home-game-card${game ? '' : ' is-empty'}`}>
+    <article
+      className={`metrox-home-card metrox-home-game-card${game ? '' : ' is-empty'}${
+        focused ? ' is-home-focused' : ''
+      }`}
+    >
       <div className="metrox-home-card-head">
         <span>{label}</span>
         <small>{hint}</small>
       </div>
       {game ? (
         <button
-          className="metrox-home-game"
+          className={`metrox-home-game${focused ? ' is-home-focused' : ''}`}
           data-game-id={game.id}
+          data-home-focused={focused ? 'true' : undefined}
           onClick={() => onOpenGame(game)}
           title={`Open ${game.title} in MetroX`}
         >
@@ -584,6 +591,7 @@ export default function MetroX({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarFocus, setSidebarFocus] = useState(0)
+  const [homeFocusIndex, setHomeFocusIndex] = useState(0)
   const [browseDir, setBrowseDir] = useState<1 | -1>(1)
   // Shelf card currently under the mouse pointer. Pressing d-pad down (or
   // scrolling down) reveals that card's game in the stage details.
@@ -810,6 +818,24 @@ export default function MetroX({
     }
   }, [games])
 
+  const homeRecentFocusIndex = homeStats.recentlyPlayed ? 0 : -1
+  const homeLongestFocusIndex = homeStats.longestPlayed
+    ? homeStats.recentlyPlayed
+      ? 1
+      : 0
+    : -1
+  const homeButtonCount =
+    games.length === 0
+      ? 2
+      : (homeStats.recentlyPlayed ? 1 : 0) + (homeStats.longestPlayed ? 1 : 0)
+  const homeFocusedIndex = Math.min(homeFocusIndex, Math.max(0, homeButtonCount - 1))
+
+  useEffect(() => {
+    setHomeFocusIndex((current) =>
+      Math.max(0, Math.min(current, Math.max(0, homeButtonCount - 1))),
+    )
+  }, [homeButtonCount])
+
   useEffect(() => {
     // METRO is the dashboard theme and does not show the desktop HOME tab.
     if (isMetro && tab === 'home') setTab('pc')
@@ -829,6 +855,7 @@ export default function MetroX({
     }
     setDetailsClosingId(null)
     setDetailsGameId(null)
+    if (tab === 'home') setHomeFocusIndex(0)
   }, [tab])
 
   useEffect(() => {
@@ -939,6 +966,70 @@ export default function MetroX({
     if (!best.url) return
     playMetroXSound('confirm')
     void api.openExternal(best.url)
+  }
+
+  const homeButtonsInView = () => {
+    const container = rootRef.current?.querySelector<HTMLElement>('.metrox-home-view')
+    if (!container) return []
+    return Array.from(container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(
+      (button) => button.getClientRects().length > 0,
+    )
+  }
+
+  const currentHomeButtonIndex = (buttons: HTMLButtonElement[]) => {
+    const domIndex = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (domIndex >= 0) return domIndex
+    return Math.max(
+      0,
+      buttons.findIndex((button) => button.dataset.homeFocused === 'true'),
+    )
+  }
+
+  const moveHomeFocus = (axis: 'x' | 'y', direction: 1 | -1) => {
+    const buttons = homeButtonsInView()
+    if (!buttons.length) return
+    const activeIndex = currentHomeButtonIndex(buttons)
+    const current = buttons[activeIndex]
+    if (!current) return
+    if (buttons.length === 1) {
+      current.focus({ preventScroll: true })
+      setHomeFocusIndex(0)
+      return
+    }
+    const rect = current.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    let bestIndex = -1
+    let bestScore = Number.POSITIVE_INFINITY
+    buttons.forEach((button, index) => {
+      if (index === activeIndex) return
+      const box = button.getBoundingClientRect()
+      const dx = box.left + box.width / 2 - cx
+      const dy = box.top + box.height / 2 - cy
+      const primary = axis === 'x' ? dx * direction : dy * direction
+      if (primary <= 8) return
+      const secondary = axis === 'x' ? Math.abs(dy) : Math.abs(dx)
+      const score = primary + secondary * 2
+      if (score < bestScore) {
+        bestScore = score
+        bestIndex = index
+      }
+    })
+    if (bestIndex < 0) {
+      // No button in that direction: cycle through the available buttons.
+      bestIndex = (activeIndex + direction + buttons.length) % buttons.length
+    }
+    if (bestIndex === activeIndex) return
+    playMetroXSound('browse')
+    setHomeFocusIndex(bestIndex)
+    buttons[bestIndex]?.focus({ preventScroll: true })
+  }
+
+  const activateHomeFocus = () => {
+    const buttons = homeButtonsInView()
+    if (!buttons.length) return
+    const activeIndex = currentHomeButtonIndex(buttons)
+    buttons[activeIndex]?.click()
   }
 
   // HOME's Recently Played / Longest Played cards jump straight to that game
@@ -1461,27 +1552,39 @@ export default function MetroX({
       }
       if (action.type === 'metroInput') return
     }
-    // HOME is a read-only dashboard: browse, launch, and favorite act on the
-    // shelf, so they wait until a library tab is selected again.
-    const idleInHome =
-      tab === 'home' &&
-      (action.type === 'browse' ||
-        action.type === 'activate' ||
-        action.type === 'favorite' ||
-        action.type === 'metroInput')
+    if (tab === 'home' && !settingsOpen) {
+      if (action.type === 'browse') {
+        pulseHint('browse')
+        moveHomeFocus('x', action.direction)
+        return
+      }
+      if (action.type === 'filter') {
+        pulseHint('filter')
+        moveHomeFocus('y', action.direction)
+        return
+      }
+      if (action.type === 'activate') {
+        pulseHint('confirm')
+        activateHomeFocus()
+        return
+      }
+      if (action.type === 'section') {
+        pulseHint('filter')
+        stepFilter(action.direction)
+        return
+      }
+      if (action.type === 'favorite' || action.type === 'metroInput' || action.type === 'exit') return
+    }
     // D-pad / left stick up and down reveal details on the library tabs
-    // (FAVORITES, PC Games, ReComps, Apps); on HOME they stay completely idle.
+    // (FAVORITES, PC GAMES, ReComps, APPS); on HOME they drive home buttons.
     const filterDetailsEnabled = tab !== 'home' && tab !== 'wishlist'
-    const idleFilter = action.type === 'filter' && !filterDetailsEnabled
-    if (!settingsOpen && !idleInHome && !idleFilter) {
+    if (!settingsOpen && action.type !== 'exit') {
       pulseHint(
         action.type === 'activate'
           ? 'confirm'
-          : action.type === 'exit'
-            ? 'back'
-            : action.type === 'filter' || action.type === 'section'
-              ? 'filter'
-              : action.type,
+          : action.type === 'filter' || action.type === 'section'
+            ? 'filter'
+            : action.type,
       )
     }
     if (settingsOpen) {
@@ -1498,12 +1601,10 @@ export default function MetroX({
       }
       return
     }
-    if (idleInHome) return
     if (action.type === 'browse') stepGame(action.direction)
     // With a controller connected, the top filter bar is bumper-only (LB / RB).
     // D-pad / left stick up and down only reveal the hovered game in details
-    // on the library tabs (FAVORITES, PC Games, ReComps, Apps); they stay idle
-    // on HOME.
+    // on the library tabs (FAVORITES, PC GAMES, ReComps, APPS).
     else if (action.type === 'section') stepFilter(action.direction)
     else if (action.type === 'filter') {
       // D-pad / left stick down reveals the card under the mouse pointer on
@@ -1518,9 +1619,9 @@ export default function MetroX({
       if (tab !== 'home' && tab !== 'wishlist' && active) onToggleMetroInput(active)
     } else if (action.type === 'settings') {
       openSettings()
-    } else if (action.type === 'exit') {
-      exitMetroX()
     }
+    // Controller B / Circle does not exit MetroX from the main screens; the
+    // only controller exit is MENU -> EXIT METROX in the sidebar.
   })
 
   useEffect(() => {
@@ -1640,9 +1741,10 @@ export default function MetroX({
         return
       }
       if (event.key === 'Escape') {
+        // Escape opens the Menu sidebar; MetroX itself only exits through
+        // MENU → EXIT METROX (or functional handoffs like adding a game).
         event.preventDefault()
-        pulseHint('back')
-        exitMetroX()
+        openSidebar()
         return
       }
       if (tab === 'wishlist') {
@@ -2094,8 +2196,8 @@ export default function MetroX({
           <h1>YOUR WISHLIST IS EMPTY</h1>
           <p>Add games to your wishlist in Metro and they will show up here with store prices.</p>
           <div className="metrox-empty-actions">
-            <button className="metrox-play" onClick={exitMetroX}>
-              BACK TO METRO
+            <button className="metrox-play" onClick={openSidebar}>
+              OPEN MENU
             </button>
           </div>
         </div>
@@ -2203,8 +2305,8 @@ export default function MetroX({
           <span className="metrox-play-glyph">{filter === 'favorites' ? '↺' : '+'}</span>
           {emptyCopy.primary}
         </button>
-        <button className="metrox-view" onClick={exitMetroX}>
-          BACK TO METRO
+        <button className="metrox-view" onClick={openSidebar}>
+          OPEN MENU
         </button>
       </div>
     </div>
@@ -2227,12 +2329,20 @@ export default function MetroX({
             <h1>YOUR HOME IS EMPTY</h1>
             <p>Add a game installed on this computer to see play stats and trophy activity here.</p>
             <div className="metrox-empty-actions">
-              <button className="metrox-play" onClick={() => onAddGame()}>
+              <button
+                className={`metrox-play${homeFocusedIndex === 0 ? ' is-home-focused' : ''}`}
+                data-home-focused={homeFocusedIndex === 0 ? 'true' : undefined}
+                onClick={() => onAddGame()}
+              >
                 <span className="metrox-play-glyph">+</span>
                 ADD YOUR FIRST GAME
               </button>
-              <button className="metrox-view" onClick={exitMetroX}>
-                BACK TO METRO
+              <button
+                className={`metrox-view${homeFocusedIndex === 1 ? ' is-home-focused' : ''}`}
+                data-home-focused={homeFocusedIndex === 1 ? 'true' : undefined}
+                onClick={openSidebar}
+              >
+                OPEN MENU
               </button>
             </div>
           </div>
@@ -2253,6 +2363,7 @@ export default function MetroX({
                   metric={recentMetric}
                   game={homeStats.recentlyPlayed}
                   onOpenGame={openHomeGame}
+                  focused={homeFocusedIndex === homeRecentFocusIndex}
                 />
                 <MetroXHomeGameCard
                   label="LONGEST PLAYED"
@@ -2260,6 +2371,7 @@ export default function MetroX({
                   metric={longestMetric}
                   game={homeStats.longestPlayed}
                   onOpenGame={openHomeGame}
+                  focused={homeFocusedIndex === homeLongestFocusIndex}
                 />
                 <MetroXHomeTrophyCard
                   period="TROPHIES THIS WEEK"

@@ -191,9 +191,9 @@ interface HapticActuatorLike {
 
 let controllerInputDepth = 0
 let vibrationEnabled = true
-// Controller vibration strength, as a 0..1 motor level (5% => 0.05, 10% => 0.1,
-// 15% => 0.15). It is independent of the interface sound volume and cue levels.
-let vibrationStrength = 0.1
+// Controller navigation rumble strength, as a 0..1 motor level (3% => 0.03).
+// Fixed at 3% for MetroX UI navigation; the strength option is hidden.
+let vibrationStrength = 0.03
 
 /** True while a gamepad callback is dispatching an action (not keyboard/mouse input). */
 export function isMetroXControllerInput() {
@@ -209,13 +209,13 @@ export function configureMetroXVibration(enabled: boolean) {
   }
 }
 
-/** Applies the persisted MetroX vibration strength (5, 10, or 15 percent). */
+/** Applies the MetroX navigation rumble strength (fixed at 3 percent). */
 export function configureMetroXVibrationStrength(value: number) {
   const strength = Number(value)
   vibrationStrength =
     Number.isFinite(strength) && strength > 0 && strength <= 100
       ? strength / 100
-      : 0.1
+      : 0.03
 }
 
 function actuatorForPad(pad: Gamepad): HapticActuatorLike | null {
@@ -272,9 +272,8 @@ function playViaActuator(pad: Gamepad, strength: number) {
 }
 
 /**
- * Rumble every controller at the configured MetroX vibration strength. The
- * strength is the persisted AUDIO option (5%, 10%, or 15%), independent of
- * the interface sound volume and cue levels. Xbox pads use the Gamepad API
+ * Rumble every controller at the fixed MetroX navigation strength (3%),
+ * independent of the interface sound volume and cue levels. Xbox pads use the Gamepad API
  * vibration actuator; PlayStation pads use their HID output reports because
  * Chromium's Windows Gamepad API does not rumble DualSense motors.
  */

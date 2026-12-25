@@ -49,14 +49,11 @@ export const METROX_CARD_SIZES = [
 
 export type MetroXCardSize = (typeof METROX_CARD_SIZES)[number]['id']
 
-// Controller vibration strength, stored as percent motor power. It is
+// Controller navigation rumble strength, stored as percent motor power. It is
 // independent of the interface sound volume and cue levels: every navigation
-// cue rumbles at exactly this percentage.
-export const METROX_VIBRATION_STRENGTHS = [
-  { id: 5, label: '5%' },
-  { id: 10, label: '10%' },
-  { id: 15, label: '15%' },
-] as const
+// cue rumbles at 3%. The strength option is hidden from MetroX settings; older
+// stored strengths (5, 10, 15) are normalized to 3.
+export const METROX_VIBRATION_STRENGTHS = [{ id: 3, label: '3%' }] as const
 
 export type MetroXVibrationStrength = (typeof METROX_VIBRATION_STRENGTHS)[number]['id']
 
@@ -97,7 +94,7 @@ export interface MetroXPreferences {
   soundsEnabled: boolean
   soundVolume: number
   vibrationEnabled: boolean
-  /** Controller vibration strength in percent of motor power (5, 10, or 15). */
+  /** Fixed controller navigation rumble strength in percent (3). */
   vibrationStrength: MetroXVibrationStrength
   /**
    * Per-game MetroX background selection. Numbers keep the original meaning:
@@ -127,7 +124,7 @@ export const DEFAULT_METROX_PREFERENCES: MetroXPreferences = {
   soundsEnabled: true,
   soundVolume: 0.8,
   vibrationEnabled: true,
-  vibrationStrength: 10,
+  vibrationStrength: 3,
   gameBackgrounds: {},
 }
 
