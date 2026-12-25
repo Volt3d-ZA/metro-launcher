@@ -218,6 +218,9 @@ namespace MetroInput
         [DllImport("ViGEmClient.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern uint vigem_target_x360_update(IntPtr client, IntPtr target, XUSB_REPORT report);
 
+        [DllImport("ViGEmClient.dll", CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint vigem_target_x360_get_user_index(IntPtr client, IntPtr target, out uint userIndex);
+
         [StructLayout(LayoutKind.Sequential)]
         public struct INPUT
         {
@@ -807,6 +810,8 @@ namespace MetroInput
         private static DateTime lastConnectAttempt = DateTime.MinValue;
         private static bool connectFailedLogged = false;
 
+        public static uint VirtualUserIndex = uint.MaxValue;
+
         public static bool VirtualActive { get { return target != IntPtr.Zero; } }
         public static bool DriverConnected { get { return client != IntPtr.Zero; } }
 
@@ -858,6 +863,38 @@ namespace MetroInput
             {
                 var neutral = new XUSB_REPORT();
                 Native.vigem_target_x360_update(client, target, neutral);
+                // Wait for Windows to assign the virtual pad an XInput user
+                // index before Metro launches the game. FromSoftware titles
+                // (Elden Ring, Sekiro, Dark Souls) only look for XInput pads
+                // during startup and ignore pads that enumerate too late.
+                uint assigned = uint.MaxValue;
+                DateTime slotDeadline = DateTime.UtcNow.AddMilliseconds(2500);
+                while (DateTime.UtcNow < slotDeadline)
+                {
+                    uint slot = uint.MaxValue;
+                    uint slotError = Native.vigem_target_x360_get_user_index(client, target, out slot);
+                    if (slotError == VIGEM_NONE && slot < 4)
+                    {
+                        assigned = slot;
+                        break;
+                    }
+                    Thread.Sleep(20);
+                }
+                VirtualUserIndex = assigned;
+                if (assigned == 0)
+                {
+                    Out.Log("ViGEmBus virtual Xbox 360 controller ready at XInput slot 0.");
+                }
+                else if (assigned < 4)
+                {
+                    Out.Log("ViGEmBus virtual Xbox 360 controller is at XInput slot " + assigned + " (slot 0 is occupied; FromSoftware games may ignore slot " + assigned + ").");
+                }
+                else
+                {
+                    Out.Log("ViGEmBus virtual Xbox 360 controller did not report an XInput slot within 2.5 s.");
+                }
+                // Let the XInput slot settle before the game process starts.
+                Thread.Sleep(120);
             }
             return added;
         }
@@ -875,6 +912,7 @@ namespace MetroInput
                 Native.vigem_target_free(target);
                 target = IntPtr.Zero;
             }
+            VirtualUserIndex = uint.MaxValue;
         }
 
         public static void UpdateVirtual(XUSB_REPORT report)
@@ -1386,6 +1424,7 @@ namespace MetroInput
                 { "mapping", next != null },
                 { "virtual", OutputBridge.VirtualActive },
                 { "vigem", OutputBridge.DriverConnected },
+                { "slot", (OutputBridge.VirtualActive && OutputBridge.VirtualUserIndex < 4) ? (object)OutputBridge.VirtualUserIndex : null },
                 { "controller", pad != null ? pad.Name : null },
             });
         }

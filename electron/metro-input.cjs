@@ -754,6 +754,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       status: null,
       virtual: false,
       vigem: false,
+      slot: null,
       controller: null,
       stopping: false,
     }
@@ -787,6 +788,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
           session.status = message
           session.virtual = Boolean(message.virtual)
           session.vigem = Boolean(message.vigem)
+          session.slot = Number.isInteger(message.slot) ? message.slot : null
           session.controller = message.controller ?? null
           resolveStatus(message)
         }
@@ -840,13 +842,15 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
 
     const timeout = (promise, ms) =>
       Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))])
-    const ready = await timeout(readyPromise, 2500)
+    const ready = await timeout(readyPromise, 4000)
     if (!ready) {
       logLine(`[metro-input] helper did not become ready for "${gameTitle}" (${session.errors.join('; ') || session.stderr.trim() || 'timeout'})`)
       await stopInputSession(session)
       return null
     }
-    const status = await timeout(statusPromise, 2500)
+    // The helper waits for the virtual Xbox 360 pad to receive an XInput slot
+    // before returning status, so FromSoftware games see it at launch.
+    const status = await timeout(statusPromise, 8000)
     if (!status || !status.mapping) {
       logLine(`[metro-input] profile could not be applied for "${gameTitle}" (${session.errors.join('; ') || 'timeout'})`)
       await stopInputSession(session)
@@ -854,11 +858,18 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
     }
     const canHide = ready.sdl !== false && (profile.virtualController === 'none' || status.virtual === true)
     if (canHide) hidePhysicalDevices(session)
+    const slotNote = Number.isInteger(status.slot) ? ` slot=${status.slot}` : ''
     logLine(
       `[metro-input] active for "${gameTitle}": profile="${profile.name}" virtual=${status.virtual ? 'yes' : 'no'} ` +
-        `controller=${session.controller ?? 'none'} hidden=${session.hiddenDevices.length}` +
+        `controller=${session.controller ?? 'none'}${slotNote} hidden=${session.hiddenDevices.length}` +
         (profile.virtualController === 'xbox360' && !status.virtual ? ' (ViGEmBus unavailable; physical controller left visible)' : ''),
     )
+    if (Number.isInteger(status.slot) && status.slot !== 0) {
+      logLine(
+        `[metro-input] warning: virtual Xbox 360 is XInput slot ${status.slot}, not slot 0; ` +
+          'FromSoftware games may ignore it while another XInput device occupies slot 0.',
+      )
+    }
     return session
   }
 
@@ -872,6 +883,7 @@ function initialize({ ipcMain, userDataPath, isPackaged, resourcesPath, appRoot,
       profileName: session.profileName,
       virtual: session.virtual,
       vigem: session.vigem,
+      slot: session.slot,
       controller: session.controller,
       hiddenDevices: session.hiddenDevices || [],
       cloakedByUs: Boolean(session.cloakedByUs),
