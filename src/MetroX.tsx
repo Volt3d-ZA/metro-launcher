@@ -73,28 +73,23 @@ type ResolvedBackground =
   | { kind: 'screenshot' | 'wide' | 'portrait'; url: string }
   | { kind: 'none'; url: '' }
 
-// Picks the fullscreen backdrop for a game. A numeric selection is a sneak-peek
-// screenshot; `'wide'` is the game's 16:9 widescreen art (the old `'cover'`
-// selection migrates to it). Games without a 16:9 variant still fall back to
-// the portrait original cover or their first screenshot.
+// Picks the fullscreen backdrop for a game. The default Game Background for
+// every game is its cover art: the 16:9 widescreen variant when available,
+// otherwise the portrait original cover. A numeric selection (or `'wide'` for
+// the explicit cover-art choice) overrides that default per game; screenshots
+// are only used when a game has no cover art at all.
 function resolveBackground(
   game: Game,
   backgroundIndex?: MetroXGameBackground,
 ): ResolvedBackground {
-  if (backgroundIndex === 'wide') {
-    if (game.wideArtUrl) return { kind: 'wide', url: game.wideArtUrl }
-    if (game.coverUrl) return { kind: 'portrait', url: game.coverUrl }
-    const shot = game.screenshots?.[0]
-    return shot ? { kind: 'screenshot', url: shot } : { kind: 'none', url: '' }
-  }
   if (typeof backgroundIndex === 'number') {
     const selected = game.screenshots?.[backgroundIndex]
     if (selected) return { kind: 'screenshot', url: selected }
   }
-  if (game.screenshots?.[0]) return { kind: 'screenshot', url: game.screenshots[0] }
   if (game.wideArtUrl) return { kind: 'wide', url: game.wideArtUrl }
   if (game.coverUrl) return { kind: 'portrait', url: game.coverUrl }
-  return { kind: 'none', url: '' }
+  const shot = game.screenshots?.[0]
+  return shot ? { kind: 'screenshot', url: shot } : { kind: 'none', url: '' }
 }
 
 function artStyle(
@@ -1431,9 +1426,9 @@ export default function MetroX({
             : 'Version unknown'
           : 'Version detecting…'
   // HOME always shows the recently played game as its fullscreen backdrop,
-  // while the library tabs follow the selected shelf game. A sneak peek or the
-  // 16:9 widescreen variant picked with X / Square in details overrides the
-  // default screenshot for that game.
+  // while the library tabs follow the selected shelf game. Every game defaults
+  // to its cover art (the 16:9 variant, or portrait cover); a sneak peek
+  // picked with X / Square in details overrides that default for that game.
   const backgroundGame =
     tab === 'home' ? homeStats.recentlyPlayed ?? active ?? items[0] ?? null : active ?? null
   const backgroundIndex = backgroundGame
