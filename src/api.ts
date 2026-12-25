@@ -587,6 +587,9 @@ const browserApi: LauncherAPI = {
     isFullScreen: async () => Boolean(document.fullscreenElement),
     showFullscreenCover: async () => false,
     hideFullscreenCover: async () => true,
+    holdLaunchSplash: async () => false,
+    releaseLaunchSplash: async () => true,
+    handoffToGame: async () => false,
   },
 }
 

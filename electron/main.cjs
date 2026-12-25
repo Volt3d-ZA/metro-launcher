@@ -2541,6 +2541,11 @@ function showMainWindow() {
   }
   showRequested = false
   if (mainWindow.isMinimized()) mainWindow.restore()
+  // A launch handoff restores these while minimized; make sure a manual
+  // restore (tray, second-instance shortcut, Home button) is interactive.
+  mainWindow.setAlwaysOnTop(false)
+  mainWindow.setIgnoreMouseEvents(false)
+  mainWindow.setOpacity(1)
   mainWindow.show()
   mainWindow.focus()
 }
@@ -4098,6 +4103,106 @@ ipcMain.handle('app:clear-achievement-cache', async () => {
 })
 
 // ----------------------------------------------------------------- window
+
+function sleepFor(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function waitForWindowTransition(win, eventName, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer = null
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      win.removeListener(eventName, finish)
+      resolve()
+    }
+    win.once(eventName, finish)
+    timer = setTimeout(finish, timeoutMs)
+  })
+}
+
+// Fade the fullscreen MetroX cover artwork away over the game window that just
+// took focus. The window stays always-on-top while fading so the desktop can
+// never peek through between the cover and the game.
+async function fadeWindowForGame(win, durationMs) {
+  const duration = Math.min(1600, Math.max(0, Number(durationMs) || 0))
+  if (duration <= 0) {
+    win.setOpacity(0)
+    return
+  }
+  const started = Date.now()
+  win.setOpacity(1)
+  while (!win.isDestroyed()) {
+    const progress = Math.min(1, (Date.now() - started) / duration)
+    const eased = progress * progress * (3 - 2 * progress)
+    win.setOpacity(Math.max(0, 1 - eased))
+    if (progress >= 1) break
+    await sleepFor(16)
+  }
+}
+
+ipcMain.handle('window:hold-launch-splash', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  if (!win || win.isDestroyed()) return false
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.moveTop()
+  return true
+})
+ipcMain.handle('window:release-launch-splash', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  if (!win || win.isDestroyed()) return false
+  win.setIgnoreMouseEvents(false)
+  win.setAlwaysOnTop(false)
+  win.setOpacity(1)
+  return true
+})
+ipcMain.handle('window:handoff-to-game', async (event, options = {}) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+  if (!win || win.isDestroyed()) return false
+  const targetFullscreen = Boolean(options?.wasFullscreen)
+  try {
+    // Keep the cover above the incoming game while it fades out, revealing
+    // the already-focused game underneath instead of the desktop.
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.moveTop()
+    win.setIgnoreMouseEvents(true)
+    await fadeWindowForGame(win, options?.fadeMs)
+    if (win.isDestroyed()) return false
+    await sleepFor(16)
+    if (!win.isDestroyed() && win.isFullScreen() !== targetFullscreen) {
+      const transition = targetFullscreen ? 'enter-full-screen' : 'leave-full-screen'
+      const settled = waitForWindowTransition(win, transition, 1000)
+      win.setFullScreen(targetFullscreen)
+      await settled
+    }
+    if (win.isDestroyed()) return false
+    // Opacity is 0 while the fullscreen state is restored and the window is
+    // minimized, so the window manager never paints the desktop or launcher.
+    win.minimize()
+    await sleepFor(40)
+    if (!win.isDestroyed()) {
+      win.setAlwaysOnTop(false)
+      win.setIgnoreMouseEvents(false)
+      win.setOpacity(1)
+    }
+    return true
+  } catch {
+    if (!win.isDestroyed()) {
+      try {
+        win.setAlwaysOnTop(false)
+        win.setIgnoreMouseEvents(false)
+        win.setOpacity(1)
+        win.minimize()
+      } catch {
+        /* best effort */
+      }
+    }
+    return false
+  }
+})
 
 ipcMain.handle('window:minimize', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {

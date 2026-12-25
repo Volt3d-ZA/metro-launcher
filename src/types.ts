@@ -411,6 +411,15 @@ export interface LauncherAPI {
     isFullScreen: () => Promise<boolean>
     showFullscreenCover: (accent: string) => Promise<boolean>
     hideFullscreenCover: () => Promise<boolean>
+    /** Keeps Metro above the incoming game while the launch splash is up. */
+    holdLaunchSplash: () => Promise<boolean>
+    /** Cancels the launch splash hold without minimizing (failed launch/cancel). */
+    releaseLaunchSplash: () => Promise<boolean>
+    /** Fades the fullscreen cover into the now-focused game, then minimizes. */
+    handoffToGame: (options?: {
+      fadeMs?: number
+      wasFullscreen?: boolean
+    }) => Promise<boolean>
   }
 }
 

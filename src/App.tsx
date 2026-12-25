@@ -596,6 +596,14 @@ export default function App() {
       setToast(`${game.title} is already running.`)
       return { ok: false, error: `${game.title} is already running.` }
     }
+    const holdSplash = Boolean(options?.quietSuccess)
+    if (holdSplash) {
+      try {
+        await api.window.holdLaunchSplash()
+      } catch {
+        /* splash hold is best effort */
+      }
+    }
     try {
       const result = await api.launchGame(
         profileState.activeId,
@@ -604,6 +612,7 @@ export default function App() {
         options?.quietSuccess ? { suppressToast: true } : undefined,
       )
       if (!result.ok) {
+        if (holdSplash) void api.window.releaseLaunchSplash().catch(() => undefined)
         setToast(result.error ?? 'Could not launch this game.')
         return result
       }
@@ -611,6 +620,7 @@ export default function App() {
       if (!options?.quietSuccess) setToast(`Launching ${game.title} - play time is being tracked`)
       return result
     } catch {
+      if (holdSplash) void api.window.releaseLaunchSplash().catch(() => undefined)
       setToast('Could not launch this game.')
       return { ok: false, error: 'Could not launch this game.' }
     }
@@ -793,27 +803,47 @@ export default function App() {
   const exitMetroX = () => {
     setMetroXLaunchFx(null)
     setMetroX(false)
+    void api.window.releaseLaunchSplash().catch(() => undefined)
     void api.window.hideFullscreenCover().catch(() => undefined)
     void api.window.setFullScreen(metroXWasFullscreen.current).catch(() => undefined)
   }
 
-  // Console-style game launch handoff: after MetroX has faded out the hub,
-  // restore the window to its pre-MetroX state and minimize it so the game
-  // window takes over the display (pressing Home brings MetroX back).
+  // Console-style game launch handoff: keep the fullscreen cover artwork above
+  // the incoming game, then fade it straight into the now-focused game window
+  // and minimize Metro (pressing Home brings MetroX back). The window stays
+  // covered/invisible throughout so the desktop never flashes between them.
   const handoffMetroXToGame = async () => {
     setMetroXLaunchFx(null)
     void api.window.hideFullscreenCover().catch(() => undefined)
+    let fadeMs = 420
     try {
-      await api.window.setFullScreen(metroXWasFullscreen.current)
+      fadeMs = loadMetroXPreferences().motion === 'calm' ? 90 : 420
     } catch {
-      /* fullscreen restore is best effort */
+      /* default fade */
+    }
+    let handedOff = false
+    try {
+      handedOff = await api.window.handoffToGame({
+        fadeMs,
+        wasFullscreen: metroXWasFullscreen.current,
+      })
+    } catch {
+      handedOff = false
+    }
+    if (!handedOff) {
+      void api.window.releaseLaunchSplash().catch(() => undefined)
+      try {
+        await api.window.setFullScreen(metroXWasFullscreen.current)
+      } catch {
+        /* fullscreen restore is best effort */
+      }
+      try {
+        await api.window.minimize()
+      } catch {
+        /* minimizing is best effort */
+      }
     }
     setMetroX(false)
-    try {
-      await api.window.minimize()
-    } catch {
-      /* minimizing is best effort */
-    }
   }
 
   const openGameFromMetroX = (game: Game) => {

@@ -107,5 +107,8 @@ contextBridge.exposeInMainWorld('launcher', {
     isFullScreen: () => ipcRenderer.invoke('window:is-fullscreen'),
     showFullscreenCover: (accent) => ipcRenderer.invoke('window:show-fullscreen-cover', accent),
     hideFullscreenCover: () => ipcRenderer.invoke('window:hide-fullscreen-cover'),
+    holdLaunchSplash: () => ipcRenderer.invoke('window:hold-launch-splash'),
+    releaseLaunchSplash: () => ipcRenderer.invoke('window:release-launch-splash'),
+    handoffToGame: (options) => ipcRenderer.invoke('window:handoff-to-game', options),
   },
 })

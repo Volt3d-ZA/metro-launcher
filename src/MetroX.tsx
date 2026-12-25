@@ -481,15 +481,13 @@ export default function MetroX({
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const [launching, setLaunching] = useState(false)
   // Console-style launch state: 'pending' while launchGame is being requested,
-  // 'waiting' for the game window to take focus (or the patience timeout),
-  // then 'leaving' while the hub fades away before the window handoff.
+  // 'waiting' while the fullscreen cover art stays up until the game window
+  // takes focus, then 'leaving' during the smooth fade into the game.
   type LaunchPhase = 'idle' | 'pending' | 'waiting' | 'leaving'
   const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('idle')
   const [launchGameId, setLaunchGameId] = useState<string | null>(null)
   const launchPhaseRef = useRef<LaunchPhase>('idle')
   const launchFlowRef = useRef(0)
-  const patienceTimerRef = useRef<number | null>(null)
-  const handoffTimerRef = useRef<number | null>(null)
   const [preferences, setPreferences] = useState<MetroXPreferences>(() =>
     loadMetroXPreferences(),
   )
@@ -517,8 +515,6 @@ export default function MetroX({
       launchFlowRef.current += 1
       if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current)
       if (detailsTimerRef.current) window.clearTimeout(detailsTimerRef.current)
-      if (patienceTimerRef.current) window.clearTimeout(patienceTimerRef.current)
-      if (handoffTimerRef.current) window.clearTimeout(handoffTimerRef.current)
     },
     [],
   )
@@ -857,35 +853,18 @@ export default function MetroX({
     setLaunchPhase(phase)
   }
 
-  const clearLaunchWaitTimers = () => {
-    if (patienceTimerRef.current) {
-      window.clearTimeout(patienceTimerRef.current)
-      patienceTimerRef.current = null
-    }
-    if (handoffTimerRef.current) {
-      window.clearTimeout(handoffTimerRef.current)
-      handoffTimerRef.current = null
-    }
-  }
-
-  // The hub fades to a dark launch veil (with the console-style "Please wait..."
-  // pill still visible), then hands the display over to the game window.
+  // The main process fades this fullscreen cover directly into the game that
+  // just took focus, then minimizes Metro. Never drop the cover on a timer:
+  // doing that before the game appears would expose the desktop.
   const beginLeavingMetroX = (flow: number) => {
     if (launchFlowRef.current !== flow || launchPhaseRef.current !== 'waiting') return
-    clearLaunchWaitTimers()
     setLaunchStage('leaving')
-    const fadeMs = preferences.motion === 'calm' ? 90 : 420
-    handoffTimerRef.current = window.setTimeout(() => {
-      handoffTimerRef.current = null
-      if (launchFlowRef.current !== flow || launchPhaseRef.current !== 'leaving') return
-      onGameHandoff()
-    }, fadeMs)
+    onGameHandoff()
   }
 
   const startLaunch = async (game: Game) => {
     if (launchPhaseRef.current !== 'idle') return
     const flow = ++launchFlowRef.current
-    clearLaunchWaitTimers()
     setLaunchGameId(game.id)
     setLaunchStage('pending')
     playMetroXSound('confirm')
@@ -903,13 +882,9 @@ export default function MetroX({
       return
     }
     setLaunchStage('waiting')
-    // Wait for the game window to take focus; if it takes longer, hold the
-    // "Please wait..." state briefly like a console and then reveal the game.
-    const waitMs = preferences.motion === 'calm' ? 900 : 2600
-    patienceTimerRef.current = window.setTimeout(() => {
-      patienceTimerRef.current = null
-      beginLeavingMetroX(flow)
-    }, waitMs)
+    // Hold the fullscreen cover art until the game window takes focus. Some
+    // games take several seconds to show their first window; the previous
+    // short patience timeout handed off early and exposed the desktop.
     if (!document.hasFocus()) beginLeavingMetroX(flow)
   }
 
