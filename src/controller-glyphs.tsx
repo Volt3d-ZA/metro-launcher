@@ -26,7 +26,7 @@ export type ControllerButton =
   | 'confirm'
   | 'back'
   | 'favorite'
-  | 'settings'
+  | 'metroInput'
   | 'view'
   | 'dpadUp'
   | 'dpadDown'
@@ -45,7 +45,7 @@ const XBOX_ART: Record<ControllerButton, string> = {
   confirm: xboxA,
   back: xboxB,
   favorite: xboxX,
-  settings: xboxY,
+  metroInput: xboxY,
   view: xboxView,
   dpadUp: xboxDpadUp,
   dpadDown: xboxDpadDown,
@@ -59,7 +59,7 @@ const PLAYSTATION_ART: Record<ControllerButton, string> = {
   confirm: psCross,
   back: psCircle,
   favorite: psSquare,
-  settings: psTriangle,
+  metroInput: psTriangle,
   view: psCreate,
   dpadUp: psDpadUp,
   dpadDown: psDpadDown,
@@ -74,7 +74,7 @@ const TEXT_GLYPHS: Record<GamepadKind, Record<ControllerButton, string>> = {
     confirm: 'A',
     back: 'B',
     favorite: 'X',
-    settings: 'Y',
+    metroInput: 'Y',
     view: 'VIEW',
     dpadUp: '▲',
     dpadDown: '▼',
@@ -87,7 +87,7 @@ const TEXT_GLYPHS: Record<GamepadKind, Record<ControllerButton, string>> = {
     confirm: '✕',
     back: '○',
     favorite: '□',
-    settings: '△',
+    metroInput: '△',
     view: 'SHARE',
     dpadUp: '▲',
     dpadDown: '▼',
@@ -100,7 +100,7 @@ const TEXT_GLYPHS: Record<GamepadKind, Record<ControllerButton, string>> = {
     confirm: 'A',
     back: 'B',
     favorite: 'X',
-    settings: 'Y',
+    metroInput: 'Y',
     view: 'VIEW',
     dpadUp: '▲',
     dpadDown: '▼',

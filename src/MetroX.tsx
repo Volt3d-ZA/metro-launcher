@@ -1126,6 +1126,8 @@ export default function MetroX({
         if (pickDetailsRail() === 'shots') {
           setDetailsBackground(selectionForRailIndex(detailsRailFocus.shots))
         }
+      } else if (detailsGame && action.type === 'metroInput') {
+        if (detailsPageGame) onToggleMetroInput(detailsPageGame)
       } else if (detailsGame && action.type === 'filter') {
         if (action.direction === -1) {
           if (!scrollDetailsBy(-1)) closeDetails()
@@ -1139,7 +1141,10 @@ export default function MetroX({
     // shelf, so they wait until a library tab is selected again.
     const idleInHome =
       tab === 'home' &&
-      (action.type === 'browse' || action.type === 'activate' || action.type === 'favorite')
+      (action.type === 'browse' ||
+        action.type === 'activate' ||
+        action.type === 'favorite' ||
+        action.type === 'metroInput')
     // D-pad / left stick up and down only act on GAME SHELF and FAVORITES; on
     // HOME they stay completely idle.
     const filterDetailsEnabled = tab === 'all' || tab === 'favorites'
@@ -1184,6 +1189,8 @@ export default function MetroX({
     } else if (action.type === 'activate') activate()
     else if (action.type === 'favorite') {
       if (active) toggleFavorite(active)
+    } else if (action.type === 'metroInput') {
+      if (tab !== 'home' && active) onToggleMetroInput(active)
     } else if (action.type === 'settings') {
       openSettings()
     } else if (action.type === 'exit') {
@@ -1525,7 +1532,7 @@ export default function MetroX({
       {controller && (
         <ControllerGlyph
           kind={controller.kind}
-          button="settings"
+          button="view"
           className="metrox-settings-hint"
         />
       )}
@@ -1643,23 +1650,32 @@ export default function MetroX({
               />
             )}
           </span>
-          <button
-            className={`metrox-input-toggle ${activeInputEnabled ? 'is-on' : ''}`}
-            onClick={() => onToggleMetroInput(active)}
-            disabled={!inputConfig?.enabled}
-            aria-pressed={activeInputEnabled}
-            aria-label={`Metro Input ${activeInputEnabled ? 'on' : 'off'} for ${active.title}`}
-            title={
-              !inputConfig?.enabled
-                ? 'Metro Input is turned off in Metro Settings'
-                : activeInputEnabled
-                  ? `Disable Metro Input for ${active.title}`
-                  : `Enable Metro Input for ${active.title}`
-            }
-          >
-            <GamepadIcon size={22} />
-            <span className="input-toggle-state" aria-hidden="true" />
-          </button>
+          <span className="metrox-metro-input-wrap">
+            <button
+              className={`metrox-input-toggle ${activeInputEnabled ? 'is-on' : ''}`}
+              onClick={() => onToggleMetroInput(active)}
+              disabled={!inputConfig?.enabled}
+              aria-pressed={activeInputEnabled}
+              aria-label={`Metro Input ${activeInputEnabled ? 'on' : 'off'} for ${active.title}`}
+              title={
+                !inputConfig?.enabled
+                  ? 'Metro Input is turned off in Metro Settings'
+                  : activeInputEnabled
+                    ? `Disable Metro Input for ${active.title}`
+                    : `Enable Metro Input for ${active.title}`
+              }
+            >
+              <GamepadIcon size={22} />
+              <span className="input-toggle-state" aria-hidden="true" />
+            </button>
+            {controller && (
+              <ControllerGlyph
+                kind={controller.kind}
+                button="metroInput"
+                className="metrox-input-hint"
+              />
+            )}
+          </span>
         </div>
       </div>
     </div>
@@ -2577,6 +2593,12 @@ export default function MetroX({
               <kbd>→</kbd>
               <span>Browse cards</span>
             </span>
+            {controller && (
+              <span className="metrox-details-hint">
+                <ControllerGlyph kind={controller.kind} button="metroInput" />
+                <span>Toggle Metro Input</span>
+              </span>
+            )}
             {controller &&
               (detailsShots.length > 0 ||
                 Boolean(detailsPageGame.wideArtUrl) ||

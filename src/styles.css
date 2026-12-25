@@ -5547,7 +5547,8 @@ input:focus-visible {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.metrox-favorite-wrap {
+.metrox-favorite-wrap,
+.metrox-metro-input-wrap {
   display: inline-flex;
   align-items: center;
   gap: 8px;
