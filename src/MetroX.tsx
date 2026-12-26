@@ -571,7 +571,6 @@ interface MetroXProps {
   onToggleFavorite: (game: Game) => void
   onOpenLibrary: (game: Game) => void
   onAddGame: (category?: GameCategory) => void
-  onAddRecomp: () => void
   onRequestInfo: (game: Game) => void
   /** Leaves MetroX visually for the game and minimizes Metro; returns when the handoff settles. */
   onGameHandoff: (gameId: string | null) => void | Promise<void>
@@ -597,7 +596,6 @@ export default function MetroX({
   onToggleFavorite,
   onOpenLibrary,
   onAddGame,
-  onAddRecomp,
   onRequestInfo,
   onGameHandoff,
   inputConfig,
@@ -1302,7 +1300,9 @@ export default function MetroX({
     if (tab === 'home' || tab === 'wishlist') return
     if (!active) {
       playMetroXSound('confirm')
-      if (tab === 'recomp') onAddRecomp()
+      // ReComps are added from the Metro library, so the empty ReComps tab
+      // points back there instead of opening the ReComp catalog.
+      if (tab === 'recomp') exitMetroX()
       else if (isGameCategoryTab(tab)) onAddGame(tab)
       else setTab('pc')
       return
@@ -1855,7 +1855,7 @@ export default function MetroX({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, onAddRecomp, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId, wishlist, wishlistFocus, wishlistPrices])
+  }, [items, activeIndex, filter, tab, active, activeIsRunning, controller, onExit, onLaunch, onStop, onToggleFavorite, onOpenLibrary, onAddGame, settingsOpen, sidebarOpen, sidebarFocus, detailsGame, detailsClosingId, wishlist, wishlistFocus, wishlistPrices])
 
   // Scrolling down while the pointer rests on a game card (shelf or Home)
   // reveals that game's details. Registered natively (passive: false) so the
@@ -2306,8 +2306,8 @@ export default function MetroX({
       : filter === 'recomp'
         ? {
             title: 'NO RECOMPS YET',
-            body: 'Browse the recomp.party catalog to add a static recompilation or source port with metadata and cover art.',
-            primary: 'ADD A RECOMP',
+            body: 'ReComps are added from the Metro library; add one there and it will show up here.',
+            primary: 'OPEN LIBRARY',
           }
         : filter === 'app'
           ? {
@@ -2333,7 +2333,9 @@ export default function MetroX({
       <p>{emptyCopy.body}</p>
       <div className="metrox-empty-actions">
         <button className="metrox-play" onClick={activate}>
-          <span className="metrox-play-glyph">{filter === 'favorites' ? '↺' : '+'}</span>
+          <span className="metrox-play-glyph">
+            {filter === 'favorites' || filter === 'recomp' ? '↺' : '+'}
+          </span>
           {emptyCopy.primary}
         </button>
         <button className="metrox-view" onClick={openSidebar}>
@@ -2882,18 +2884,6 @@ export default function MetroX({
                     </button>
                   )
                 })}
-                {tab === 'recomp' && (
-                  <button
-                    className="metrox-add-tile"
-                    onClick={onAddRecomp}
-                    title="Add a ReComp"
-                  >
-                    <span className="metrox-add-plus" aria-hidden="true">
-                      +
-                    </span>
-                    <span className="metrox-tile-label">Add ReComp</span>
-                  </button>
-                )}
               </div>
             </section>
           )}

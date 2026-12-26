@@ -1962,10 +1962,6 @@ export default function App() {
             if (category === 'recomp') openAddRecomp()
             else setModal({ open: true, defaultCategory: category })
           }}
-          onAddRecomp={() => {
-            exitMetroX()
-            openAddRecomp()
-          }}
           wishlist={wishlist}
           onRequestInfo={fetchInfoForGame}
           onGameHandoff={(gameId) => handoffMetroXToGame(gameId)}
