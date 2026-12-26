@@ -1,0 +1,302 @@
+{
+  "format": 1,
+  "id": "bloodborne",
+  "name": "Bloodborne",
+  "titles": [
+    "Bloodborne"
+  ],
+  "platforms": [
+    "PlayStation 4"
+  ],
+  "detect": {
+    "trophiesLog": true
+  },
+  "achievements": [
+    {
+      "id": 0,
+      "name": "Bloodborne",
+      "description": "All trophies acquired. Hats off!",
+      "points": 50,
+      "type": ""
+    },
+    {
+      "id": 1,
+      "name": "Yharnam Sunrise",
+      "description": "You lived through the hunt, and saw another day.",
+      "points": 25,
+      "type": "win"
+    },
+    {
+      "id": 2,
+      "name": "Honoring Wishes",
+      "description": "Captivated by the moon presence, you pledge to watch over the hunter's dream.",
+      "points": 25,
+      "type": "win"
+    },
+    {
+      "id": 3,
+      "name": "Childhood's Beginning",
+      "description": "You became an infant Great One, lifting humanity into its next childhood.",
+      "points": 25,
+      "type": "win"
+    },
+    {
+      "id": 4,
+      "name": "Yharnam, Pthumerian Queen",
+      "description": "Defeat Yharnam, Blood Queen of the Old Labyrinth.",
+      "points": 25,
+      "type": ""
+    },
+    {
+      "id": 5,
+      "name": "Hunter's Essence",
+      "description": "Acquire all hunter weapons.",
+      "points": 25,
+      "type": ""
+    },
+    {
+      "id": 6,
+      "name": "Hunter's Craft",
+      "description": "Acquire all special hunter tools.",
+      "points": 25,
+      "type": ""
+    },
+    {
+      "id": 7,
+      "name": "Weapon Master",
+      "description": "Acquire a weapon of the highest level.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 8,
+      "name": "Blood Gem Master",
+      "description": "Acquire an extremely precious blood gem.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 9,
+      "name": "Rune Master",
+      "description": "Acquire an extremely precious Caryll Rune.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 10,
+      "name": "Cainhurst",
+      "description": "Gain entry to Cainhurst, the lost and ruined castle.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 11,
+      "name": "The Choir",
+      "description": "Gain entry to the realm of the Choir, the high stratum of the Healing Church.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 12,
+      "name": "The Source of the Dream",
+      "description": "Discover the abandoned old workshop, the source of the hunter's dream.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 13,
+      "name": "Nightmare Lecture Building",
+      "description": "Gain entry into the Byrgenwerth lecture building, that drifts within the realm of nightmare.",
+      "points": 10,
+      "type": ""
+    },
+    {
+      "id": 14,
+      "name": "Father Gascoigne",
+      "description": "Defeat the beast that once was Father Gascoigne.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 15,
+      "name": "Vicar Amelia",
+      "description": "Defeat the beast that once was Vicar Amelia.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 16,
+      "name": "Shadow of Yharnam",
+      "description": "Defeat the Shadow of Yharnam.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 17,
+      "name": "Rom, the Vacuous Spider",
+      "description": "Defeat Great One: Rom, the Vacuous Spider.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 18,
+      "name": "The One Reborn",
+      "description": "Defeat the One Reborn.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 19,
+      "name": "Micolash, Host of the Nightmare",
+      "description": "Defeat Micolash, Host of the Nightmare.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 20,
+      "name": "Mergo's Wet Nurse",
+      "description": "Defeat Great One: Mergo's Wet Nurse.",
+      "points": 5,
+      "type": "progression"
+    },
+    {
+      "id": 21,
+      "name": "Cleric Beast",
+      "description": "Defeat Cleric Beast.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 22,
+      "name": "Blood-starved Beast",
+      "description": "Defeat Blood-starved Beast.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 23,
+      "name": "The Witch of Hemwick",
+      "description": "Defeat the Witch of Hemwick.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 24,
+      "name": "Darkbeast Paarl",
+      "description": "Defeat Darkbeast Paarl.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 25,
+      "name": "Amygdala",
+      "description": "Defeat Great One: Amygdala.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 26,
+      "name": "Martyr Logarius",
+      "description": "Defeat Martyr Logarius.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 27,
+      "name": "Celestial Emissary",
+      "description": "Defeat Great One: Celestial Emissary.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 28,
+      "name": "Ebrietas, Daughter of the Cosmos",
+      "description": "Defeat Great One: Ebrietas, Daughter of the Cosmos.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 29,
+      "name": "Blood Gem Contact",
+      "description": "Acquire a blood gem that imbues hunter weapons with special strength.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 30,
+      "name": "Rune Contact",
+      "description": "Acquire a Caryll Rune that endows hunters with special strength.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 31,
+      "name": "Chalice of Pthumeru",
+      "description": "Acquire the Chalice of Pthumeru that seals the catacombs that form a web deep below Yharnam.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 32,
+      "name": "Chalice of Ailing Loran",
+      "description": "Acquire the Chalice of Ailing Loran that seals the tragic land lost to the sands.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 33,
+      "name": "Chalice of Isz",
+      "description": "Acquire the Great Chalice of Isz that seals the home of the cosmic kin.",
+      "points": 5,
+      "type": ""
+    },
+    {
+      "id": 34,
+      "name": "Old Hunter's Essence",
+      "description": "Acquire all old hunter weapons.",
+      "points": 25,
+      "type": "",
+      "dlc": true
+    },
+    {
+      "id": 35,
+      "name": "Orphan of Kos",
+      "description": "Defeat Great One: Orphan of Kos.",
+      "points": 10,
+      "type": "",
+      "dlc": true
+    },
+    {
+      "id": 36,
+      "name": "Ludwig, the Holy Blade",
+      "description": "Defeat the beast that was once Ludwig, the Holy Blade.",
+      "points": 5,
+      "type": "",
+      "dlc": true
+    },
+    {
+      "id": 37,
+      "name": "Lady Maria of the Astral Clocktower",
+      "description": "Defeat Lady Maria of the Astral Clocktower.",
+      "points": 5,
+      "type": "",
+      "dlc": true
+    },
+    {
+      "id": 38,
+      "name": "Living Failures",
+      "description": "Defeat the failed attempts to become Great Ones.",
+      "points": 5,
+      "type": "",
+      "dlc": true
+    },
+    {
+      "id": 39,
+      "name": "Laurence, the First Vicar",
+      "description": "Defeat the beast that was once Laurence, the First Vicar.",
+      "points": 5,
+      "type": "",
+      "dlc": true
+    }
+  ]
+}

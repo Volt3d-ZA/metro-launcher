@@ -15,12 +15,8 @@ const path = require('path')
 const PROJECTS_URL = 'https://recomp.party/projects.json'
 const SEARCH_URL = 'https://recomp.party/search.json'
 const GAMES_URL = 'https://raw.githubusercontent.com/alfaiotadev/recomp.party/main/data/games.json'
-// RecompLauncher's project map (GitHub repo -> Recomp Store id), used to link
-// ReComp entries to their Recomp Achievements list.
-const LAUNCHER_MAP_URL =
-  'https://raw.githubusercontent.com/alfaiotadev/recomp.party/main/data/launcher.json'
 const COVER_BASE = 'https://recomp.party'
-const CACHE_VERSION = 2
+const CACHE_VERSION = 3
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const FETCH_TIMEOUT_MS = 30000
 const COVER_TIMEOUT_MS = 20000
@@ -88,20 +84,8 @@ function createRecompCatalog({ userDataPath, appVersion = '' }) {
     return { byPath, byRepo }
   }
 
-  function launcherIdMap(launcherPayload) {
-    const byRepo = new Map()
-    const games = launcherPayload && typeof launcherPayload.games === 'object' ? launcherPayload.games : null
-    if (!games) return byRepo
-    for (const [repo, entry] of Object.entries(games)) {
-      const id = entry && typeof entry.id === 'string' ? entry.id.trim() : ''
-      if (id && typeof repo === 'string') byRepo.set(repo.toLowerCase(), id)
-    }
-    return byRepo
-  }
-
-  function normalizeProjects(projectsPayload, searchList, gamesMap, launcherPayload, fetchedAt) {
+  function normalizeProjects(projectsPayload, searchList, gamesMap, fetchedAt) {
     const { byPath, byRepo } = searchIndexMaps(searchList)
-    const achievementsByRepo = launcherIdMap(launcherPayload)
     const projects = []
     const rawList = Array.isArray(projectsPayload?.projects) ? projectsPayload.projects : []
     let total = 0
@@ -201,7 +185,6 @@ function createRecompCatalog({ userDataPath, appVersion = '' }) {
         publishers,
         genres,
         series,
-        achievementsId: achievementsByRepo.get(repoLower),
         keywords,
       })
     }
@@ -256,15 +239,14 @@ function createRecompCatalog({ userDataPath, appVersion = '' }) {
   }
 
   async function refreshCatalog() {
-    const [projectsPayload, searchPayload, gamesResult, launcherResult] = await Promise.all([
+    const [projectsPayload, searchPayload, gamesResult] = await Promise.all([
       fetchFromSource(PROJECTS_URL, { as: 'json' }),
       fetchFromSource(SEARCH_URL, { as: 'json' }),
       fetchFromSource(GAMES_URL, { as: 'json', timeoutMs: 12000 }).catch(() => null),
-      fetchFromSource(LAUNCHER_MAP_URL, { as: 'json', timeoutMs: 12000 }).catch(() => null),
     ])
     const fetchedAt = Date.now()
     const gamesMap = gamesResult && typeof gamesResult === 'object' ? gamesResult : null
-    const { projects } = normalizeProjects(projectsPayload, searchPayload, gamesMap, launcherResult, fetchedAt)
+    const { projects } = normalizeProjects(projectsPayload, searchPayload, gamesMap, fetchedAt)
     if (projects.length === 0) throw new Error('the catalog returned no available projects')
     const payload = {
       version: CACHE_VERSION,

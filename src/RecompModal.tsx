@@ -58,7 +58,6 @@ function catalogEntryToRecompInfo(
     platform: entry.platform,
     kind: entry.kind,
     kindLabel: entry.kindLabel,
-    achievementsId: entry.achievementsId,
     coverPath: entry.coverPath,
     stars: entry.stars,
     toolchain: entry.toolchain,
@@ -967,22 +966,27 @@ function EditRecompModal({
               </p>
 
               <p className="field-hint">
-                {game.recompAchievements?.gameId ? (
+                {game.recompAchievements?.listId ? (
                   <>
-                    Recomp Achievements:{' '}
-                    <strong>{game.recompAchievements.name || game.recompAchievements.gameId}</strong>
+                    Metro achievements:{' '}
+                    <strong>{game.recompAchievements.name || game.recompAchievements.listId}</strong>
                     {game.recompAchievements.total
                       ? ` — ${game.recompAchievements.total} achievements, ${game.recompAchievements.points ?? 0} pts`
                       : ''}
-                    {game.recompAchievements.matchedBy === 'title'
-                      ? ' (matched by game title; this ReComp has no listing of its own yet)'
-                      : ''}
+                    {game.recompAchievements.detectedBy === 'trophies-log'
+                      ? ' (tracked from the game’s trophy log)'
+                      : game.recompAchievements.detectedBy === 'native'
+                        ? ' (reported by the game’s runtime)'
+                        : ' (tracked through the game’s achievement pipe)'}
                     . Use SYNC ACHIEVEMENTS in the library panel to refresh the list and unlocks.
                   </>
                 ) : (
                   <>
-                    Recomp Achievements lists are looked up from recompstore.com when this ReComp is
-                    added or synced. Games without a list keep local milestones.
+                    Metro achievements are matched to ReComp entries by title and platform from
+                    Metro&apos;s bundled sets (and any JSON sets in
+                    %APPDATA%\metro-launcher\achievements), or come from the game&apos;s native
+                    achievement runtime. Games without a set keep local milestones or optional
+                    RetroAchievements.
                   </>
                 )}
               </p>

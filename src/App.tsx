@@ -24,8 +24,6 @@ import type {
   LaunchResult,
   Profile,
   ProfileState,
-  RecompAchievementsLinkStart,
-  RecompAchievementsSettings,
   RunningGame,
   SaveBackupScanResult,
   SaveBackupSettings,
@@ -2058,14 +2056,6 @@ function SettingsPage({
   const [raApiKey, setRaApiKey] = useState('')
   const [raBusy, setRaBusy] = useState(false)
   const [raMessage, setRaMessage] = useState('')
-  const [recompAchSettings, setRecompAchSettings] = useState<RecompAchievementsSettings>({
-    signedIn: false,
-    account: null,
-    linkedAt: null,
-  })
-  const [recompAchLink, setRecompAchLink] = useState<RecompAchievementsLinkStart | null>(null)
-  const [recompAchBusy, setRecompAchBusy] = useState(false)
-  const [recompAchMessage, setRecompAchMessage] = useState('')
   const [runOnStartup, setRunOnStartup] = useState(false)
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
@@ -2118,102 +2108,6 @@ function SettingsPage({
       cancelled = true
     }
   }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    api
-      .getRecompAchievementsSettings()
-      .then((settings) => {
-        if (!cancelled && settings) setRecompAchSettings(settings)
-      })
-      .catch(() => {
-        /* keep defaults */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!recompAchLink) return
-    let cancelled = false
-    const poll = async () => {
-      try {
-        const result = await api.pollRecompAchievementsLink()
-        if (cancelled) return
-        if (result.status === 'ok') {
-          setRecompAchLink(null)
-          setRecompAchSettings({
-            signedIn: true,
-            account: result.account ?? null,
-            linkedAt: new Date().toISOString(),
-          })
-          setRecompAchMessage(
-            `Signed in as ${result.account?.username || 'your account'}. Use SYNC ACHIEVEMENTS on a ReComp to import its list and unlocks.`,
-          )
-        } else if (result.status === 'denied') {
-          setRecompAchLink(null)
-          setRecompAchMessage('Sign-in was denied on the activation page.')
-        } else if (result.status === 'expired') {
-          setRecompAchLink(null)
-          setRecompAchMessage('The sign-in code expired. Start sign-in again.')
-        } else if (result.status === 'error') {
-          setRecompAchLink(null)
-          setRecompAchMessage(result.error || 'Could not check the sign-in link.')
-        }
-      } catch {
-        /* try again on the next tick */
-      }
-    }
-    const timer = window.setInterval(() => void poll(), Math.max(1000, recompAchLink.intervalMs || 3000))
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [recompAchLink])
-
-  const startRecompAchievementsSignIn = async () => {
-    setRecompAchBusy(true)
-    setRecompAchMessage('')
-    try {
-      const link = await api.startRecompAchievementsLink()
-      if (!link.ok) {
-        setRecompAchMessage(link.error || 'Could not start RecompLauncher sign-in.')
-        return
-      }
-      setRecompAchLink(link)
-      setRecompAchMessage('Approve the code on the RecompLauncher activation page that just opened.')
-      if (link.url) void api.openExternal(link.url)
-    } catch {
-      setRecompAchMessage('Could not start RecompLauncher sign-in.')
-    } finally {
-      setRecompAchBusy(false)
-    }
-  }
-
-  const cancelRecompAchievementsSignIn = async () => {
-    setRecompAchLink(null)
-    setRecompAchMessage('')
-    try {
-      await api.cancelRecompAchievementsLink()
-    } catch {
-      /* nothing to cancel */
-    }
-  }
-
-  const signOutRecompAchievements = async () => {
-    setRecompAchBusy(true)
-    setRecompAchMessage('')
-    try {
-      await api.signOutRecompAchievements()
-      setRecompAchSettings({ signedIn: false, account: null, linkedAt: null })
-      setRecompAchMessage('Signed out of Recomp Achievements.')
-    } catch {
-      setRecompAchMessage('Could not sign out.')
-    } finally {
-      setRecompAchBusy(false)
-    }
-  }
 
   const saveRetroAchievements = async () => {
     setRaBusy(true)
@@ -2571,71 +2465,20 @@ function SettingsPage({
         {activeTab === 'achievements' && (
           <div className="settings-card-stack">
             <section className="settings-card ra-settings-card recomp-achievements-card">
-              <h2>RECOMP ACHIEVEMENTS</h2>
+              <h2>METRO ACHIEVEMENTS</h2>
               <p className="muted-copy settings-copy">
-                ReComp games with a Recomp Achievements list (recompstore.com) show its unlockable
-                achievements here. Metro reads the public list for every ReComp; signing in with
-                RecompLauncher also records your unlocks while Metro launches the game and syncs
-                them with your account.
+                Metro&apos;s own achievement sets for ReComp games. Everything stays on this PC:
+                no account or third-party service is used.
               </p>
-              <div className="settings-actions">
-                {recompAchSettings.signedIn ? (
-                  <>
-                    <button type="button" className="primary-button" disabled>
-                      SIGNED IN AS{' '}
-                      {(recompAchSettings.account?.username || 'RECOMPLAUNCHER').toUpperCase()}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => void signOutRecompAchievements()}
-                      disabled={recompAchBusy}
-                    >
-                      SIGN OUT
-                    </button>
-                  </>
-                ) : recompAchLink ? (
-                  <>
-                    <button
-                      type="button"
-                      className="primary-button"
-                      onClick={() => {
-                        if (recompAchLink.url) void api.openExternal(recompAchLink.url)
-                      }}
-                    >
-                      OPEN ACTIVATION PAGE
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => void cancelRecompAchievementsSignIn()}
-                    >
-                      CANCEL
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={() => void startRecompAchievementsSignIn()}
-                    disabled={recompAchBusy}
-                  >
-                    {recompAchBusy ? 'WORKING...' : 'SIGN IN WITH RECOMPLAUNCHER'}
-                  </button>
-                )}
-              </div>
-              {recompAchLink && (
-                <p className="field-hint recomp-achievements-code">
-                  Activation code: <strong>{recompAchLink.code}</strong> (waiting for approval...)
-                </p>
-              )}
-              {recompAchMessage && (
-                <p className="field-hint ra-settings-message">{recompAchMessage}</p>
-              )}
               <p className="field-hint">
-                ReComp entries are linked to their Recomp Achievements list automatically (including
-                another build&apos;s list for the same game when the project has no listing of its
-                own). Unlocks from games launched by Metro pop up and are stored in your library.
+                Bundled sets (starting with Bloodborne) are matched to ReComp entries by game title
+                and platform. Unlocks come from the game&apos;s own local trophy log (for example
+                Lantern Engine&apos;s <code>trophies.log</code>), from Metro&apos;s local achievement
+                pipe while the game runs, or from the native achievement names the game&apos;s
+                runtime reports (Xbox 360 / ReXGlue builds). Additional sets can be dropped into{' '}
+                <code>%APPDATA%\metro-launcher\achievements\</code>. Use <strong>SYNC ACHIEVEMENTS</strong>{' '}
+                on a ReComp to refresh its list, and <strong>EDIT RECOMP</strong> to see what is
+                linked.
               </p>
             </section>
             <section className="settings-card ra-settings-card">
@@ -4240,8 +4083,8 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
   const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length
   const percent = achievements.length ? Math.round((unlocked / achievements.length) * 100) : 0
   const sourceLabel =
-    game.achievementSource === 'recompachievements'
-      ? 'RECOMP ACHIEVEMENTS'
+    game.achievementSource === 'metro' || game.achievementSource === 'recompachievements'
+      ? 'METRO ACHIEVEMENTS'
       : game.achievementSource === 'retroachievements'
         ? 'RETROACHIEVEMENTS'
         : game.achievementSource === 'emulator'
@@ -4277,14 +4120,15 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
       {achievements.length === 0 ? (
         <p className="muted-copy achievement-empty">
           No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam, emulator,
-          RetroAchievements, or Recomp Achievements data.
+          RetroAchievements, or Metro achievements data.
         </p>
       ) : (
         <div className="achievement-list">
           {achievements.map((achievement) => {
             const isAuto = Boolean(achievement.auto)
             const isImported = Boolean(achievement.source)
-            const isRecompAchievement = achievement.source === 'recompachievements'
+            const isRecompAchievement =
+              achievement.source === 'metro' || achievement.source === 'recompachievements'
             const hidden = Boolean(achievement.hidden && !achievement.unlockedAt)
             const badgeUrl =
               isImported && !hidden

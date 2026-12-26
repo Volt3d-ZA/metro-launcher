@@ -82,52 +82,23 @@ export interface Achievement {
   unlockedAt?: string
   auto?: boolean
   autoKey?: string
-  source?: 'steam' | 'emulator' | 'retroachievements' | 'recompachievements'
+  source?: 'steam' | 'emulator' | 'retroachievements' | 'metro' | 'recompachievements'
   apiName?: string
+  /** Native (Xbox / runtime-reported) achievement id for dynamic Metro achievements. */
+  nativeId?: number
   hidden?: boolean
   points?: number
   iconUrl?: string
   lockedIconUrl?: string
 }
 
-export interface RecompAchievementsAccount {
-  uid?: number | string
-  username: string
-  avatar?: string
-}
-
-export interface RecompAchievementsSettings {
-  signedIn: boolean
-  account?: RecompAchievementsAccount | null
-  linkedAt?: string | null
-}
-
-export interface RecompAchievementsLinkStart {
-  ok: boolean
-  code: string
-  url: string
-  intervalMs: number
-  expiresIn: number
-  error?: string
-}
-
-export interface RecompAchievementsLinkPollResult {
-  status: 'pending' | 'denied' | 'expired' | 'ok' | 'error'
-  account?: RecompAchievementsAccount | null
-  error?: string
-}
-
-/** Recomp Achievements (Recomp Store / RecompLauncher) link for a ReComp entry. */
+/** Metro achievements link for a ReComp entry (own local sets or the game's native list). */
 export interface RecompAchievementsLink {
-  gameId: string
+  listId: string
   name?: string
-  title?: string
-  console?: string
-  source?: string
   total?: number
   points?: number
-  /** 'project' when the ReComp has its own list, 'title' when matched to another build of the same game. */
-  matchedBy?: 'project' | 'title'
+  detectedBy?: 'trophies-log' | 'pipe' | 'native'
   linkedAt?: string
 }
 
@@ -232,8 +203,6 @@ export interface RecompGameInfo {
   platform: string
   kind: RecompProjectKind
   kindLabel: string
-  /** Recomp Store / RecompLauncher id when the project has a Recomp Achievements listing. */
-  achievementsId?: string
   coverPath?: string
   stars?: number
   toolchain?: string
@@ -260,8 +229,6 @@ export interface RecompCatalogProject {
   status: string
   pageUrl: string
   githubUrl: string
-  /** Recomp Store / RecompLauncher id from the project map, when listed there. */
-  achievementsId?: string
   coverPath?: string
   coverUrl?: string
   firstRelease?: string
@@ -320,11 +287,11 @@ export interface Game {
   /** Native PlayStation (DualShock / DualSense) support from Steam. */
   playstationSupport?: boolean
   steamAppId?: number
-  achievementSource?: 'steam' | 'emulator' | 'retroachievements' | 'recompachievements' | 'schema'
+  achievementSource?: 'steam' | 'emulator' | 'retroachievements' | 'metro' | 'recompachievements' | 'schema'
   achievementSteamId?: string
   /** Optional RetroAchievements link/progress for ReComp entries. */
   retroAchievements?: RetroAchievementsLink
-  /** Recomp Achievements (Recomp Store / RecompLauncher) link for ReComp entries. */
+  /** Metro achievements link for ReComp entries (own list or native runtime list). */
   recompAchievements?: RecompAchievementsLink
   steamLinked?: boolean
   lastAchievementSync?: string
@@ -525,11 +492,6 @@ export interface LauncherAPI {
     input?: Partial<RetroAchievementsSettings>,
   ) => Promise<{ ok: boolean; error?: string; consoles?: number }>
   onAchievementUnlocked: (callback: (event: AchievementUnlockEvent) => void) => () => void
-  getRecompAchievementsSettings: () => Promise<RecompAchievementsSettings>
-  startRecompAchievementsLink: () => Promise<RecompAchievementsLinkStart>
-  pollRecompAchievementsLink: () => Promise<RecompAchievementsLinkPollResult>
-  cancelRecompAchievementsLink: () => Promise<{ ok: boolean }>
-  signOutRecompAchievements: () => Promise<{ ok: boolean }>
   launchGame: (
     profileId: string,
     gameId: string,

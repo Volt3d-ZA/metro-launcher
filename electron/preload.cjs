@@ -29,11 +29,6 @@ contextBridge.exposeInMainWorld('launcher', {
   getRetroAchievementsSettings: () => ipcRenderer.invoke('ra:get-settings'),
   saveRetroAchievementsSettings: (input) => ipcRenderer.invoke('ra:save-settings', input),
   testRetroAchievements: (input) => ipcRenderer.invoke('ra:test', input),
-  getRecompAchievementsSettings: () => ipcRenderer.invoke('recompach:get-settings'),
-  startRecompAchievementsLink: () => ipcRenderer.invoke('recompach:link-start'),
-  pollRecompAchievementsLink: () => ipcRenderer.invoke('recompach:link-poll'),
-  cancelRecompAchievementsLink: () => ipcRenderer.invoke('recompach:link-cancel'),
-  signOutRecompAchievements: () => ipcRenderer.invoke('recompach:signout'),
   onAchievementUnlocked: (callback) => {
     const listener = (_event, payload) => callback(payload)
     ipcRenderer.on('achievement:unlocked', listener)

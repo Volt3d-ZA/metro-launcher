@@ -538,18 +538,6 @@ const browserApi: LauncherAPI = {
     ok: false,
     error: 'RetroAchievements sync is only available in the desktop app.',
   }),
-  getRecompAchievementsSettings: async () => ({ signedIn: false, account: null, linkedAt: null }),
-  startRecompAchievementsLink: async () => ({
-    ok: false,
-    code: '',
-    url: 'https://recomplauncher.com/activate',
-    intervalMs: 3000,
-    expiresIn: 0,
-    error: 'Recomp Achievements are only available in the desktop app.',
-  }),
-  pollRecompAchievementsLink: async () => ({ status: 'error' as const, error: 'Only available in the desktop app.' }),
-  cancelRecompAchievementsLink: async () => ({ ok: true }),
-  signOutRecompAchievements: async () => ({ ok: true }),
   launchWebApp: async () => ({
     ok: false,
     error: 'MetroX web apps are only available in the desktop app.',

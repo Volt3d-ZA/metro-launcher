@@ -1917,8 +1917,9 @@ export default function MetroX({
     : null
   const detailsBackgroundIsPortrait = detailsBackground?.kind === 'portrait'
   const detailsSourceLabel =
+    detailsPageGame?.achievementSource === 'metro' ||
     detailsPageGame?.achievementSource === 'recompachievements'
-      ? 'RECOMP ACHIEVEMENTS'
+      ? 'METRO ACHIEVEMENTS'
       : detailsPageGame?.achievementSource === 'retroachievements'
         ? 'RETROACHIEVEMENTS'
         : detailsPageGame?.achievementSource === 'emulator'
@@ -3068,7 +3069,7 @@ export default function MetroX({
                   {detailsAchievements.length === 0 ? (
                     <p className="metrox-details-ach-empty">
                       No achievements found yet. Use SYNC ACHIEVEMENTS in the Metro desktop
-                      app to check for achievements, including ReComp achievements.
+                      app to check for achievements, including Metro achievements.
                     </p>
                   ) : (
                     <div className="metrox-details-ach-rail" ref={achRailRef}>

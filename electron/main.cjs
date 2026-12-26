@@ -16,7 +16,7 @@ const {
 const { listSessionProcesses } = require('./process-tracker.cjs')
 const { createRecompCatalog } = require('./recomp-catalog.cjs')
 const { createRetroAchievements } = require('./retroachievements.cjs')
-const { createRecompAchievements } = require('./recomp-achievements.cjs')
+const { createMetroAchievements } = require('./metro-achievements.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 const { createWebApps, killProfileBrowsers } = require('./web-apps.cjs')
 
@@ -39,24 +39,16 @@ const retroAchievements = createRetroAchievements({
   ...(process.env.METRO_RA_API_BASE ? { apiBase: process.env.METRO_RA_API_BASE } : {}),
   ...(process.env.METRO_RA_MEDIA_BASE ? { mediaBase: process.env.METRO_RA_MEDIA_BASE } : {}),
 })
-const recompAchievements = createRecompAchievements({
+const metroAchievements = createMetroAchievements({
   userDataPath,
-  cacheDir: achievementCachePath,
   appVersion: app.getVersion(),
-  // Optional local proxy/base overrides for automated tests.
-  ...(process.env.METRO_RECOMP_ACH_API_BASE
-    ? { apiBase: process.env.METRO_RECOMP_ACH_API_BASE }
-    : {}),
-  ...(process.env.METRO_RECOMP_LAUNCHER_API_BASE
-    ? { launcherApiBase: process.env.METRO_RECOMP_LAUNCHER_API_BASE }
-    : {}),
-  ...(process.env.METRO_RECOMP_MAP_URL ? { repoMapUrl: process.env.METRO_RECOMP_MAP_URL } : {}),
   ...(process.env.METRO_LANTERN_CONFIG_DIR
     ? { lanternConfigDir: process.env.METRO_LANTERN_CONFIG_DIR }
     : {}),
   onUnlock: (payload) => recordRecompAchievementUnlock(payload),
+  onNativeList: (payload) => recordMetroNativeAchievements(payload),
   log: (message) => {
-    void logGamepad(`[recomp-achievements] ${message}`)
+    void logGamepad(`[metro-achievements] ${message}`)
   },
 })
 const localAppData = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
@@ -1654,8 +1646,9 @@ function emitAchievementUnlocks(events) {
   }
 }
 
-// A Recomp Achievements unlock reported by the game (SDK pipe) or by a watched
-// trophy log. Stored in the library and shown with the other achievement popups.
+// A Metro achievement unlock reported by the game (SDK pipe), a native achievement
+// message or a watched trophy log. Stored in the library and shown with the other
+// achievement popups.
 async function recordRecompAchievementUnlock(payload) {
   if (!payload || !payload.profileId || !payload.gameId || !payload.achievementKey) {
     return { alreadyUnlocked: true }
@@ -1667,7 +1660,7 @@ async function recordRecompAchievementUnlock(payload) {
     const list = Array.isArray(game.achievements) ? game.achievements : []
     const index = list.findIndex(
       (achievement) =>
-        achievement.source === 'recompachievements' &&
+        (achievement.source === 'metro' || achievement.source === 'recompachievements') &&
         achievement.apiName === payload.achievementKey,
     )
     if (index < 0) return { alreadyUnlocked: true }
@@ -1705,6 +1698,75 @@ async function recordRecompAchievementUnlock(payload) {
     return { alreadyUnlocked: false }
   }
   return withLibraryLock(run).catch(() => ({ alreadyUnlocked: true }))
+}
+
+// Native achievement names/descriptions reported by the game runtime (native_list,
+// e.g. ReXGlue Xbox 360 builds). Stored as Metro achievements so they show up as
+// unlockable achievements in the library even without a Metro list for the game.
+async function recordMetroNativeAchievements(payload) {
+  if (!payload || !payload.profileId || !payload.gameId || !Array.isArray(payload.entries)) return
+  const entries = payload.entries.filter(
+    (entry) => entry && Number.isInteger(entry.nativeId) && entry.nativeId >= 0,
+  )
+  if (entries.length === 0) return
+  const run = async () => {
+    const games = await readLibraryFile(payload.profileId)
+    const game = games.find((item) => item.id === payload.gameId)
+    if (!game) return
+    const previousList = Array.isArray(game.achievements) ? game.achievements : []
+    const previousDynamic = new Map()
+    const others = []
+    for (const achievement of previousList) {
+      const isMetro =
+        achievement.source === 'metro' || achievement.source === 'recompachievements'
+      if (isMetro && achievement.nativeId != null) {
+        previousDynamic.set(Number(achievement.nativeId), achievement)
+      } else {
+        others.push(achievement)
+      }
+    }
+    const dynamicList = entries.map((entry) => {
+      const old = previousDynamic.get(entry.nativeId)
+      return {
+        id: old?.id || `metro-native-${entry.nativeId}`,
+        apiName: `metro:native:${entry.nativeId}`,
+        nativeId: entry.nativeId,
+        name: entry.name || old?.name || `Achievement ${entry.nativeId}`,
+        ...(entry.description
+          ? { description: entry.description }
+          : old?.description
+            ? { description: old.description }
+            : {}),
+        ...(entry.points > 0 ? { points: entry.points } : {}),
+        ...(old?.unlockedAt ? { unlockedAt: old.unlockedAt } : {}),
+        source: 'metro',
+      }
+    })
+    const previousLink = game.recompAchievements
+    const link =
+      previousLink && previousLink.detectedBy !== 'native'
+        ? previousLink
+        : {
+            listId: payload.listId || 'native',
+            name: payload.listName || 'Xbox achievements',
+            total: dynamicList.length,
+            points: dynamicList.reduce((sum, achievement) => sum + (achievement.points || 0), 0),
+            detectedBy: 'native',
+            linkedAt: previousLink?.linkedAt || new Date().toISOString(),
+          }
+    const updated = withAutoAchievements({
+      ...game,
+      achievementSource: 'metro',
+      recompAchievements: link,
+      achievements: [...others, ...dynamicList],
+    })
+    if (JSON.stringify(updated) === JSON.stringify(game)) return
+    const next = games.map((item) => (item.id === game.id ? updated : item))
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(payload.profileId), JSON.stringify(next, null, 2), 'utf-8')
+    notifyLibraryChanged(payload.profileId)
+  }
+  return withLibraryLock(run).catch(() => {})
 }
 
 function showAchievementToast(event) {
@@ -1891,8 +1953,8 @@ async function syncAchievements(profileId, gameId, options = {}) {
               continue
             }
             // RetroAchievements is off, or has no set for this ReComp (for
-            // example a PS4/Xbox 360 game): use Recomp Achievements instead.
-            const rc = await recompAchievements.syncGame(game, { force: Boolean(options.force) })
+            // example a PS4/Xbox 360 game): use Metro's own achievement sets instead.
+            const rc = await metroAchievements.syncGame(game, { force: Boolean(options.force) })
             if (rc.status === 'unavailable') {
               if (ra.status === 'nomatch') {
                 errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
@@ -1902,15 +1964,19 @@ async function syncAchievements(profileId, gameId, options = {}) {
               continue
             }
             if (rc.status !== 'ok') {
-              errors.push(`${game.title}: ${rc.error || 'Recomp Achievements sync failed.'}`)
+              errors.push(`${game.title}: ${rc.error || 'Metro achievements sync failed.'}`)
               continue
             }
             const previousList = Array.isArray(game.achievements) ? game.achievements : []
-            const previousImported = new Map(
-              previousList
-                .filter((achievement) => achievement.source === 'recompachievements')
-                .map((achievement) => [achievement.apiName, achievement]),
-            )
+            const previousImported = new Map()
+            for (const achievement of previousList) {
+              if (
+                achievement.source === 'metro' ||
+                achievement.source === 'recompachievements'
+              ) {
+                if (achievement.apiName) previousImported.set(achievement.apiName, achievement)
+              }
+            }
             for (const achievement of rc.achievements) {
               const old = previousImported.get(achievement.apiName)
               if (achievement.unlockedAt && old && !old.unlockedAt) {
@@ -1928,8 +1994,8 @@ async function syncAchievements(profileId, gameId, options = {}) {
             const updated = withAutoAchievements({
               ...game,
               recompAchievements: rc.link,
-              achievementSource: 'recompachievements',
-              achievements: [...(rc.manual || []), ...rc.achievements],
+              achievementSource: 'metro',
+              achievements: [...(rc.manual || []), ...rc.achievements, ...(rc.dynamic || [])],
               lastAchievementSync: new Date().toISOString(),
             })
             const comparable = { ...updated, lastAchievementSync: game.lastAchievementSync }
@@ -3419,48 +3485,6 @@ ipcMain.handle('ra:save-settings', async (_event, input) => {
   }
 })
 ipcMain.handle('ra:test', async (_event, input) => retroAchievements.testConnection(input || null))
-ipcMain.handle('recompach:get-settings', async () => {
-  try {
-    return await recompAchievements.getSettings()
-  } catch {
-    return { signedIn: false, account: null, linkedAt: null }
-  }
-})
-ipcMain.handle('recompach:link-start', async () => {
-  try {
-    return await recompAchievements.startLink()
-  } catch (error) {
-    return {
-      ok: false,
-      code: '',
-      url: 'https://recomplauncher.com/activate',
-      intervalMs: 3000,
-      expiresIn: 0,
-      error: error instanceof Error ? error.message : String(error),
-    }
-  }
-})
-ipcMain.handle('recompach:link-poll', async () => {
-  try {
-    return await recompAchievements.pollLink()
-  } catch (error) {
-    return { status: 'error', error: error instanceof Error ? error.message : String(error) }
-  }
-})
-ipcMain.handle('recompach:link-cancel', async () => {
-  recompAchievements.cancelLink()
-  return { ok: true }
-})
-ipcMain.handle('recompach:signout', async () => {
-  try {
-    return await recompAchievements.signOut()
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    }
-  }
-})
 ipcMain.handle('achievements:status', async () => {
   const customDirs = await achievementSearchDirs()
   return { ...(await getScanStatus(customDirs)), cachePath: achievementCachePath }
@@ -3660,11 +3684,18 @@ function notifyInputMode(entry, mode, options = {}) {
 
 // ReComp launchers such as Bloodborne.Launcher.exe / ReCompLauncher.exe open a
 // settings-and-Play window before starting the game process.
-function isLauncherExecutable(executablePath) {
+function isLauncherExecutable(executablePath, recomp) {
   const base = path.basename(String(executablePath || '')).toLowerCase()
   if (!base) return false
   const stem = base.replace(/\.[^.]+$/, '')
-  return /launcher$/.test(stem) || /(^|[.\-_\s])launcher([.\-_\s]|$)/.test(stem) || stem === 'launch'
+  if (/launcher$/.test(stem) || /(^|[.\-_\s])launcher([.\-_\s]|$)/.test(stem) || stem === 'launch') {
+    return true
+  }
+  // Lantern Engine's launcher is "Lantern Engine.exe" (the game itself runs through
+  // engine\out\bb-start.exe).
+  const repo = String(recomp?.repo || '').trim().toLowerCase()
+  if (repo === 'awakenchan/lanternengine' && /^lantern engine$/.test(stem)) return true
+  return false
 }
 
 function isLauncherRuntimeProcess(entry, item) {
@@ -4109,7 +4140,7 @@ async function finishGameSession(key, entry, options = {}) {
     const achSession = entry.recompAchievements
     entry.recompAchievements = null
     try {
-      await recompAchievements.endSession(achSession)
+      await metroAchievements.endSession(achSession)
     } catch {
       /* achievement channel cleanup is best effort */
     }
@@ -4277,7 +4308,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
         // the launcher mouse-and-keys mapping so the controller can navigate
         // the launcher right away; the launcher watch switches to the game's
         // own mapping as soon as the game process starts.
-        if (isRecomp && inputSession && isLauncherExecutable(executablePath)) {
+        if (isRecomp && inputSession && isLauncherExecutable(executablePath, libraryGame?.recomp)) {
           if (switchRecompInputMode(entry, 'launcher', { auto: true })) {
             void logGamepad(`[metro-input] ReComp launcher started in mouse & keys mode for "${gameTitle}"`)
           }
@@ -4291,7 +4322,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
 
     if (isRecomp && libraryGame) {
       try {
-        recompAchievementSession = await recompAchievements.prepareSession({
+        recompAchievementSession = await metroAchievements.prepareSession({
           profileId: targetProfileId,
           gameId,
           title: gameTitle,
@@ -4302,7 +4333,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
         entry.recompAchievements = recompAchievementSession
       } catch (achievementError) {
         void logGamepad(
-          `[recomp-achievements] session setup failed: ${achievementError?.message || String(achievementError)}`,
+          `[metro-achievements] session setup failed: ${achievementError?.message || String(achievementError)}`,
         )
       }
     }
@@ -4360,7 +4391,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
   } catch (error) {
     if (recompAchievementSession) {
       try {
-        await recompAchievements.endSession(recompAchievementSession)
+        await metroAchievements.endSession(recompAchievementSession)
       } catch {
         /* ignore achievement cleanup during launch failure */
       }
