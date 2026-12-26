@@ -6,7 +6,7 @@ const path = require('path')
 const { pathToFileURL } = require('url')
 const { spawn, execFile } = require('child_process')
 const wishlistPrices = require('./wishlist-prices.cjs')
-const { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog } = require('./cover-art.cjs')
+const { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog, fetchRecompWideArt } = require('./cover-art.cjs')
 const { lookupSteamGame, getAchievementData, getScanStatus, clearCaches, findSteamPath, findSteamUsers, emulatorRoots } = require('./achievement-watcher.cjs')
 const {
   EARLY_EXIT_WINDOW_MS,
@@ -1646,6 +1646,111 @@ function emitAchievementUnlocks(events) {
   }
 }
 
+// ---------------------------------------------------- ReComp 16:9 key art
+// ReComp entries get their 16:9 key art from the original game's store listing
+// (PlayStation Store, Microsoft Store, Steam, Epic or GOG), found through the
+// store ids in the recomp.party games data. The artwork URL is stored on the
+// library entry as wideArtUrl, which MetroX uses for tiles, backgrounds and the
+// launch splash. Looked-up results (including misses) are cached with
+// wideArtCheckedAt so the store pages are not hit repeatedly.
+async function resolveRecompStores(game) {
+  if (game?.recomp?.stores && typeof game.recomp.stores === 'object') {
+    const keys = Object.keys(game.recomp.stores)
+    if (keys.length > 0) return game.recomp.stores
+  }
+  const repo = String(game?.recomp?.repo || '').trim().toLowerCase()
+  const projectId = String(game?.recomp?.projectId || '').trim().toLowerCase()
+  if (!repo && !projectId) return undefined
+  try {
+    const catalog = await recompCatalog.getCatalog()
+    const project = (catalog.projects || []).find(
+      (item) =>
+        String(item.repo || '').toLowerCase() === repo ||
+        (projectId && String(item.id || '').toLowerCase() === projectId),
+    )
+    if (project?.stores && typeof project.stores === 'object') return project.stores
+  } catch {
+    /* catalog unavailable: fall back to title searches */
+  }
+  return undefined
+}
+
+async function ensureRecompWideArt(profileId, gameId, options = {}) {
+  const state = await getProfileState()
+  const id = profileId || state.activeId
+  if (!id || !gameId) return { ok: false, error: 'No game was selected.' }
+  const games = await readLibraryFile(id)
+  const game = games.find((item) => item.id === gameId)
+  if (!game || game.category !== 'recomp' || !game.recomp) {
+    return { ok: false, error: 'That library entry is not a ReComp.' }
+  }
+  const checkedAt = Date.parse(game.wideArtCheckedAt || '') || 0
+  const fresh = checkedAt > 0 && Date.now() - checkedAt < 6 * 60 * 60 * 1000
+  if (!options.force && fresh) {
+    return { ok: true, wideArtUrl: game.wideArtUrl || '', unchanged: true }
+  }
+  let art = null
+  let stores
+  try {
+    stores = await resolveRecompStores(game)
+    const title = String(game.recomp.title || game.title || '').trim()
+    art = await fetchRecompWideArt({ title, stores })
+  } catch {
+    art = null
+  }
+  return withLibraryLock(async () => {
+    const current = await readLibraryFile(id)
+    const target = current.find((item) => item.id === gameId)
+    if (!target || target.category !== 'recomp') {
+      return { ok: false, error: 'That library entry is no longer a ReComp.' }
+    }
+    const now = new Date().toISOString()
+    const updated = {
+      ...target,
+      ...(art?.wideArtUrl ? { wideArtUrl: art.wideArtUrl, wideArtSource: art.source || undefined } : {}),
+      wideArtCheckedAt: now,
+      ...(stores && !target.recomp?.stores
+        ? { recomp: { ...(target.recomp || {}), stores } }
+        : {}),
+    }
+    const next = current.map((item) => (item.id === gameId ? updated : item))
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
+    notifyLibraryChanged(id)
+    return { ok: true, wideArtUrl: updated.wideArtUrl || '', source: art?.source }
+  })
+}
+
+let wideArtBackfillRunning = false
+async function ensureRecompWideArtBackfill() {
+  if (wideArtBackfillRunning) return
+  wideArtBackfillRunning = true
+  try {
+    const state = await getProfileState().catch(() => null)
+    if (!state?.activeId) return
+    const games = await readLibraryFile(state.activeId)
+    const now = Date.now()
+    const retryAfterMs = 7 * 24 * 60 * 60 * 1000
+    const candidates = games.filter((game) => {
+      if (game.category !== 'recomp' || !game.recomp) return false
+      if (game.wideArtUrl) return false
+      const checkedAt = Date.parse(game.wideArtCheckedAt || '') || 0
+      return checkedAt === 0 || now - checkedAt > retryAfterMs
+    })
+    // New / not yet checked ReComp entries get their 16:9 key art in the
+    // background (one pass per watcher tick, sequential to stay polite).
+    for (const game of candidates) {
+      try {
+        await ensureRecompWideArt(state.activeId, game.id)
+      } catch {
+        /* best effort */
+      }
+    }
+  } finally {
+    wideArtBackfillRunning = false
+  }
+}
+
 // A Metro achievement unlock reported by the game (SDK pipe), a native achievement
 // message or a watched trophy log. Stored in the library and shown with the other
 // achievement popups.
@@ -2197,6 +2302,7 @@ async function runWatcher(force = false) {
     lastWatcherSyncAt = Date.now()
     watcherRunning = false
   }
+  void ensureRecompWideArtBackfill()
 }
 
 function restartWatcher() {
@@ -3463,6 +3569,13 @@ ipcMain.handle('image:to-data-url', async (_event, filePath) => {
 ipcMain.handle('cover:fetch', async (_event, title, appId) => fetchCoverArt(title, appId))
 ipcMain.handle('recomp:catalog', async (_event, options) => recompCatalog.getCatalog(options || {}))
 ipcMain.handle('recomp:cover', async (_event, coverPath) => recompCatalog.fetchCoverDataUrl(coverPath))
+ipcMain.handle('recomp:wide-art', async (_event, profileId, gameId, options) => {
+  try {
+    return await ensureRecompWideArt(profileId, gameId, options || {})
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
 ipcMain.handle('game:info', async (_event, title, appId) => fetchGameInfo(title, appId))
 ipcMain.handle('game:controller-support', async (_event, appId) => fetchControllerSupport(appId))
 ipcMain.handle('game:version', async (_event, executablePath) =>

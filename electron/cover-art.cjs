@@ -600,4 +600,158 @@ async function fetchGameInfo(rawTitle, rawAppId) {
   }
 }
 
-module.exports = { fetchCoverArt, fetchGameInfo, fetchControllerSupport, searchSteamCatalog }
+// ---------------------------------------------------------------- ReComp 16:9 artwork
+// ReComp games are usually console ports without a Steam/Epic/GOG page, so their
+// 16:9 key art comes from the original game's store listing when known:
+//   PlayStation Store (stores.psn)  -> EDITION_KEY_ART / BACKGROUND (1920x1080 or 4K)
+//   Microsoft Store (stores.msstore) -> SuperHeroArt / TitledHeroArt (16:9)
+//   Steam (stores.steam or a title match) -> store page background / capsule
+//   Epic / GOG by title as a last resort
+const PSN_MEDIA_ROLES = ['EDITION_KEY_ART', 'BACKGROUND', 'GAMEHUB_COVER_ART', 'BACKGROUND_LAYER_ART']
+const recompArtCache = new Map()
+
+function psnWideArtFromHtml(html) {
+  const text = String(html || '')
+  const roles = new Map()
+  const pattern =
+    /"__typename":"Media","role":"([A-Z_]+)","type":"IMAGE","url":"(https:\/\/image\.api\.playstation\.com\/[^"]+)"/g
+  let match
+  while ((match = pattern.exec(text))) {
+    const role = match[1]
+    const url = match[2].replace(/\\\//g, '/')
+    if (!roles.has(role)) roles.set(role, url)
+  }
+  for (const role of PSN_MEDIA_ROLES) {
+    const url = roles.get(role)
+    if (url) return url
+  }
+  return ''
+}
+
+async function findPsnWideArt(psnId) {
+  const id = String(psnId || '').trim()
+  if (!id) return ''
+  try {
+    const url = `https://store.playstation.com/en-us/product/${encodeURIComponent(id)}`
+    const { body } = await request(url, {
+      accept: 'text/html,application/xhtml+xml',
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    })
+    return psnWideArtFromHtml(body.toString('utf-8'))
+  } catch {
+    return ''
+  }
+}
+
+async function findMicrosoftStoreWideArt(productId) {
+  const id = String(productId || '').trim()
+  if (!id) return ''
+  try {
+    const url = `https://displaycatalog.mp.microsoft.com/v7.0/products/${encodeURIComponent(id)}?market=US&languages=en-US&fieldsTemplate=Details`
+    const { body } = await request(url)
+    const data = JSON.parse(body.toString('utf-8'))
+    const localized = Array.isArray(data?.Product?.LocalizedProperties)
+      ? data.Product.LocalizedProperties
+      : []
+    const images = localized.flatMap((item) => (Array.isArray(item?.Images) ? item.Images : []))
+    const pick = (purpose) =>
+      images
+        .filter(
+          (img) =>
+            img &&
+            img.ImagePurpose === purpose &&
+            typeof img.Uri === 'string' &&
+            img.Uri.trim(),
+        )
+        .sort(
+          (a, b) =>
+            (Number(b.Width) || 0) * (Number(b.Height) || 0) -
+            (Number(a.Width) || 0) * (Number(a.Height) || 0),
+        )[0]?.Uri || ''
+    const uri = pick('SuperHeroArt') || pick('TitledHeroArt') || pick('Hero') || ''
+    if (!uri) return ''
+    return uri.startsWith('//') ? `https:${uri}` : uri.replace(/^http:\/\//i, 'https://')
+  } catch {
+    return ''
+  }
+}
+
+async function steamWideArtForApp(appId) {
+  const data = await fetchAppDetails(appId).catch(() => null)
+  if (!data) return ''
+  const rawWide = String(data.background_raw ?? '').trim()
+  // Steam returns a low-res generated storepage background for games without
+  // real page_bg_raw artwork; use the widescreen store capsule instead there.
+  const hasRawArt = Boolean(rawWide) && !/images\/storepagebackground/i.test(rawWide)
+  if (hasRawArt) {
+    return rawWide.startsWith('//')
+      ? `https:${rawWide}`
+      : rawWide.replace(/^http:\/\//i, 'https://')
+  }
+  return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appId}/capsule_616x353.jpg`
+}
+
+async function fetchRecompWideArt({ title = '', stores = {} } = {}) {
+  const gameTitle = String(title || '').trim()
+  const ids = stores && typeof stores === 'object' ? stores : {}
+  const cacheKey = JSON.stringify([gameTitle.toLowerCase(), ids.psn || '', ids.msstore || '', ids.steam || ''])
+  if (recompArtCache.has(cacheKey)) return recompArtCache.get(cacheKey)
+  const load = async () => {
+    if (ids.psn) {
+      const url = await findPsnWideArt(ids.psn)
+      if (url) return { wideArtUrl: url, source: 'psn' }
+    }
+    if (ids.msstore) {
+      const url = await findMicrosoftStoreWideArt(ids.msstore)
+      if (url) return { wideArtUrl: url, source: 'microsoft-store' }
+    }
+    let steamAppId = Number(ids.steam)
+    if (!Number.isInteger(steamAppId) || steamAppId <= 0) {
+      steamAppId = 0
+      if (gameTitle) {
+        try {
+          const match = await searchSteam(gameTitle)
+          const id = Number(match?.id)
+          if (Number.isInteger(id) && id > 0) steamAppId = id
+        } catch {
+          /* no Steam match */
+        }
+      }
+    }
+    if (steamAppId > 0) {
+      const url = await steamWideArtForApp(steamAppId)
+      if (url) return { wideArtUrl: url, source: 'steam' }
+    }
+    if (gameTitle) {
+      const [epicArt, gogArt] = await Promise.all([
+        searchEpicArtwork(gameTitle).catch(() => null),
+        searchGogArtwork(gameTitle).catch(() => null),
+      ])
+      if (epicArt?.wideUrl) return { wideArtUrl: epicArt.wideUrl, source: 'epic' }
+      if (gogArt?.horizontalUrl) return { wideArtUrl: gogArt.horizontalUrl, source: 'gog' }
+    }
+    return null
+  }
+  const pending = load()
+    .catch(() => null)
+    .then((result) => {
+      // A failed or empty lookup is not kept, so an explicit refresh can retry.
+      if (!result?.wideArtUrl) recompArtCache.delete(cacheKey)
+      return result
+    })
+  recompArtCache.set(cacheKey, pending)
+  return pending
+}
+
+module.exports = {
+  fetchCoverArt,
+  fetchGameInfo,
+  fetchControllerSupport,
+  searchSteamCatalog,
+  fetchRecompWideArt,
+  _internal: { psnWideArtFromHtml, findMicrosoftStoreWideArt },
+}

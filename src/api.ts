@@ -401,6 +401,10 @@ const browserApi: LauncherAPI = {
   fetchRecompCover: async (): Promise<RecompCoverResult> => ({
     error: 'ReComp cover art is only available in the desktop app.',
   }),
+  refreshRecompArt: async () => ({
+    ok: false,
+    error: 'ReComp key art lookup is only available in the desktop app.',
+  }),
   fetchControllerSupport: async () => null,
   onGameWindowFocused: () => () => undefined,
   getGameVersion: async () => null,

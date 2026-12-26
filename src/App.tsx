@@ -1092,10 +1092,11 @@ export default function App() {
     const activeId = profileState?.activeId
     const saved = handleSave(game, note)
     if (!activeId || game.category !== 'recomp') return
-    // Pull the ReComp's Recomp Achievements list right after it is added or
-    // edited so its unlockable achievements show up in the library.
+    // Pull the ReComp's Metro achievements and 16:9 key art right after it is
+    // added or edited so its unlockable achievements and artwork show up.
     void Promise.resolve(saved)
       .then(async () => {
+        void api.refreshRecompArt(activeId, game.id, { force: true }).catch(() => {})
         try {
           const result = await api.syncAchievements(activeId, game.id, { force: false })
           const library = await api.getLibrary(activeId)
@@ -4079,7 +4080,9 @@ interface AchievementsPanelProps {
 }
 
 function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPanelProps) {
-  const achievements: Achievement[] = game.achievements ?? []
+  const achievements: Achievement[] = [...(game.achievements ?? [])].sort(
+    (a, b) => Number(Boolean(b.unlockedAt)) - Number(Boolean(a.unlockedAt)),
+  )
   const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length
   const percent = achievements.length ? Math.round((unlocked / achievements.length) * 100) : 0
   const sourceLabel =

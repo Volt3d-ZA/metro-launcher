@@ -16,7 +16,7 @@ const PROJECTS_URL = 'https://recomp.party/projects.json'
 const SEARCH_URL = 'https://recomp.party/search.json'
 const GAMES_URL = 'https://raw.githubusercontent.com/alfaiotadev/recomp.party/main/data/games.json'
 const COVER_BASE = 'https://recomp.party'
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const FETCH_TIMEOUT_MS = 30000
 const COVER_TIMEOUT_MS = 20000
@@ -106,6 +106,16 @@ function createRecompCatalog({ userDataPath, appVersion = '' }) {
       const qidMatch = coverPath.match(/\/covers\/(Q\d+)\./i)
       const qid = qidMatch ? qidMatch[1].toUpperCase() : ''
       const gameMeta = qid && gamesMap && typeof gamesMap === 'object' ? gamesMap[qid] : null
+      // Original game's store ids (Steam, GOG, PlayStation, Microsoft, Nintendo) from
+      // the Wikidata-backed games.json; used to find 16:9 key art for the ReComp.
+      const stores = {}
+      if (gameMeta && gameMeta.stores && typeof gameMeta.stores === 'object') {
+        for (const key of ['steam', 'gog', 'psn', 'msstore', 'eshop']) {
+          const value = gameMeta.stores[key]
+          if (typeof value === 'string' && value.trim()) stores[key] = value.trim()
+          else if (typeof value === 'number' && Number.isFinite(value)) stores[key] = String(value)
+        }
+      }
       const kind = raw.kind === 'source port' ? 'port' : 'recomp'
       const kindLabel =
         raw.kind === 'static recompilation'
@@ -185,6 +195,7 @@ function createRecompCatalog({ userDataPath, appVersion = '' }) {
         publishers,
         genres,
         series,
+        stores: Object.keys(stores).length > 0 ? stores : undefined,
         keywords,
       })
     }

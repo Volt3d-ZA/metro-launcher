@@ -1902,7 +1902,11 @@ export default function MetroX({
   const achievementTotal = active?.achievements.length ?? 0
   const description = active?.description?.trim()
   const genres = active?.genres?.filter(Boolean) ?? []
-  const detailsAchievements = detailsPageGame?.achievements ?? []
+  // Show unlocked achievements first in MetroX details, keeping their list order
+  // inside the unlocked and locked groups.
+  const detailsAchievements = [...(detailsPageGame?.achievements ?? [])].sort(
+    (a, b) => Number(Boolean(b.unlockedAt)) - Number(Boolean(a.unlockedAt)),
+  )
   const detailsUnlocked = detailsAchievements.filter((achievement) => achievement.unlockedAt).length
   const detailsTotal = detailsAchievements.length
   const detailsPercent = detailsTotal ? Math.round((detailsUnlocked / detailsTotal) * 100) : 0

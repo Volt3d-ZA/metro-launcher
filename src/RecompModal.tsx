@@ -53,6 +53,7 @@ function catalogEntryToRecompInfo(
     projectId: entry.id,
     repo: entry.repo,
     title: entry.title,
+    stores: entry.stores,
     pageUrl: entry.pageUrl,
     githubUrl: entry.githubUrl,
     platform: entry.platform,

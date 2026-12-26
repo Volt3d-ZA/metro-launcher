@@ -192,11 +192,21 @@ export interface RecompReleaseInfo {
   runsOn?: string[]
 }
 
+export interface RecompStoreIds {
+  steam?: string
+  gog?: string
+  psn?: string
+  msstore?: string
+  eshop?: string
+}
+
 /** Catalog metadata copied onto a ReComps library entry. */
 export interface RecompGameInfo {
   source: 'recomp.party'
   projectId: string
   repo: string
+  /** Original game's store ids (Steam, GOG, PlayStation, Microsoft, Nintendo) when known. */
+  stores?: RecompStoreIds
   title?: string
   pageUrl?: string
   githubUrl?: string
@@ -229,6 +239,8 @@ export interface RecompCatalogProject {
   status: string
   pageUrl: string
   githubUrl: string
+  /** Original game's store ids from the recomp.party games data. */
+  stores?: RecompStoreIds
   coverPath?: string
   coverUrl?: string
   firstRelease?: string
@@ -279,6 +291,10 @@ export interface Game {
   genres?: string[]
   screenshots?: string[]
   wideArtUrl?: string
+  /** Where the 16:9 key art came from (steam, psn, microsoft-store, epic, gog). */
+  wideArtSource?: string
+  /** Last time 16:9 key art was looked up (prevents repeated network lookups). */
+  wideArtCheckedAt?: string
   infoFetchedAt?: string
   /** Cover/artwork lookup version; bumped when higher-resolution sources are added. */
   artVersion?: number
@@ -500,6 +516,12 @@ export interface LauncherAPI {
   ) => Promise<LaunchResult>
   /** Opens a built-in MetroX web app (YouTube / Netflix) in a browser app window. */
   launchWebApp: (appId: BuiltinWebAppId, profileId: string, gameId?: string) => Promise<LaunchResult>
+  /** Looks up 16:9 key art for a ReComp from its original game's store listings. */
+  refreshRecompArt: (
+    profileId: string,
+    gameId: string,
+    options?: { force?: boolean },
+  ) => Promise<{ ok: boolean; wideArtUrl?: string; source?: string; error?: string }>
   stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
   getRunningGames: () => Promise<RunningGame[]>
   getLaunchFailures: () => Promise<LaunchFailure[]>
