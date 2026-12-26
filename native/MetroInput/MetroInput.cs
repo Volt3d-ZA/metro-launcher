@@ -405,7 +405,6 @@ namespace MetroInput
         private const uint INPUT_KEYBOARD = 1;
         private const uint KEYEVENTF_KEYUP = 0x0002;
         private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
-        private const uint KEYEVENTF_UNICODE = 0x0004;
         private const uint KEYEVENTF_SCANCODE = 0x0008;
         private const uint MOUSEEVENTF_MOVE = 0x0001;
         private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
@@ -446,33 +445,6 @@ namespace MetroInput
             input.U.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0u : KEYEVENTF_KEYUP);
             if (def.Extended) input.U.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
             Send(ref input, "key " + name + (down ? " down" : " up"));
-        }
-
-        public static void Text(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            foreach (char ch in text)
-            {
-                if (ch == '\r') continue;
-                if (ch == '\n')
-                {
-                    Key("ENTER", true);
-                    Key("ENTER", false);
-                    continue;
-                }
-                var down = new Native.INPUT();
-                down.type = INPUT_KEYBOARD;
-                down.U.ki.wVk = 0;
-                down.U.ki.wScan = (ushort)ch;
-                down.U.ki.dwFlags = KEYEVENTF_UNICODE;
-                Send(ref down, "unicode char");
-                var up = new Native.INPUT();
-                up.type = INPUT_KEYBOARD;
-                up.U.ki.wVk = 0;
-                up.U.ki.wScan = (ushort)ch;
-                up.U.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
-                Send(ref up, "unicode char up");
-            }
         }
 
         public static void MouseButton(string name, bool down)
@@ -973,162 +945,6 @@ namespace MetroInput
         public string Path;
     }
 
-    // Window focusing, foreground inspection and clean window closing for the
-    // Metro floating keyboard's key-helper mode.
-    internal static class DesktopKeys
-    {
-        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
-        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
-        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
-        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-        private const uint GW_OWNER = 4;
-        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-        private const uint WM_CLOSE = 0x0010;
-        private const int SW_RESTORE = 9;
-
-        public static IntPtr Foreground()
-        {
-            return GetForegroundWindow();
-        }
-
-        public static uint PidOf(IntPtr hWnd)
-        {
-            uint pid = 0;
-            if (hWnd != IntPtr.Zero) GetWindowThreadProcessId(hWnd, out pid);
-            return pid;
-        }
-
-        public static string TitleOf(IntPtr hWnd)
-        {
-            if (hWnd == IntPtr.Zero) return "";
-            try
-            {
-                var sb = new StringBuilder(512);
-                GetWindowText(hWnd, sb, sb.Capacity);
-                return sb.ToString();
-            }
-            catch
-            {
-                return "";
-            }
-        }
-
-        public static bool IsForeground(IntPtr hWnd)
-        {
-            return hWnd != IntPtr.Zero && GetForegroundWindow() == hWnd;
-        }
-
-        public static bool Focus(IntPtr hWnd)
-        {
-            if (hWnd == IntPtr.Zero) return false;
-            try
-            {
-                if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
-                if (IsForeground(hWnd)) return true;
-                IntPtr fg = GetForegroundWindow();
-                uint fgPid;
-                uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out fgPid);
-                uint curThread = GetCurrentThreadId();
-                bool attached = fgThread != 0 && fgThread != curThread && AttachThreadInput(curThread, fgThread, true);
-                try
-                {
-                    BringWindowToTop(hWnd);
-                    SetForegroundWindow(hWnd);
-                }
-                finally
-                {
-                    if (attached) AttachThreadInput(curThread, fgThread, false);
-                }
-                return IsForeground(hWnd);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static bool FocusAndWait(IntPtr hWnd, int attempts)
-        {
-            if (hWnd == IntPtr.Zero) return false;
-            for (int attempt = 0; attempt < Math.Max(1, attempts); attempt++)
-            {
-                Focus(hWnd);
-                for (int wait = 0; wait < 12; wait++)
-                {
-                    if (IsForeground(hWnd)) return true;
-                    Thread.Sleep(25);
-                }
-            }
-            return IsForeground(hWnd);
-        }
-
-        public static IntPtr FindMainWindowForPid(uint pid)
-        {
-            IntPtr found = IntPtr.Zero;
-            if (pid == 0) return found;
-            try
-            {
-                long bestArea = 0;
-                EnumWindows((hWnd, lParam) =>
-                {
-                    uint wpid;
-                    GetWindowThreadProcessId(hWnd, out wpid);
-                    if (wpid != pid || !IsWindowVisible(hWnd)) return true;
-                    if (GetWindow(hWnd, GW_OWNER) != IntPtr.Zero) return true;
-                    if (string.IsNullOrEmpty(TitleOf(hWnd))) return true;
-                    RECT rect;
-                    if (!GetWindowRect(hWnd, out rect)) return true;
-                    long width = Math.Max(0, rect.Right - rect.Left);
-                    long height = Math.Max(0, rect.Bottom - rect.Top);
-                    long area = width * height;
-                    if (area > bestArea)
-                    {
-                        bestArea = area;
-                        found = hWnd;
-                    }
-                    return true;
-                }, IntPtr.Zero);
-            }
-            catch
-            {
-                /* best effort */
-            }
-            return found;
-        }
-
-        // Posts WM_CLOSE to the main window belonging to pid. Chromium browsers
-        // own several small helper windows, so picking the largest titled,
-        // unowned visible top-level window avoids closing a helper/tooltip.
-        public static IntPtr CloseWindowForPid(uint pid)
-        {
-            IntPtr found = FindMainWindowForPid(pid);
-            if (found != IntPtr.Zero)
-            {
-                try
-                {
-                    PostMessage(found, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-                }
-                catch
-                {
-                    /* best effort */
-                }
-            }
-            return found;
-        }
-    }
-
     internal class Program
     {
         private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer();
@@ -1157,9 +973,6 @@ namespace MetroInput
         private static bool exitComboLatch = false;
         private static bool exitComboFired = false;
         private static DateTime exitComboSince = DateTime.MinValue;
-        private static bool keyboardHotkeyLatch = false;
-        private static bool suspended = false;
-        private static bool keyHelperMode = false;
 
         // Clicking both sticks (L3 + R3) while a ReComp session is running asks
         // Metro to switch between the game's controller profile and the
@@ -1223,27 +1036,6 @@ namespace MetroInput
             return true;
         }
 
-        // A single click of the right stick (R3) asks Metro to toggle the
-        // floating keyboard while a MetroX web app is open. Rising edge only,
-        // so the hotkey cannot repeat while the button is held. Metro ignores
-        // it outside web app sessions (ReComps keep using L3 + R3).
-        private static void UpdateKeyboardHotkey(InputState state)
-        {
-            bool held = state != null && state.Buttons.Contains("R3");
-            if (!held)
-            {
-                keyboardHotkeyLatch = false;
-                return;
-            }
-            if (keyboardHotkeyLatch) return;
-            keyboardHotkeyLatch = true;
-            Out.Emit(new Dictionary<string, object>
-            {
-                { "type", "hotkey" },
-                { "name", "toggle-keyboard" },
-            });
-        }
-
         private static InputState SafeMappedState(InputState state, bool stickCombo, bool exitCombo)
         {
             if (stickCombo && exitCombo) return WithoutButtons(state, "L3", "R3", "Back", "Start");
@@ -1277,9 +1069,7 @@ namespace MetroInput
                 if (string.Equals(arg, "--simulate", StringComparison.OrdinalIgnoreCase)) simulate = true;
                 else if (string.Equals(arg, "--guide-watch", StringComparison.OrdinalIgnoreCase)) guideWatch = true;
                 else if (string.Equals(arg, "--test-guide", StringComparison.OrdinalIgnoreCase)) testGuide = true;
-                else if (string.Equals(arg, "--key-helper", StringComparison.OrdinalIgnoreCase)) keyHelperMode = true;
             }
-            if (keyHelperMode) return RunKeyHelper();
             try
             {
                 Console.InputEncoding = new UTF8Encoding(false);
@@ -1363,21 +1153,12 @@ namespace MetroInput
                     InputState state = ReadState(pad);
                     bool combo = UpdateToggleCombo(state);
                     bool exitCombo = UpdateExitCombo(state);
-                    UpdateKeyboardHotkey(state);
-                    if (suspended)
-                    {
-                        Mapper.Tick(null, false, dt);
-                    }
-                    else
-                    {
-                        Mapper.Tick(SafeMappedState(state, combo, exitCombo), true, dt);
-                    }
+                    Mapper.Tick(SafeMappedState(state, combo, exitCombo), true, dt);
                 }
                 else
                 {
                     UpdateToggleCombo(null);
                     UpdateExitCombo(null);
-                    UpdateKeyboardHotkey(null);
                     Mapper.Tick(null, false, dt);
                 }
             }
@@ -1620,37 +1401,12 @@ namespace MetroInput
                 pendingProfileName = command.ContainsKey("profileName") ? Convert.ToString(command["profileName"]) : null;
                 ApplyProfile(next);
             }
-            else if (type == "suspend")
-            {
-                object value;
-                bool next = false;
-                if (command.TryGetValue("suspended", out value) && value != null)
-                {
-                    bool parsed;
-                    if (bool.TryParse(Convert.ToString(value), out parsed)) next = parsed;
-                }
-                suspended = next;
-                if (suspended) Mapper.Tick(null, false, 0.008);
-                Out.Emit(new Dictionary<string, object>
-                {
-                    { "type", "suspended" },
-                    { "suspended", suspended },
-                });
-            }
             else if (type == "input" && simulate)
             {
                 InputState state = ParseInputState(command);
                 bool combo = UpdateToggleCombo(state);
                 bool exitCombo = UpdateExitCombo(state);
-                UpdateKeyboardHotkey(state);
-                if (suspended)
-                {
-                    Mapper.Tick(null, false, 0.008);
-                }
-                else
-                {
-                    Mapper.Tick(SafeMappedState(state, combo, exitCombo), true, 0.008);
-                }
+                Mapper.Tick(SafeMappedState(state, combo, exitCombo), true, 0.008);
             }
             else if (type == "test-guide" && testGuide)
             {
@@ -1969,166 +1725,6 @@ namespace MetroInput
             if (v < -1.0) v = -1.0;
             if (v > 1.0) v = 1.0;
             return v;
-        }
-
-        private static string CmdString(Dictionary<string, object> command, string key)
-        {
-            object value;
-            if (command.TryGetValue(key, out value) && value != null) return Convert.ToString(value) ?? "";
-            return "";
-        }
-
-        private static long CmdLong(Dictionary<string, object> command, string key)
-        {
-            object value;
-            if (command.TryGetValue(key, out value) && value != null)
-            {
-                long parsed;
-                if (long.TryParse(Convert.ToString(value), out parsed)) return parsed;
-            }
-            return 0;
-        }
-
-        private static bool CmdBool(Dictionary<string, object> command, string key)
-        {
-            object value;
-            if (command.TryGetValue(key, out value) && value != null)
-            {
-                if (value is bool) return (bool)value;
-                bool parsed;
-                if (bool.TryParse(Convert.ToString(value), out parsed)) return parsed;
-            }
-            return false;
-        }
-
-        // Lightweight stdin/stdout mode used by the Metro floating keyboard to
-        // inspect/focus windows, type Unicode text and post WM_CLOSE to an app.
-        // It never initializes SDL, ViGEm or SendInput's controller mapping.
-        private static int RunKeyHelper()
-        {
-            try
-            {
-                Console.InputEncoding = new UTF8Encoding(false);
-                Console.OutputEncoding = new UTF8Encoding(false);
-            }
-            catch
-            {
-                /* ASCII protocol still works */
-            }
-            Out.Emit(new Dictionary<string, object>
-            {
-                { "type", "ready" },
-                { "keyHelper", true },
-            });
-            string line;
-            while ((line = Console.In.ReadLine()) != null)
-            {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                Dictionary<string, object> command;
-                try
-                {
-                    command = Serializer.Deserialize<Dictionary<string, object>>(line);
-                }
-                catch
-                {
-                    Out.Error("Invalid key-helper command.");
-                    continue;
-                }
-                if (command == null) continue;
-                string type = CmdString(command, "type");
-                long id = CmdLong(command, "id");
-                if (type == "stop") break;
-                if (type == "foreground")
-                {
-                    IntPtr h = DesktopKeys.Foreground();
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "result" },
-                        { "id", id },
-                        { "hwnd", h.ToInt64() },
-                        { "pid", (int)DesktopKeys.PidOf(h) },
-                        { "title", DesktopKeys.TitleOf(h) },
-                    });
-                }
-                else if (type == "focus")
-                {
-                    IntPtr target = new IntPtr(CmdLong(command, "hwnd"));
-                    bool ok = DesktopKeys.FocusAndWait(target, 3);
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "done" },
-                        { "id", id },
-                        { "ok", ok },
-                        { "hwnd", DesktopKeys.Foreground().ToInt64() },
-                    });
-                }
-                else if (type == "send")
-                {
-                    IntPtr target = new IntPtr(CmdLong(command, "hwnd"));
-                    string text = CmdString(command, "text");
-                    bool enter = CmdBool(command, "enter");
-                    bool focused = false;
-                    if (target != IntPtr.Zero)
-                    {
-                        focused = DesktopKeys.FocusAndWait(target, 5);
-                        if (focused)
-                        {
-                            Thread.Sleep(70);
-                            Injector.Text(text);
-                            if (enter)
-                            {
-                                Thread.Sleep(25);
-                                Injector.Key("ENTER", true);
-                                Injector.Key("ENTER", false);
-                            }
-                        }
-                    }
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "done" },
-                        { "id", id },
-                        { "focused", focused },
-                        { "hwnd", DesktopKeys.Foreground().ToInt64() },
-                    });
-                }
-                else if (type == "key")
-                {
-                    string name = CmdString(command, "name");
-                    bool down = CmdBool(command, "down");
-                    Injector.Key(name, down);
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "done" },
-                        { "id", id },
-                        { "ok", true },
-                    });
-                }
-                else if (type == "findwindow")
-                {
-                    IntPtr found = DesktopKeys.FindMainWindowForPid((uint)Math.Max(0, CmdLong(command, "pid")));
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "result" },
-                        { "id", id },
-                        { "hwnd", found.ToInt64() },
-                    });
-                }
-                else if (type == "close")
-                {
-                    IntPtr closed = DesktopKeys.CloseWindowForPid((uint)Math.Max(0, CmdLong(command, "pid")));
-                    Out.Emit(new Dictionary<string, object>
-                    {
-                        { "type", "done" },
-                        { "id", id },
-                        { "closed", closed != IntPtr.Zero },
-                    });
-                }
-                else
-                {
-                    Out.Error("Unknown key-helper command: " + type);
-                }
-            }
-            return 0;
         }
 
         private static double ClampTrigger(short value)

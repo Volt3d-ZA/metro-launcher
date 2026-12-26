@@ -940,10 +940,6 @@ export default function App() {
     exitMetroX()
   }
 
-  useEffect(() => {
-    void api.setMetroXActive(metroX).catch(() => undefined)
-  }, [metroX])
-
   // When the user asked Metro to start in MetroX, open it straight away instead
   // of waiting on the launcher screen.
   const launchMetroXResolved = useRef(false)

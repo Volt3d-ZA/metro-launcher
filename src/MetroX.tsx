@@ -40,6 +40,10 @@ type MetroXFilter = 'favorites' | 'pc' | 'recomp' | 'app' | 'wishlist'
 type MetroXTab = 'home' | MetroXFilter
 type MetroXDetailsRail = 'achievements' | 'shots'
 
+// The APPS tab is hidden for now while the built-in YouTube / Netflix apps are
+// being reworked. The tab definitions, built-in app code and saved browser
+// profiles stay in place so it can be re-enabled later.
+const APPS_TAB_ENABLED = false
 const FILTERS: { key: MetroXFilter; label: string }[] = [
   { key: 'favorites', label: 'FAVORITES' },
   { key: 'pc', label: 'PC GAMES' },
@@ -54,6 +58,8 @@ const TABS: { key: MetroXTab; label: string }[] = [
   { key: 'home', label: 'HOME' },
   ...FILTERS,
 ]
+const VISIBLE_FILTERS = FILTERS.filter((entry) => APPS_TAB_ENABLED || entry.key !== 'app')
+const VISIBLE_TABS = TABS.filter((entry) => APPS_TAB_ENABLED || entry.key !== 'app')
 
 function categoryForGame(game: Game): GameCategory {
   return game.category === 'recomp' || game.category === 'app' ? game.category : 'pc'
@@ -653,7 +659,7 @@ export default function MetroX({
   // While HOME is open the shelf still mirrors PC Games so the ambient art and
   // hidden selection stay valid when switching back to a library tab.
   const filter: MetroXFilter = tab === 'home' ? 'pc' : tab
-  const tabList: { key: MetroXTab; label: string }[] = isMetro ? FILTERS : TABS
+  const tabList: { key: MetroXTab; label: string }[] = isMetro ? VISIBLE_FILTERS : VISIBLE_TABS
   const [gameVersion, setGameVersion] = useState<{
     path: string
     value: string | null
@@ -1996,7 +2002,7 @@ export default function MetroX({
         />
       )}
       <nav className="metrox-tabs" aria-label="MetroX tabs">
-        {TABS.map((entry) => (
+        {VISIBLE_TABS.map((entry) => (
           <button
             key={entry.key}
             className={`metrox-tab ${tab === entry.key ? 'active' : ''}`}
@@ -2051,33 +2057,6 @@ export default function MetroX({
     </span>
   )
 
-  const keyboardButton = (
-    <button
-      type="button"
-      className="metrox-keyboard-chip"
-      onClick={() => void api.toggleMetroKeyboard()}
-      title="Open the floating Metro keyboard (R3 on a controller)"
-      aria-label="Open the floating Metro keyboard"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" />
-        <path d="M6 9.5h1M9.5 9.5h1M13 9.5h1M16.5 9.5h1M7 14.5h10" />
-      </svg>
-      <span>KEYBOARD</span>
-      {controller && <kbd>R3</kbd>}
-    </button>
-  )
-
   const carouselGames =
     items.length > 1 && active
       ? [1, 2]
@@ -2109,7 +2088,6 @@ export default function MetroX({
               <>
                 <span>MetroX App</span>
                 <span>Opens in a browser app window</span>
-                <span>R3 · Metro keyboard</span>
               </>
             ) : (
               <>
@@ -2228,17 +2206,6 @@ export default function MetroX({
                 )}
               </span>
             </>
-          )}
-          {activeIsBuiltin && (
-            <button
-              type="button"
-              className="metrox-app-keyboard-button"
-              onClick={() => void api.toggleMetroKeyboard()}
-              title="Open the floating Metro keyboard"
-            >
-              Keyboard
-              <kbd>R3</kbd>
-            </button>
           )}
         </div>
       </div>
@@ -2590,7 +2557,7 @@ export default function MetroX({
               >
                 home
               </button>
-              {FILTERS.map((entry) => (
+              {VISIBLE_FILTERS.map((entry) => (
                 <button
                   key={entry.key}
                   className={`metrox-tab metrox-nav-item ${filter === entry.key ? 'active' : ''}`}
@@ -2644,7 +2611,6 @@ export default function MetroX({
                       : 'PAD'}
                 </span>
               )}
-              {keyboardButton}
               {preferences.showClock && <span className="metrox-clock">{clock}</span>}
               {preferences.showProfile && (
                 <span className="metrox-account-block">
@@ -2683,7 +2649,6 @@ export default function MetroX({
                       : 'PAD'}
                 </span>
               )}
-              {keyboardButton}
               {preferences.showClock && <span className="metrox-clock">{clock}</span>}
               {preferences.showProfile && (
                 <span
@@ -3229,7 +3194,7 @@ export default function MetroX({
                       {detailsIsBuiltin && (
                         <div>
                           <dt>App controls</dt>
-                          <dd>R3 opens the Metro keyboard · hold View + Menu to exit the app</dd>
+                          <dd>Hold View + Menu to exit the app</dd>
                         </div>
                       )}
                       {detailsPageGame.category === 'recomp' && (
@@ -3315,7 +3280,7 @@ export default function MetroX({
                       <p className="metrox-details-location-label">Runs in</p>
                       <p className="metrox-details-drive">Browser app window</p>
                       <p className="metrox-details-path">
-                        Fullscreen Chrome or Edge with controller navigation and the floating Metro keyboard.
+                        Fullscreen Chrome or Edge with controller navigation.
                       </p>
                     </section>
                   )}

@@ -8,9 +8,9 @@
 // works in either browser (Widevine DRM is built into Chrome and Edge).
 //
 // Controller input is handled by Metro Input (browser window focused + a
-// launcher-style mouse & keys mapping), the floating Metro keyboard types into
-// the focused window, and Metro's existing handoff/minimize logic minimizes
-// MetroX while the app window is open and restores it when the browser exits.
+// launcher-style mouse & keys mapping), and Metro's existing handoff/minimize
+// logic minimizes MetroX while the app window is open and restores it when the
+// browser exits.
 
 const fs = require('fs')
 const path = require('path')

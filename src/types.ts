@@ -479,17 +479,6 @@ export interface LauncherAPI {
   ) => Promise<LaunchResult>
   /** Opens a built-in MetroX web app (YouTube / Netflix) in a browser app window. */
   launchWebApp: (appId: BuiltinWebAppId, profileId: string, gameId?: string) => Promise<LaunchResult>
-  /** Toggles the Metro floating keyboard while MetroX is active. */
-  toggleMetroKeyboard: () => Promise<boolean>
-  getMetroKeyboardState: () => Promise<{
-    open: boolean
-    submitting: boolean
-    visible: boolean
-    targetKind: 'metrox' | 'webapp' | null
-    title: string | null
-  }>
-  /** Lets the main process open the floating keyboard over MetroX. */
-  setMetroXActive: (active: boolean) => Promise<boolean>
   stopGame: (profileId: string, gameId: string) => Promise<LaunchResult>
   getRunningGames: () => Promise<RunningGame[]>
   getLaunchFailures: () => Promise<LaunchFailure[]>

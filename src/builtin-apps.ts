@@ -117,7 +117,7 @@ export const BUILTIN_WEB_APPS: BuiltinWebAppDefinition[] = [
     gameId: 'builtin:youtube',
     title: 'YouTube',
     description:
-      'YouTube on the big screen with controller navigation. Opens the YouTube TV interface in Google Chrome (or regular YouTube in Microsoft Edge when Chrome is not installed). Click L3 + R3 for the floating Metro keyboard, and hold View + Menu to exit the app.',
+      'YouTube on the big screen with controller navigation. Opens the YouTube TV interface in Google Chrome (or regular YouTube in Microsoft Edge when Chrome is not installed).',
     genres: ['Video', 'Streaming'],
     coverUrl: youtubeCover,
     wideArtUrl: youtubeWide,
@@ -127,7 +127,7 @@ export const BUILTIN_WEB_APPS: BuiltinWebAppDefinition[] = [
     gameId: 'builtin:netflix',
     title: 'Netflix',
     description:
-      'Watch Netflix in a fullscreen app window with controller navigation. Uses Microsoft Edge or Google Chrome with its own saved Netflix login. Click L3 + R3 for the floating Metro keyboard, and hold View + Menu to exit the app.',
+      'Watch Netflix in a fullscreen app window with controller navigation. Uses Microsoft Edge or Google Chrome with its own saved Netflix login.',
     genres: ['Movies', 'TV', 'Streaming'],
     coverUrl: netflixCover,
     wideArtUrl: netflixWide,
