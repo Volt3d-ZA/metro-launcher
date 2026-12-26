@@ -711,6 +711,47 @@ export default function MetroX({
     configureMetroXVibrationStrength(preferences.vibrationStrength)
   }, [preferences.vibrationStrength])
 
+  // Quick side fade when the navigation tab changes: the incoming tab's cells
+  // fade in from the side it was navigated from (next tab = from the right,
+  // previous tab = from the left). CALM motion switches instantly.
+  const tabFadeRef = useRef<{ previous: MetroXTab | null; animations: Animation[] }>({
+    previous: null,
+    animations: [],
+  })
+  const tabFadeDirRef = useRef<1 | -1>(1)
+  tabFadeDirRef.current = browseDir
+  useEffect(() => {
+    const state = tabFadeRef.current
+    const previous = state.previous
+    state.previous = tab
+    state.animations.forEach((animation) => animation.cancel())
+    state.animations = []
+    if (previous === null || previous === tab) return
+    if (preferences.motion === 'calm') return
+    const root = rootRef.current
+    if (!root) return
+    const offset = tabFadeDirRef.current * 30
+    root
+      .querySelectorAll<HTMLElement>(
+        ':scope > .metrox-stage, :scope > .metrox-shelf, :scope > .metrox-home-view, :scope > .metrox-wishlist, :scope > .metrox-dashboard',
+      )
+      .forEach((node) => {
+        const animation = node.animate(
+          [
+            { opacity: 0, transform: `translate3d(${offset}px, 0, 0)` },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+          ],
+          {
+            duration: 200,
+            delay: node.classList.contains('metrox-shelf') ? 30 : 0,
+            easing: 'cubic-bezier(0.2, 0.7, 0.25, 1)',
+            fill: 'backwards',
+          },
+        )
+        state.animations.push(animation)
+      })
+  }, [tab, preferences.motion])
+
   const updatePreferences = (patch: Partial<MetroXPreferences>) => {
     setPreferences((current) => {
       const next = { ...current, ...patch }
