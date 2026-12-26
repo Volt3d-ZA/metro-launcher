@@ -626,6 +626,9 @@ export default function MetroX({
   const [detailsClosingId, setDetailsClosingId] = useState<string | null>(null)
   const detailsTimerRef = useRef<number | null>(null)
   const detailsScrollRef = useRef<HTMLDivElement>(null)
+  // In-flight d-pad glide for the details cells (cancelled by manual wheel input
+  // or when the page closes).
+  const detailsScrollAnimRef = useRef<{ frame: number; to: number } | null>(null)
   const achRailRef = useRef<HTMLDivElement>(null)
   const shotRailRef = useRef<HTMLDivElement>(null)
   // Focused card in the two horizontal details rails: d-pad / arrow left and
@@ -1083,6 +1086,7 @@ export default function MetroX({
       window.clearTimeout(detailsTimerRef.current)
       detailsTimerRef.current = null
     }
+    stopDetailsScrollAnimation()
     setDetailsClosingId(null)
     setDetailsGameId(gameId)
     const target = allGames.find((entry) => entry.id === gameId)
@@ -1128,6 +1132,7 @@ export default function MetroX({
 
   const closeDetails = () => {
     if (!detailsGameId) return
+    stopDetailsScrollAnimation()
     const closingId = detailsGameId
     setDetailsGameId(null)
     if (detailsTimerRef.current) {
@@ -1149,6 +1154,7 @@ export default function MetroX({
   }
 
   const dismissDetailsImmediately = () => {
+    stopDetailsScrollAnimation()
     if (detailsTimerRef.current) {
       window.clearTimeout(detailsTimerRef.current)
       detailsTimerRef.current = null
@@ -1157,28 +1163,119 @@ export default function MetroX({
     setDetailsGameId(null)
   }
 
-  // One d-pad / arrow step through the details cells. Returns false when the
-  // page is already at the top (so up can return to the game shelf) or has
-  // nowhere further to scroll.
+  const stopDetailsScrollAnimation = () => {
+    const anim = detailsScrollAnimRef.current
+    if (!anim) return
+    window.cancelAnimationFrame(anim.frame)
+    detailsScrollAnimRef.current = null
+  }
+
+  // Where one d-pad / Arrow down step should land: the top of each details
+  // cell (SNEAK PEEKS, the GAME DETAILS grid) and the very bottom. Stops that
+  // are too close together collapse so every press visibly moves to a new cell.
+  const detailsScrollStops = () => {
+    const scroller = detailsScrollRef.current
+    if (!scroller) return []
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    if (max <= 4) return []
+    // Layout offset inside the scroller (ignores the track's slide-in transform,
+    // so a press during the opening animation still lands on the right cell).
+    const contentOffsetTop = (element: HTMLElement) => {
+      let offset = 0
+      let node: HTMLElement | null = element
+      while (node && node !== scroller) {
+        offset += node.offsetTop
+        node = node.offsetParent as HTMLElement | null
+      }
+      return offset
+    }
+    const candidates = [0]
+    scroller
+      .querySelectorAll<HTMLElement>('.metrox-details-shots, .metrox-details-grid')
+      .forEach((cell) => {
+        // Leave a little breathing room above the cell that lands at the top.
+        candidates.push(Math.max(0, Math.min(max, contentOffsetTop(cell) - 16)))
+      })
+    candidates.push(max)
+    const maxStop = Math.round(max)
+    const stops: number[] = [0]
+    const sortedStops = [...new Set(candidates.map((stop) => Math.round(stop)))].sort(
+      (a, b) => a - b,
+    )
+    sortedStops.forEach((stop) => {
+      if (stop <= 4) return
+      const previous = stops[stops.length - 1]
+      if (stop - previous > 64) stops.push(stop)
+      else if (stop === maxStop) {
+        // Keep the bottom reachable even on a page barely taller than the view.
+        if (previous === 0) stops.push(stop)
+        else stops[stops.length - 1] = stop
+      }
+    })
+    return stops
+  }
+
+  // Long, soft ease-in-out glide: the cells pick up gently, carry speed through
+  // the middle and settle without a hard stop. The duration follows the
+  // distance so short hops stay light while a full-cell trip still feels calm.
+  // Calling it again mid-flight (another d-pad tap) glides on from the current
+  // scroll position toward the new stop instead of restarting abruptly.
+  const glideDetailsScroll = (target: number) => {
+    const scroller = detailsScrollRef.current
+    if (!scroller) return
+    stopDetailsScrollAnimation()
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    const to = Math.max(0, Math.min(max, Math.round(target)))
+    const from = scroller.scrollTop
+    const distance = to - from
+    if (Math.abs(distance) < 1) return
+    if (preferences.motion === 'calm') {
+      scroller.scrollTop = to
+      return
+    }
+    const duration = Math.max(460, Math.min(920, 360 + Math.abs(distance) * 0.72))
+    const startedAt = window.performance.now()
+    const anim = { frame: 0, to }
+    detailsScrollAnimRef.current = anim
+    const step = (now: number) => {
+      if (detailsScrollAnimRef.current !== anim) return
+      const progress = Math.min(1, Math.max(0, (now - startedAt) / duration))
+      // Smoothstep: eases out of the start, carries through the middle and
+      // decelerates gently into the stop without whipping between the two.
+      const eased = progress * progress * (3 - 2 * progress)
+      scroller.scrollTop = from + distance * eased
+      if (progress < 1) anim.frame = window.requestAnimationFrame(step)
+      else detailsScrollAnimRef.current = null
+    }
+    anim.frame = window.requestAnimationFrame(step)
+  }
+
+  // One d-pad / arrow step through the details cells, landing on the next cell
+  // stop. Returns false when the page is already at the top (so up can return
+  // to the game shelf) or has nowhere further to scroll.
   const scrollDetailsBy = (direction: 1 | -1) => {
     const scroller = detailsScrollRef.current
     if (!scroller) return false
-    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-    if (max <= 4) return false
-    const step = Math.max(180, Math.round(scroller.clientHeight * 0.72))
+    const stops = detailsScrollStops()
+    if (stops.length < 2) return false
+    // While a glide is in flight, base the next step on its destination so
+    // tapping down twice in a row advances two cells.
+    const reference = detailsScrollAnimRef.current
+      ? detailsScrollAnimRef.current.to
+      : scroller.scrollTop
+    let target: number | null = null
     if (direction === 1) {
-      if (scroller.scrollTop >= max - 4) return false
-      scroller.scrollBy({
-        top: step,
-        behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
-      })
-      return true
+      target = stops.find((stop) => stop > reference + 6) ?? null
+    } else {
+      for (let index = stops.length - 1; index >= 0; index -= 1) {
+        if (stops[index] < reference - 6) {
+          target = stops[index]
+          break
+        }
+      }
     }
-    if (scroller.scrollTop <= 6) return false
-    scroller.scrollBy({
-      top: -step,
-      behavior: preferences.motion === 'calm' ? 'auto' : 'smooth',
-    })
+    if (target == null) return false
+    glideDetailsScroll(target)
     return true
   }
 
@@ -1473,6 +1570,9 @@ export default function MetroX({
       if (frame) window.cancelAnimationFrame(frame)
     }
   }, [detailsGameId, detailsRailFocus.achievements, detailsRailFocus.shots])
+
+  // Drop an in-flight details glide if MetroX closes / unmounts.
+  useEffect(() => () => stopDetailsScrollAnimation(), [])
 
   // D-pad / left stick left and right (and keyboard Left / Right) cycle the
   // focused card in the visible rail, wrapping around at either end.
@@ -1866,6 +1966,8 @@ export default function MetroX({
     const onWheel = (event: WheelEvent) => {
       if (settingsOpen || sidebarOpen || detailsClosingId || event.ctrlKey) return
       if (detailsGame) {
+        // A manual wheel scroll takes over from any in-flight d-pad glide.
+        stopDetailsScrollAnimation()
         // Native wheel scrolling walks the details cells; wheeling up at the
         // very top returns to the game shelf, mirroring d-pad up.
         const scroller = detailsScrollRef.current
