@@ -1295,6 +1295,28 @@ input:focus-visible {
   background: rgba(15, 23, 33, 0.9);
 }
 
+/* Recomp Achievements icons double as the manual unlock toggle. */
+.achievement-icon-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.achievement-icon-button:hover .achievement-icon,
+.achievement-icon-button:focus-visible .achievement-icon {
+  border-color: var(--accent, #4aa3ff);
+}
+
+.achievement-icon-button:focus-visible {
+  outline: 2px solid var(--accent, #4aa3ff);
+  outline-offset: 2px;
+}
+
 .achievement-icon svg {
   width: 21px;
   height: 21px;

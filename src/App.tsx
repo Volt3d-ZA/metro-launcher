@@ -24,6 +24,8 @@ import type {
   LaunchResult,
   Profile,
   ProfileState,
+  RecompAchievementsLinkStart,
+  RecompAchievementsSettings,
   RunningGame,
   SaveBackupScanResult,
   SaveBackupSettings,
@@ -38,6 +40,20 @@ import type {
 } from './types'
 
 type Filter = 'all' | 'pc' | 'recomp' | 'app' | 'favorites' | 'recent'
+
+// The desktop library's APPS tab is hidden for now (MetroX hides its APPS tab
+// the same way). Apps entries already in a library stay visible in ALL GAMES.
+const DESKTOP_APPS_TAB_ENABLED = false
+const DESKTOP_FILTERS = (
+  [
+    ['all', 'ALL GAMES'],
+    ['pc', 'PC GAMES'],
+    ['recomp', 'RECOMPS'],
+    ['app', 'APPS'],
+    ['favorites', 'FAVORITES'],
+    ['recent', 'RECENTLY PLAYED'],
+  ] as const
+).filter(([key]) => DESKTOP_APPS_TAB_ENABLED || key !== 'app')
 type Page = 'home' | 'library' | 'wishlist' | 'community' | 'settings'
 
 interface MetroXLaunchFx {
@@ -1040,14 +1056,25 @@ export default function App() {
 
   const handleSave = (game: Game, note?: string) => {
     const exists = games.some((item) => item.id === game.id)
-    persist(exists ? games.map((item) => (item.id === game.id ? game : item)) : [...games, game])
+    const saved = persist(
+      exists ? games.map((item) => (item.id === game.id ? game : item)) : [...games, game],
+    )
     setSelectedId(game.id)
     setModal({ open: false })
     if (!exists) {
       setQuery('')
-      setFilter(game.category === 'app' ? 'app' : game.category === 'recomp' ? 'recomp' : 'pc')
+      setFilter(
+        game.category === 'app' && !DESKTOP_APPS_TAB_ENABLED
+          ? 'all'
+          : game.category === 'app'
+            ? 'app'
+            : game.category === 'recomp'
+              ? 'recomp'
+              : 'pc',
+      )
     }
     setToast(note ?? (exists ? 'Game details updated.' : `${game.title} added to your library.`))
+    return saved
   }
 
   const openAddRecomp = () => setRecompModal({ mode: 'add' })
@@ -1064,7 +1091,28 @@ export default function App() {
     setRecompModal(null)
     setQuery('')
     setFilter('recomp')
-    handleSave(game, note)
+    const activeId = profileState?.activeId
+    const saved = handleSave(game, note)
+    if (!activeId || game.category !== 'recomp') return
+    // Pull the ReComp's Recomp Achievements list right after it is added or
+    // edited so its unlockable achievements show up in the library.
+    void Promise.resolve(saved)
+      .then(async () => {
+        try {
+          const result = await api.syncAchievements(activeId, game.id, { force: false })
+          const library = await api.getLibrary(activeId)
+          setGames(library.map(normalizeGame))
+          if (result.synced > 0) {
+            setToast(`${game.title}: ReComp achievements loaded.`)
+          } else if (result.unlocked > 0) {
+            setToast(
+              `${result.unlocked} achievement${result.unlocked === 1 ? '' : 's'} found for ${game.title}.`,
+            )
+          }
+        } catch {
+          /* the ReComp is saved even when achievements cannot be loaded yet */
+        }
+      })
   }
 
   const patchGame = (gameId: string, patch: (game: Game) => Game) => {
@@ -1329,7 +1377,7 @@ export default function App() {
           </div>
 
           <div className="side-filters">
-            {([['all', 'ALL GAMES'], ['pc', 'PC GAMES'], ['recomp', 'RECOMPS'], ['app', 'APPS'], ['favorites', 'FAVORITES'], ['recent', 'RECENTLY PLAYED']] as const).map(
+            {DESKTOP_FILTERS.map(
               ([key, label]) => (
                 <button
                   key={key}
@@ -2010,6 +2058,14 @@ function SettingsPage({
   const [raApiKey, setRaApiKey] = useState('')
   const [raBusy, setRaBusy] = useState(false)
   const [raMessage, setRaMessage] = useState('')
+  const [recompAchSettings, setRecompAchSettings] = useState<RecompAchievementsSettings>({
+    signedIn: false,
+    account: null,
+    linkedAt: null,
+  })
+  const [recompAchLink, setRecompAchLink] = useState<RecompAchievementsLinkStart | null>(null)
+  const [recompAchBusy, setRecompAchBusy] = useState(false)
+  const [recompAchMessage, setRecompAchMessage] = useState('')
   const [runOnStartup, setRunOnStartup] = useState(false)
   const [startupBlocked, setStartupBlocked] = useState(false)
   const [startMinimized, setStartMinimized] = useState(false)
@@ -2062,6 +2118,102 @@ function SettingsPage({
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .getRecompAchievementsSettings()
+      .then((settings) => {
+        if (!cancelled && settings) setRecompAchSettings(settings)
+      })
+      .catch(() => {
+        /* keep defaults */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!recompAchLink) return
+    let cancelled = false
+    const poll = async () => {
+      try {
+        const result = await api.pollRecompAchievementsLink()
+        if (cancelled) return
+        if (result.status === 'ok') {
+          setRecompAchLink(null)
+          setRecompAchSettings({
+            signedIn: true,
+            account: result.account ?? null,
+            linkedAt: new Date().toISOString(),
+          })
+          setRecompAchMessage(
+            `Signed in as ${result.account?.username || 'your account'}. Use SYNC ACHIEVEMENTS on a ReComp to import its list and unlocks.`,
+          )
+        } else if (result.status === 'denied') {
+          setRecompAchLink(null)
+          setRecompAchMessage('Sign-in was denied on the activation page.')
+        } else if (result.status === 'expired') {
+          setRecompAchLink(null)
+          setRecompAchMessage('The sign-in code expired. Start sign-in again.')
+        } else if (result.status === 'error') {
+          setRecompAchLink(null)
+          setRecompAchMessage(result.error || 'Could not check the sign-in link.')
+        }
+      } catch {
+        /* try again on the next tick */
+      }
+    }
+    const timer = window.setInterval(() => void poll(), Math.max(1000, recompAchLink.intervalMs || 3000))
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [recompAchLink])
+
+  const startRecompAchievementsSignIn = async () => {
+    setRecompAchBusy(true)
+    setRecompAchMessage('')
+    try {
+      const link = await api.startRecompAchievementsLink()
+      if (!link.ok) {
+        setRecompAchMessage(link.error || 'Could not start RecompLauncher sign-in.')
+        return
+      }
+      setRecompAchLink(link)
+      setRecompAchMessage('Approve the code on the RecompLauncher activation page that just opened.')
+      if (link.url) void api.openExternal(link.url)
+    } catch {
+      setRecompAchMessage('Could not start RecompLauncher sign-in.')
+    } finally {
+      setRecompAchBusy(false)
+    }
+  }
+
+  const cancelRecompAchievementsSignIn = async () => {
+    setRecompAchLink(null)
+    setRecompAchMessage('')
+    try {
+      await api.cancelRecompAchievementsLink()
+    } catch {
+      /* nothing to cancel */
+    }
+  }
+
+  const signOutRecompAchievements = async () => {
+    setRecompAchBusy(true)
+    setRecompAchMessage('')
+    try {
+      await api.signOutRecompAchievements()
+      setRecompAchSettings({ signedIn: false, account: null, linkedAt: null })
+      setRecompAchMessage('Signed out of Recomp Achievements.')
+    } catch {
+      setRecompAchMessage('Could not sign out.')
+    } finally {
+      setRecompAchBusy(false)
+    }
+  }
 
   const saveRetroAchievements = async () => {
     setRaBusy(true)
@@ -2417,81 +2569,151 @@ function SettingsPage({
           </button>
         </aside>
         {activeTab === 'achievements' && (
-          <section className="settings-card ra-settings-card">
-            <h2>RETROACHIEVEMENTS</h2>
-            <p className="muted-copy settings-copy">
-              Optionally import real achievement lists and your progress for ReComp games from
-              RetroAchievements. Enter the username and Web API key from your
-              retroachievements.org account settings. Metro only reads progress from
-              retroachievements.org; the ReComp itself must include RetroAchievements support for
-              unlocks to happen in game.
-            </p>
-            <div className="settings-actions">
-              <button
-                type="button"
-                className={raEnabled ? 'primary-button' : 'secondary-button'}
-                onClick={() => {
-                  setRaEnabled((current) => !current)
-                  setRaMessage('')
-                }}
-              >
-                {raEnabled ? 'RETROACHIEVEMENTS SYNC: ON' : 'RETROACHIEVEMENTS SYNC: OFF'}
-              </button>
-            </div>
-            <div className="ra-settings-fields">
-              <label className="field">
-                <span>RETROACHIEVEMENTS USERNAME</span>
-                <input
-                  value={raUsername}
-                  onChange={(event) => {
-                    setRaUsername(event.target.value)
+          <div className="settings-card-stack">
+            <section className="settings-card ra-settings-card recomp-achievements-card">
+              <h2>RECOMP ACHIEVEMENTS</h2>
+              <p className="muted-copy settings-copy">
+                ReComp games with a Recomp Achievements list (recompstore.com) show its unlockable
+                achievements here. Metro reads the public list for every ReComp; signing in with
+                RecompLauncher also records your unlocks while Metro launches the game and syncs
+                them with your account.
+              </p>
+              <div className="settings-actions">
+                {recompAchSettings.signedIn ? (
+                  <>
+                    <button type="button" className="primary-button" disabled>
+                      SIGNED IN AS{' '}
+                      {(recompAchSettings.account?.username || 'RECOMPLAUNCHER').toUpperCase()}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => void signOutRecompAchievements()}
+                      disabled={recompAchBusy}
+                    >
+                      SIGN OUT
+                    </button>
+                  </>
+                ) : recompAchLink ? (
+                  <>
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => {
+                        if (recompAchLink.url) void api.openExternal(recompAchLink.url)
+                      }}
+                    >
+                      OPEN ACTIVATION PAGE
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => void cancelRecompAchievementsSignIn()}
+                    >
+                      CANCEL
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => void startRecompAchievementsSignIn()}
+                    disabled={recompAchBusy}
+                  >
+                    {recompAchBusy ? 'WORKING...' : 'SIGN IN WITH RECOMPLAUNCHER'}
+                  </button>
+                )}
+              </div>
+              {recompAchLink && (
+                <p className="field-hint recomp-achievements-code">
+                  Activation code: <strong>{recompAchLink.code}</strong> (waiting for approval...)
+                </p>
+              )}
+              {recompAchMessage && (
+                <p className="field-hint ra-settings-message">{recompAchMessage}</p>
+              )}
+              <p className="field-hint">
+                ReComp entries are linked to their Recomp Achievements list automatically (including
+                another build&apos;s list for the same game when the project has no listing of its
+                own). Unlocks from games launched by Metro pop up and are stored in your library.
+              </p>
+            </section>
+            <section className="settings-card ra-settings-card">
+              <h2>RETROACHIEVEMENTS</h2>
+              <p className="muted-copy settings-copy">
+                Optionally import real achievement lists and your progress for ReComp games from
+                RetroAchievements. Enter the username and Web API key from your
+                retroachievements.org account settings. Metro only reads progress from
+                retroachievements.org; the ReComp itself must include RetroAchievements support for
+                unlocks to happen in game.
+              </p>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  className={raEnabled ? 'primary-button' : 'secondary-button'}
+                  onClick={() => {
+                    setRaEnabled((current) => !current)
                     setRaMessage('')
                   }}
-                  placeholder="Your retroachievements.org username"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </label>
-              <label className="field">
-                <span>WEB API KEY</span>
-                <input
-                  type="password"
-                  value={raApiKey}
-                  onChange={(event) => {
-                    setRaApiKey(event.target.value)
-                    setRaMessage('')
-                  }}
-                  placeholder="From retroachievements.org/settings"
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </label>
-            </div>
-            <div className="settings-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void saveRetroAchievements()}
-                disabled={raBusy}
-              >
-                {raBusy ? 'WORKING...' : 'SAVE RETROACHIEVEMENTS'}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => void testRetroAchievements()}
-                disabled={raBusy || !raUsername.trim() || !raApiKey.trim()}
-              >
-                TEST CONNECTION
-              </button>
-            </div>
-            {raMessage && <p className="field-hint ra-settings-message">{raMessage}</p>}
-            <p className="field-hint">
-              ReComps are matched to RetroAchievements by title and original platform. If a game
-              matches the wrong set or is not found, open EDIT RECOMP, enter its RetroAchievements
-              game ID, save, then use SYNC ACHIEVEMENTS in the library panel.
-            </p>
-          </section>
+                >
+                  {raEnabled ? 'RETROACHIEVEMENTS SYNC: ON' : 'RETROACHIEVEMENTS SYNC: OFF'}
+                </button>
+              </div>
+              <div className="ra-settings-fields">
+                <label className="field">
+                  <span>RETROACHIEVEMENTS USERNAME</span>
+                  <input
+                    value={raUsername}
+                    onChange={(event) => {
+                      setRaUsername(event.target.value)
+                      setRaMessage('')
+                    }}
+                    placeholder="Your retroachievements.org username"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="field">
+                  <span>WEB API KEY</span>
+                  <input
+                    type="password"
+                    value={raApiKey}
+                    onChange={(event) => {
+                      setRaApiKey(event.target.value)
+                      setRaMessage('')
+                    }}
+                    placeholder="From retroachievements.org/settings"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+              </div>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void saveRetroAchievements()}
+                  disabled={raBusy}
+                >
+                  {raBusy ? 'WORKING...' : 'SAVE RETROACHIEVEMENTS'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void testRetroAchievements()}
+                  disabled={raBusy || !raUsername.trim() || !raApiKey.trim()}
+                >
+                  TEST CONNECTION
+                </button>
+              </div>
+              {raMessage && <p className="field-hint ra-settings-message">{raMessage}</p>}
+              <p className="field-hint">
+                ReComps are matched to RetroAchievements by title and original platform. If a game
+                matches the wrong set or is not found, open EDIT RECOMP, enter its RetroAchievements
+                game ID, save, then use SYNC ACHIEVEMENTS in the library panel.
+              </p>
+            </section>
+          </div>
         )}
         {activeTab === 'controllers' && (
           <div className="settings-card-stack">
@@ -4018,15 +4240,17 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
   const unlocked = achievements.filter((achievement) => achievement.unlockedAt).length
   const percent = achievements.length ? Math.round((unlocked / achievements.length) * 100) : 0
   const sourceLabel =
-    game.achievementSource === 'retroachievements'
-      ? 'RETROACHIEVEMENTS'
-      : game.achievementSource === 'emulator'
-        ? 'LOCAL EMULATOR'
-        : game.achievementSource === 'steam'
-          ? 'STEAM'
-          : game.achievementSource === 'schema'
-            ? ''
-            : null
+    game.achievementSource === 'recompachievements'
+      ? 'RECOMP ACHIEVEMENTS'
+      : game.achievementSource === 'retroachievements'
+        ? 'RETROACHIEVEMENTS'
+        : game.achievementSource === 'emulator'
+          ? 'LOCAL EMULATOR'
+          : game.achievementSource === 'steam'
+            ? 'STEAM'
+            : game.achievementSource === 'schema'
+              ? ''
+              : null
 
   return (
     <section className="panel">
@@ -4052,14 +4276,15 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
 
       {achievements.length === 0 ? (
         <p className="muted-copy achievement-empty">
-          No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam, emulator, or
-          RetroAchievements data.
+          No achievements found yet. Use SYNC ACHIEVEMENTS to check for Steam, emulator,
+          RetroAchievements, or Recomp Achievements data.
         </p>
       ) : (
         <div className="achievement-list">
           {achievements.map((achievement) => {
             const isAuto = Boolean(achievement.auto)
             const isImported = Boolean(achievement.source)
+            const isRecompAchievement = achievement.source === 'recompachievements'
             const hidden = Boolean(achievement.hidden && !achievement.unlockedAt)
             const badgeUrl =
               isImported && !hidden
@@ -4067,31 +4292,55 @@ function AchievementsPanel({ game, onToggle, onDelete, onSync }: AchievementsPan
                   ? achievement.iconUrl
                   : achievement.lockedIconUrl || achievement.iconUrl
                 : undefined
+            const badgeImage = badgeUrl ? (
+              <img
+                className={`achievement-icon achievement-badge ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
+                src={badgeUrl}
+                alt=""
+                loading="lazy"
+              />
+            ) : null
+            const trophyIcon = (
+              <span
+                className={`achievement-icon ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
+                aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
+                  <path d="M8 6H5v2a3 3 0 0 0 3 3" />
+                  <path d="M16 6h3v2a3 3 0 0 1-3 3" />
+                  <path d="M12 12v4" />
+                  <path d="M9 16h6l1 4H8l1-4Z" />
+                </svg>
+              </span>
+            )
             return (
               <div key={achievement.id} className={`achievement-row ${achievement.unlockedAt ? 'unlocked' : ''}`}>
-                {badgeUrl ? (
-                  <img
-                    className={`achievement-icon achievement-badge ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
-                    src={badgeUrl}
-                    alt=""
-                    loading="lazy"
-                  />
-                ) : isImported ? (
-                  <span
-                    className={`achievement-icon ${achievement.unlockedAt ? 'unlocked' : 'locked'}`}
-                    aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
-                      <path d="M8 6H5v2a3 3 0 0 0 3 3" />
-                      <path d="M16 6h3v2a3 3 0 0 1-3 3" />
-                      <path d="M12 12v4" />
-                      <path d="M9 16h6l1 4H8l1-4Z" />
-                    </svg>
-                  </span>
-                ) : isAuto ? (
+                {isAuto ? (
                   <span className="achievement-check auto" title="Unlocked automatically from play milestones">
                     {achievement.unlockedAt ? '✓' : ''}
                   </span>
+                ) : isRecompAchievement ? (
+                  <button
+                    type="button"
+                    className="achievement-icon-button"
+                    onClick={() => onToggle(game.id, achievement.id)}
+                    title={
+                      achievement.unlockedAt
+                        ? 'Mark as locked on this PC'
+                        : 'Mark as unlocked on this PC'
+                    }
+                    aria-label={
+                      achievement.unlockedAt
+                        ? `Mark ${achievement.name} as locked`
+                        : `Mark ${achievement.name} as unlocked`
+                    }
+                  >
+                    {badgeImage ?? trophyIcon}
+                  </button>
+                ) : badgeUrl ? (
+                  badgeImage
+                ) : isImported ? (
+                  trophyIcon
                 ) : (
                   <button
                     className="achievement-check"

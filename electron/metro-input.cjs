@@ -109,7 +109,9 @@ function makeProfile(id, name, template) {
 // D-pad arrows, Start/X confirm, LB/RB scroll). L3/R3 stay free for the
 // click-both-sticks toggle back to the game's own profile. The virtual pad
 // setting follows the game's profile so switching never disconnects and
-// reconnects the virtual controller mid-game.
+// reconnects the virtual controller mid-game. ReComp sessions that start in a
+// launcher exe begin in this mapping automatically and return to the game's
+// profile when the game process starts.
 function launcherProfile(baseProfile) {
   const base = baseProfile && typeof baseProfile === 'object' ? baseProfile : {}
   const buttons = {}
@@ -132,8 +134,8 @@ function launcherProfile(baseProfile) {
     template: 'custom',
     virtualController: base.virtualController === 'none' ? 'none' : 'xbox360',
     buttons,
-    leftStick: { mode: 'mouse', deadzone: 0.2, sensitivity: 0.55, keys: { up: '', down: '', left: '', right: '' } },
-    rightStick: { mode: 'mouse', deadzone: 0.16, sensitivity: 1.2, keys: { up: '', down: '', left: '', right: '' } },
+    leftStick: { mode: 'mouse', deadzone: 0.15, sensitivity: 0.9, keys: { up: '', down: '', left: '', right: '' } },
+    rightStick: { mode: 'mouse', deadzone: 0.15, sensitivity: 1.4, keys: { up: '', down: '', left: '', right: '' } },
     leftTrigger: { mode: 'mouseRight', key: '', threshold: 0.35 },
     rightTrigger: { mode: 'mouseLeft', key: '', threshold: 0.35 },
     shiftButton: 'none',

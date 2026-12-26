@@ -52,11 +52,13 @@ function catalogEntryToRecompInfo(
     source: 'recomp.party',
     projectId: entry.id,
     repo: entry.repo,
+    title: entry.title,
     pageUrl: entry.pageUrl,
     githubUrl: entry.githubUrl,
     platform: entry.platform,
     kind: entry.kind,
     kindLabel: entry.kindLabel,
+    achievementsId: entry.achievementsId,
     coverPath: entry.coverPath,
     stars: entry.stars,
     toolchain: entry.toolchain,
@@ -960,6 +962,27 @@ function EditRecompModal({
                     No RetroAchievements game is linked yet. Leave blank to auto-match by title and
                     platform when you sync achievements, or enter a game ID from
                     retroachievements.org.
+                  </>
+                )}
+              </p>
+
+              <p className="field-hint">
+                {game.recompAchievements?.gameId ? (
+                  <>
+                    Recomp Achievements:{' '}
+                    <strong>{game.recompAchievements.name || game.recompAchievements.gameId}</strong>
+                    {game.recompAchievements.total
+                      ? ` — ${game.recompAchievements.total} achievements, ${game.recompAchievements.points ?? 0} pts`
+                      : ''}
+                    {game.recompAchievements.matchedBy === 'title'
+                      ? ' (matched by game title; this ReComp has no listing of its own yet)'
+                      : ''}
+                    . Use SYNC ACHIEVEMENTS in the library panel to refresh the list and unlocks.
+                  </>
+                ) : (
+                  <>
+                    Recomp Achievements lists are looked up from recompstore.com when this ReComp is
+                    added or synced. Games without a list keep local milestones.
                   </>
                 )}
               </p>

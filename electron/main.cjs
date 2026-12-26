@@ -16,6 +16,7 @@ const {
 const { listSessionProcesses } = require('./process-tracker.cjs')
 const { createRecompCatalog } = require('./recomp-catalog.cjs')
 const { createRetroAchievements } = require('./retroachievements.cjs')
+const { createRecompAchievements } = require('./recomp-achievements.cjs')
 const { getLoginItemState, setLoginItemState, syncLoginItem } = require('./login-item.cjs')
 const { createWebApps, killProfileBrowsers } = require('./web-apps.cjs')
 
@@ -37,6 +38,26 @@ const retroAchievements = createRetroAchievements({
   // Optional local proxy/base override for automated tests.
   ...(process.env.METRO_RA_API_BASE ? { apiBase: process.env.METRO_RA_API_BASE } : {}),
   ...(process.env.METRO_RA_MEDIA_BASE ? { mediaBase: process.env.METRO_RA_MEDIA_BASE } : {}),
+})
+const recompAchievements = createRecompAchievements({
+  userDataPath,
+  cacheDir: achievementCachePath,
+  appVersion: app.getVersion(),
+  // Optional local proxy/base overrides for automated tests.
+  ...(process.env.METRO_RECOMP_ACH_API_BASE
+    ? { apiBase: process.env.METRO_RECOMP_ACH_API_BASE }
+    : {}),
+  ...(process.env.METRO_RECOMP_LAUNCHER_API_BASE
+    ? { launcherApiBase: process.env.METRO_RECOMP_LAUNCHER_API_BASE }
+    : {}),
+  ...(process.env.METRO_RECOMP_MAP_URL ? { repoMapUrl: process.env.METRO_RECOMP_MAP_URL } : {}),
+  ...(process.env.METRO_LANTERN_CONFIG_DIR
+    ? { lanternConfigDir: process.env.METRO_LANTERN_CONFIG_DIR }
+    : {}),
+  onUnlock: (payload) => recordRecompAchievementUnlock(payload),
+  log: (message) => {
+    void logGamepad(`[recomp-achievements] ${message}`)
+  },
 })
 const localAppData = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local')
 const saveBackupDir = path.join(localAppData, 'SaveState')
@@ -1633,6 +1654,59 @@ function emitAchievementUnlocks(events) {
   }
 }
 
+// A Recomp Achievements unlock reported by the game (SDK pipe) or by a watched
+// trophy log. Stored in the library and shown with the other achievement popups.
+async function recordRecompAchievementUnlock(payload) {
+  if (!payload || !payload.profileId || !payload.gameId || !payload.achievementKey) {
+    return { alreadyUnlocked: true }
+  }
+  const run = async () => {
+    const games = await readLibraryFile(payload.profileId)
+    const game = games.find((item) => item.id === payload.gameId)
+    if (!game) return { alreadyUnlocked: true }
+    const list = Array.isArray(game.achievements) ? game.achievements : []
+    const index = list.findIndex(
+      (achievement) =>
+        achievement.source === 'recompachievements' &&
+        achievement.apiName === payload.achievementKey,
+    )
+    if (index < 0) return { alreadyUnlocked: true }
+    const existing = list[index]
+    if (existing.unlockedAt) return { alreadyUnlocked: true }
+    const unlockedAt = payload.unlockedAt || new Date().toISOString()
+    const next = games.map((item) =>
+      item.id === game.id
+        ? {
+            ...item,
+            achievements: list.map((achievement, position) =>
+              position === index ? { ...achievement, unlockedAt } : achievement,
+            ),
+          }
+        : item,
+    )
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(payload.profileId), JSON.stringify(next, null, 2), 'utf-8')
+    notifyLibraryChanged(payload.profileId)
+    if (!payload.earlier) {
+      const state = await getProfileState().catch(() => null)
+      const active = state?.activeId ? state.activeId === payload.profileId : true
+      emitAchievementUnlocks([
+        {
+          profileId: payload.profileId,
+          active,
+          gameTitle: game.title,
+          name: existing.name || payload.name || `Achievement ${payload.achievementId}`,
+          description: existing.description || payload.description || '',
+          coverUrl: game.coverUrl,
+          unlockedAt,
+        },
+      ])
+    }
+    return { alreadyUnlocked: false }
+  }
+  return withLibraryLock(run).catch(() => ({ alreadyUnlocked: true }))
+}
+
 function showAchievementToast(event) {
   if (!event) return
   achievementToastQueue.push(event)
@@ -1798,15 +1872,72 @@ async function syncAchievements(profileId, gameId, options = {}) {
     for (const game of targets) {
       // ReComps are not Steam games. When RetroAchievements sync is enabled,
       // pull their RA achievement list and the player's progress instead.
+      // Otherwise use Recomp Achievements (recompstore.com / RecompLauncher)
+      // when the game has a list.
       if (game.category === 'recomp') {
         try {
           const ra = await retroAchievements.syncGame(game, { force: Boolean(options.force) })
-          if (ra.status === 'unconfigured' || ra.status === 'throttled') {
+          if (ra.status === 'throttled') {
             unchanged += 1
             continue
           }
           if (ra.status !== 'ok') {
-            errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
+            if (ra.status === 'error') {
+              errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
+              continue
+            }
+            if (ra.status !== 'unconfigured' && ra.status !== 'nomatch') {
+              errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
+              continue
+            }
+            // RetroAchievements is off, or has no set for this ReComp (for
+            // example a PS4/Xbox 360 game): use Recomp Achievements instead.
+            const rc = await recompAchievements.syncGame(game, { force: Boolean(options.force) })
+            if (rc.status === 'unavailable') {
+              if (ra.status === 'nomatch') {
+                errors.push(`${game.title}: ${ra.error || 'RetroAchievements sync failed.'}`)
+              } else {
+                unchanged += 1
+              }
+              continue
+            }
+            if (rc.status !== 'ok') {
+              errors.push(`${game.title}: ${rc.error || 'Recomp Achievements sync failed.'}`)
+              continue
+            }
+            const previousList = Array.isArray(game.achievements) ? game.achievements : []
+            const previousImported = new Map(
+              previousList
+                .filter((achievement) => achievement.source === 'recompachievements')
+                .map((achievement) => [achievement.apiName, achievement]),
+            )
+            for (const achievement of rc.achievements) {
+              const old = previousImported.get(achievement.apiName)
+              if (achievement.unlockedAt && old && !old.unlockedAt) {
+                unlockEvents.push({
+                  profileId: profile.id,
+                  active: profile.id === state.activeId,
+                  gameTitle: game.title,
+                  name: achievement.name,
+                  description: achievement.description || '',
+                  coverUrl: game.coverUrl,
+                  unlockedAt: achievement.unlockedAt,
+                })
+              }
+            }
+            const updated = withAutoAchievements({
+              ...game,
+              recompAchievements: rc.link,
+              achievementSource: 'recompachievements',
+              achievements: [...(rc.manual || []), ...rc.achievements],
+              lastAchievementSync: new Date().toISOString(),
+            })
+            const comparable = { ...updated, lastAchievementSync: game.lastAchievementSync }
+            if (JSON.stringify(game) !== JSON.stringify(comparable)) {
+              Object.assign(game, updated)
+              changed = true
+              synced += 1
+            }
             continue
           }
 
@@ -1964,14 +2095,18 @@ async function syncAchievements(profileId, gameId, options = {}) {
 let watcherRunning = false
 let achievementSyncChain = Promise.resolve()
 
-// Serialize achievement scans. The game watcher, the exit handler and the
-// manual "sync" button all read-modify-write the same library files, so running
-// them at the same time could drop one of the updates.
-function queueAchievementSync(profileId, gameId, options = {}) {
-  const run = () => syncAchievements(profileId, gameId, options)
+// Serialize achievement scans and library read-modify-write work. The game
+// watcher, the exit handler, the manual "sync" button, renderer saves and
+// in-game unlocks all update the same library files, so running them at the
+// same time could drop one of the updates.
+function withLibraryLock(run) {
   const next = achievementSyncChain.then(run, run)
   achievementSyncChain = next.catch(() => {})
   return next
+}
+
+function queueAchievementSync(profileId, gameId, options = {}) {
+  return withLibraryLock(() => syncAchievements(profileId, gameId, options))
 }
 
 async function runWatcher(force = false) {
@@ -2016,12 +2151,16 @@ function notifyLibraryChanged(profileId) {
 }
 
 async function updateGameStats(profileId, gameId, patch) {
-  const games = await readLibraryFile(profileId)
-  const next = games.map((game) => (game.id === gameId ? patch(game) : game)).map(withAutoAchievements)
-  await fs.mkdir(userDataPath, { recursive: true })
-  await fs.writeFile(libraryPathFor(profileId), JSON.stringify(next, null, 2), 'utf-8')
-  notifyLibraryChanged(profileId)
-  return next
+  return withLibraryLock(async () => {
+    const games = await readLibraryFile(profileId)
+    const next = games
+      .map((game) => (game.id === gameId ? patch(game) : game))
+      .map(withAutoAchievements)
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(profileId), JSON.stringify(next, null, 2), 'utf-8')
+    notifyLibraryChanged(profileId)
+    return next
+  })
 }
 
 function resolveAppIconPath() {
@@ -3175,12 +3314,14 @@ ipcMain.handle('library:get', async (_event, profileId) => {
 
 ipcMain.handle('library:save', async (_event, profileId, games) => {
   if (!Array.isArray(games)) throw new Error('Invalid library payload')
-  const state = await getProfileState()
-  const id = profileId || state.activeId
-  const next = games.map(withAutoAchievements)
-  await fs.mkdir(userDataPath, { recursive: true })
-  await fs.writeFile(libraryPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
-  return next
+  return withLibraryLock(async () => {
+    const state = await getProfileState()
+    const id = profileId || state.activeId
+    const next = games.map(withAutoAchievements)
+    await fs.mkdir(userDataPath, { recursive: true })
+    await fs.writeFile(libraryPathFor(id), JSON.stringify(next, null, 2), 'utf-8')
+    return next
+  })
 })
 
 ipcMain.handle('wishlist:get', async (_event, profileId) => {
@@ -3266,8 +3407,8 @@ ipcMain.handle('steam:search', async (_event, term) => searchSteamCatalog(term))
 // ------------------------------------------------------------------ steam
 
 ipcMain.handle('steam:lookup', async (_event, title) => lookupSteamGame(title))
-ipcMain.handle('achievements:sync', async (_event, profileId, gameId) =>
-  queueAchievementSync(profileId, gameId, { force: true }),
+ipcMain.handle('achievements:sync', async (_event, profileId, gameId, options) =>
+  queueAchievementSync(profileId, gameId, { force: options?.force !== false }),
 )
 ipcMain.handle('ra:get-settings', () => retroAchievements.getSettings())
 ipcMain.handle('ra:save-settings', async (_event, input) => {
@@ -3278,6 +3419,48 @@ ipcMain.handle('ra:save-settings', async (_event, input) => {
   }
 })
 ipcMain.handle('ra:test', async (_event, input) => retroAchievements.testConnection(input || null))
+ipcMain.handle('recompach:get-settings', async () => {
+  try {
+    return await recompAchievements.getSettings()
+  } catch {
+    return { signedIn: false, account: null, linkedAt: null }
+  }
+})
+ipcMain.handle('recompach:link-start', async () => {
+  try {
+    return await recompAchievements.startLink()
+  } catch (error) {
+    return {
+      ok: false,
+      code: '',
+      url: 'https://recomplauncher.com/activate',
+      intervalMs: 3000,
+      expiresIn: 0,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+})
+ipcMain.handle('recompach:link-poll', async () => {
+  try {
+    return await recompAchievements.pollLink()
+  } catch (error) {
+    return { status: 'error', error: error instanceof Error ? error.message : String(error) }
+  }
+})
+ipcMain.handle('recompach:link-cancel', async () => {
+  recompAchievements.cancelLink()
+  return { ok: true }
+})
+ipcMain.handle('recompach:signout', async () => {
+  try {
+    return await recompAchievements.signOut()
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+})
 ipcMain.handle('achievements:status', async () => {
   const customDirs = await achievementSearchDirs()
   return { ...(await getScanStatus(customDirs)), cachePath: achievementCachePath }
@@ -3459,21 +3642,39 @@ function rememberHandoffProcesses(entry, processes) {
 // (L3 + R3) toggles it. Once the launcher starts a game process, the session
 // switches back to the game's own mapping automatically.
 
-function notifyInputMode(entry, mode) {
+function notifyInputMode(entry, mode, options = {}) {
   try {
     if (!Notification.isSupported()) return
-    const notification = new Notification({
-      title: 'Metro Input',
-      body:
-        mode === 'launcher'
-          ? `${entry.title}: controller is now a mouse & keys for the launcher. Click L3 + R3 again for game controls.`
-          : `${entry.title}: game controller controls restored.`,
-      silent: true,
-    })
+    const body =
+      mode === 'launcher'
+        ? options.auto
+          ? `${entry.title}: launcher controls on. Left stick moves the mouse, A clicks, D-pad uses arrow keys. Metro switches to game controls when the game starts.`
+          : `${entry.title}: controller is now a mouse & keys for the launcher. Click L3 + R3 again for game controls.`
+        : `${entry.title}: game controller controls restored.`
+    const notification = new Notification({ title: 'Metro Input', body, silent: true })
     notification.show()
   } catch {
     /* notifications are best effort */
   }
+}
+
+// ReComp launchers such as Bloodborne.Launcher.exe / ReCompLauncher.exe open a
+// settings-and-Play window before starting the game process.
+function isLauncherExecutable(executablePath) {
+  const base = path.basename(String(executablePath || '')).toLowerCase()
+  if (!base) return false
+  const stem = base.replace(/\.[^.]+$/, '')
+  return /launcher$/.test(stem) || /(^|[.\-_\s])launcher([.\-_\s]|$)/.test(stem) || stem === 'launch'
+}
+
+function isLauncherRuntimeProcess(entry, item) {
+  const launcherName = path.basename(String(entry?.executablePath || '')).toLowerCase()
+  const name = path.basename(String(item?.path || item?.name || '')).toLowerCase()
+  if (!name) return true
+  if (launcherName && name === launcherName) return true
+  return /^(msedgewebview2|chrome|electron|crashpad_handler|crashreporter|werfault|conhost|dllhost|runtimebroker|cmd|powershell|pwsh)\.exe$/i.test(
+    name,
+  )
 }
 
 function stopLauncherInputWatch(entry) {
@@ -3498,7 +3699,10 @@ function startLauncherInputWatch(key, entry) {
       // hand control back to the game's own controller mapping.
       const processes = await scanForHandoff(entry)
       if (entry.finished || entry.inputMode !== 'launcher') return
-      if (processes && processes.length > 0) {
+      const gameProcesses = (processes || []).filter(
+        (item) => !isLauncherRuntimeProcess(entry, item),
+      )
+      if (gameProcesses.length > 0) {
         switchRecompInputMode(entry, 'game')
       }
     } finally {
@@ -3527,7 +3731,9 @@ function switchRecompInputMode(entry, mode, options = {}) {
   void logGamepad(
     `[metro-input] ReComp launcher controls ${mode === 'launcher' ? 'on' : 'off'} for "${entry.title}"`,
   )
-  if (options.notify !== false) notifyInputMode(entry, mode)
+  if (options.notify !== false) {
+    notifyInputMode(entry, mode, { auto: Boolean(options.auto) })
+  }
   return true
 }
 
@@ -3899,6 +4105,15 @@ async function finishGameSession(key, entry, options = {}) {
     entry.visibleTimer = null
   }
   clearHandoffTimer(entry)
+  if (entry.recompAchievements) {
+    const achSession = entry.recompAchievements
+    entry.recompAchievements = null
+    try {
+      await recompAchievements.endSession(achSession)
+    } catch {
+      /* achievement channel cleanup is best effort */
+    }
+  }
   if (entry.inputSession) {
     const session = entry.inputSession
     entry.inputSession = null
@@ -3932,7 +4147,7 @@ async function finishGameSession(key, entry, options = {}) {
   // achievements while the save scan runs.
   await new Promise((resolve) => setTimeout(resolve, 2500))
   await Promise.all([
-    queueAchievementSync(entry.profileId, entry.gameId, { force: true }).catch(() => {}),
+    queueAchievementSync(entry.profileId, entry.gameId, { force: !entry.isRecomp }).catch(() => {}),
     runGameExitSaveBackup(entry.profileId, entry.gameId, entry.title),
   ])
 }
@@ -3996,6 +4211,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
 
   let inputSession = null
   let entry = null
+  let recompAchievementSession = null
   try {
     const key = `${targetProfileId}:${gameId}`
     if (runningGames.has(key)) {
@@ -4003,6 +4219,20 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
     }
 
     const isRecomp = libraryGame?.category === 'recomp'
+    // Refresh the ReComp's achievement list (cached when offline) so the game's
+    // unlocks have library entries to land on.
+    if (isRecomp) {
+      try {
+        await Promise.race([
+          queueAchievementSync(targetProfileId, gameId, { force: false }),
+          new Promise((resolve) => setTimeout(resolve, 5000)),
+        ])
+        const refreshed = (await readLibraryFile(targetProfileId)).find((item) => item.id === gameId)
+        if (refreshed) libraryGame = refreshed
+      } catch {
+        /* the launch still works without achievement metadata */
+      }
+    }
     entry = {
       profileId: targetProfileId,
       gameId,
@@ -4013,6 +4243,7 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
       inputSession: null,
       inputGameProfile: null,
       inputMode: 'game',
+      recompAchievements: null,
       isRecomp,
       finished: false,
       exitHandled: false,
@@ -4041,6 +4272,16 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
           onHotkey: (message) => handleInputHotkey(entry, message),
         })
         entry.inputSession = inputSession
+        // Many ReComp builds open their own launcher window before the game
+        // (Bloodborne.Launcher.exe, ReCompLauncher.exe, ...). Start those with
+        // the launcher mouse-and-keys mapping so the controller can navigate
+        // the launcher right away; the launcher watch switches to the game's
+        // own mapping as soon as the game process starts.
+        if (isRecomp && inputSession && isLauncherExecutable(executablePath)) {
+          if (switchRecompInputMode(entry, 'launcher', { auto: true })) {
+            void logGamepad(`[metro-input] ReComp launcher started in mouse & keys mode for "${gameTitle}"`)
+          }
+        }
       }
     } catch (inputError) {
       void logGamepad(
@@ -4048,10 +4289,38 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
       )
     }
 
+    if (isRecomp && libraryGame) {
+      try {
+        recompAchievementSession = await recompAchievements.prepareSession({
+          profileId: targetProfileId,
+          gameId,
+          title: gameTitle,
+          coverUrl: libraryGame.coverUrl,
+          executablePath,
+          game: libraryGame,
+        })
+        entry.recompAchievements = recompAchievementSession
+      } catch (achievementError) {
+        void logGamepad(
+          `[recomp-achievements] session setup failed: ${achievementError?.message || String(achievementError)}`,
+        )
+      }
+    }
+
     const cwd = path.dirname(executablePath)
+    const spawnEnv = recompAchievementSession?.env
+      ? { ...process.env, ...recompAchievementSession.env }
+      : undefined
+    const spawnOptions = {
+      cwd,
+      detached: true,
+      stdio: 'ignore',
+      shell: false,
+      ...(spawnEnv ? { env: spawnEnv } : {}),
+    }
     const child = /\.(bat|cmd)$/i.test(executablePath)
-      ? spawn('cmd.exe', ['/c', executablePath], { cwd, detached: true, stdio: 'ignore', shell: false })
-      : spawn(executablePath, [], { cwd, detached: true, stdio: 'ignore', shell: false })
+      ? spawn('cmd.exe', ['/c', executablePath], spawnOptions)
+      : spawn(executablePath, [], spawnOptions)
 
     const startedAt = Date.now()
     entry.startedAt = startedAt
@@ -4089,6 +4358,14 @@ async function launchGame(profileId, gameId, executablePath, options = {}) {
 
     return { ok: true }
   } catch (error) {
+    if (recompAchievementSession) {
+      try {
+        await recompAchievements.endSession(recompAchievementSession)
+      } catch {
+        /* ignore achievement cleanup during launch failure */
+      }
+      if (entry) entry.recompAchievements = null
+    }
     if (inputSession) {
       try {
         await metroInput.stopInputSession(inputSession)

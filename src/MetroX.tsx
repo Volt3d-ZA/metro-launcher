@@ -1917,15 +1917,17 @@ export default function MetroX({
     : null
   const detailsBackgroundIsPortrait = detailsBackground?.kind === 'portrait'
   const detailsSourceLabel =
-    detailsPageGame?.achievementSource === 'retroachievements'
-      ? 'RETROACHIEVEMENTS'
-      : detailsPageGame?.achievementSource === 'emulator'
-        ? 'LOCAL EMULATOR'
-        : detailsPageGame?.achievementSource === 'steam'
-          ? 'STEAM'
-          : detailsPageGame?.achievementSource === 'schema'
-            ? ''
-            : null
+    detailsPageGame?.achievementSource === 'recompachievements'
+      ? 'RECOMP ACHIEVEMENTS'
+      : detailsPageGame?.achievementSource === 'retroachievements'
+        ? 'RETROACHIEVEMENTS'
+        : detailsPageGame?.achievementSource === 'emulator'
+          ? 'LOCAL EMULATOR'
+          : detailsPageGame?.achievementSource === 'steam'
+            ? 'STEAM'
+            : detailsPageGame?.achievementSource === 'schema'
+              ? ''
+              : null
   const detailsRunning = Boolean(
     detailsPageGame &&
       runningGames.some(
@@ -3066,7 +3068,7 @@ export default function MetroX({
                   {detailsAchievements.length === 0 ? (
                     <p className="metrox-details-ach-empty">
                       No achievements found yet. Use SYNC ACHIEVEMENTS in the Metro desktop
-                      app to check for Steam data.
+                      app to check for achievements, including ReComp achievements.
                     </p>
                   ) : (
                     <div className="metrox-details-ach-rail" ref={achRailRef}>

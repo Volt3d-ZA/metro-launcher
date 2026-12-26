@@ -1104,7 +1104,6 @@ const MetroXSettings = forwardRef<MetroXSettingsHandle, MetroXSettingsProps>(
                         <em>FAVORITES</em>
                         <b>PC GAMES</b>
                         <em>ReComps</em>
-                        <em>APPS</em>
                         <em>WISHLIST</em>
                       </span>
                       <span className="metrox-preview-bar-right">
