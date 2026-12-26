@@ -1233,7 +1233,10 @@ export default function MetroX({
       scroller.scrollTop = to
       return
     }
-    const duration = Math.max(460, Math.min(920, 360 + Math.abs(distance) * 0.72))
+    // Duration follows the distance: a full-cell trip takes about 0.46 s and a
+    // short mid-flight retarget about 0.35 s, keeping pace with MetroX's other
+    // transitions while still easing softly into the stop.
+    const duration = Math.max(280, Math.min(560, 220 + Math.abs(distance) * 0.42))
     const startedAt = window.performance.now()
     const anim = { frame: 0, to }
     detailsScrollAnimRef.current = anim
