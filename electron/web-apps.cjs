@@ -64,7 +64,11 @@ function browserCandidates() {
 }
 
 function createWebApps({ userDataPath }) {
-  const appsRoot = path.join(userDataPath, 'web-apps')
+  // Tests can redirect browser profiles to a disposable directory so they
+  // never touch the player's saved YouTube / Netflix sessions.
+  const appsRoot = process.env.METRO_WEBAPP_PROFILE_ROOT
+    ? path.resolve(process.env.METRO_WEBAPP_PROFILE_ROOT)
+    : path.join(userDataPath, 'web-apps')
 
   function get(id) {
     return WEB_APPS[id] || null

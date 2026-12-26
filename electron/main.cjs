@@ -61,7 +61,7 @@ const keyboardState = {
   suspendedSession: null,
   suspendedEntryKey: null,
 }
-const bridgeCombo = { latch: false, fired: false, since: 0 }
+const bridgeKeyboard = { r3Latch: false }
 let activeMetroXHandoff = null
 let profilesCache = null
 let preferencesCache = null
@@ -2671,7 +2671,7 @@ function handleBridgePad(state) {
   const snapshot = state || { connected: false }
   lastBridgePadState = snapshot
   forwardNativeControllerState(snapshot)
-  updateBridgeKeyboardCombo(snapshot)
+  updateBridgeKeyboardHotkey(snapshot)
   forwardKeyboardPadState(snapshot)
 }
 
@@ -3629,7 +3629,7 @@ function handleInputHotkey(entry, message) {
   if (!message) return
   const name = String(message.name || '')
   if (entry?.isBuiltinApp) {
-    if (name === 'toggle-launcher') {
+    if (name === 'toggle-keyboard') {
       if (keyboardState.open) {
         const targetKey = keyboardState.suspendedEntryKey || keyboardState.target?.entryKey
         if (!targetKey || targetKey === entryKeyFor(entry)) dismissMetroKeyboard()
@@ -3688,25 +3688,20 @@ function hasActiveWebAppEntry() {
   return null
 }
 
-function updateBridgeKeyboardCombo(state) {
+// Single R3 (right stick click) toggles the floating keyboard while MetroX is
+// focused. The pad bridge only streams state changes, so this fires on the
+// rising edge rather than waiting on a hold timer (a held chord would never
+// produce another snapshot). L3 + R3 still works because it includes R3.
+function updateBridgeKeyboardHotkey(state) {
   const connected = Boolean(state && state.connected)
   const buttons = Array.isArray(state?.buttons) ? state.buttons : []
-  const held = connected && buttons.includes('L3') && buttons.includes('R3')
-  if (!held) {
-    bridgeCombo.latch = false
-    bridgeCombo.fired = false
-    bridgeCombo.since = 0
+  const r3 = connected && buttons.includes('R3')
+  if (!r3) {
+    bridgeKeyboard.r3Latch = false
     return
   }
-  const now = Date.now()
-  if (!bridgeCombo.latch) {
-    bridgeCombo.latch = true
-    bridgeCombo.fired = false
-    bridgeCombo.since = now
-    return
-  }
-  if (bridgeCombo.fired || now - bridgeCombo.since < 300) return
-  bridgeCombo.fired = true
+  if (bridgeKeyboard.r3Latch) return
+  bridgeKeyboard.r3Latch = true
   if (keyboardState.open) {
     // Only the MetroX-targeted keyboard is toggled from the shared pad bridge;
     // a web app's keyboard is toggled by its input helper so the two paths never
@@ -3824,9 +3819,15 @@ async function openMetroKeyboard(options = {}) {
   if (kind === 'webapp') {
     const entry = options.entry && !options.entry.finished ? options.entry : hasActiveWebAppEntry()
     if (!entry) return false
-    const fg = await keyHelper.inspectForeground()
-    const mainHwnd = hwndFromBrowserWindow(mainWindow)
-    const hwnd = fg && fg.hwnd && fg.hwnd !== mainHwnd ? fg.hwnd : 0
+    const pid = Number(entry.child?.pid) || 0
+    // Prefer the browser app's own top-level window. This is stable even if
+    // another window briefly owns the foreground when the keyboard is opened.
+    let hwnd = pid ? await keyHelper.findMainWindow(pid) : 0
+    if (!hwnd) {
+      const fg = await keyHelper.inspectForeground()
+      const mainHwnd = hwndFromBrowserWindow(mainWindow)
+      hwnd = fg && fg.hwnd && fg.hwnd !== mainHwnd ? fg.hwnd : 0
+    }
     if (!hwnd) {
       void logGamepad('[metro-keyboard] no foreground app window to type into')
       return false
@@ -3834,7 +3835,7 @@ async function openMetroKeyboard(options = {}) {
     target = {
       kind: 'webapp',
       hwnd,
-      pid: Number(fg.pid) || 0,
+      pid,
       title: entry.title,
       entryKey: entryKeyFor(entry),
     }

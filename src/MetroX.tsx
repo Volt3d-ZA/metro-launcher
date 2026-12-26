@@ -2056,7 +2056,7 @@ export default function MetroX({
       type="button"
       className="metrox-keyboard-chip"
       onClick={() => void api.toggleMetroKeyboard()}
-      title="Open the floating Metro keyboard (L3 + R3 on a controller)"
+      title="Open the floating Metro keyboard (R3 on a controller)"
       aria-label="Open the floating Metro keyboard"
     >
       <svg
@@ -2074,7 +2074,7 @@ export default function MetroX({
         <path d="M6 9.5h1M9.5 9.5h1M13 9.5h1M16.5 9.5h1M7 14.5h10" />
       </svg>
       <span>KEYBOARD</span>
-      {controller && <kbd>L3 + R3</kbd>}
+      {controller && <kbd>R3</kbd>}
     </button>
   )
 
@@ -2109,7 +2109,7 @@ export default function MetroX({
               <>
                 <span>MetroX App</span>
                 <span>Opens in a browser app window</span>
-                <span>L3 + R3 · Metro keyboard</span>
+                <span>R3 · Metro keyboard</span>
               </>
             ) : (
               <>
@@ -2237,7 +2237,7 @@ export default function MetroX({
               title="Open the floating Metro keyboard"
             >
               Keyboard
-              <kbd>L3 + R3</kbd>
+              <kbd>R3</kbd>
             </button>
           )}
         </div>
@@ -3229,7 +3229,7 @@ export default function MetroX({
                       {detailsIsBuiltin && (
                         <div>
                           <dt>App controls</dt>
-                          <dd>L3 + R3 opens the Metro keyboard · hold View + Menu to exit the app</dd>
+                          <dd>R3 opens the Metro keyboard · hold View + Menu to exit the app</dd>
                         </div>
                       )}
                       {detailsPageGame.category === 'recomp' && (

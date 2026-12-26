@@ -215,6 +215,16 @@ function createKeyHelper({ resolveHelperPath, log }) {
         return { focused: false, hwnd: 0 }
       }
     },
+    async findMainWindow(pid) {
+      const value = Number(pid) || 0
+      if (!value) return 0
+      try {
+        const result = await request({ type: 'findwindow', pid: value }, 2000)
+        return Number(result.hwnd) || 0
+      } catch {
+        return 0
+      }
+    },
     async closeWindowForPid(pid) {
       const value = Number(pid) || 0
       if (!value) return false

@@ -1074,10 +1074,7 @@ namespace MetroInput
             return IsForeground(hWnd);
         }
 
-        // Posts WM_CLOSE to the largest visible, unowned, titled top-level window
-        // belonging to pid. Chromium browsers own several small helper windows,
-        // so picking the main app window avoids closing an invisible host/tooltip.
-        public static IntPtr CloseWindowForPid(uint pid)
+        public static IntPtr FindMainWindowForPid(uint pid)
         {
             IntPtr found = IntPtr.Zero;
             if (pid == 0) return found;
@@ -1103,11 +1100,30 @@ namespace MetroInput
                     }
                     return true;
                 }, IntPtr.Zero);
-                if (found != IntPtr.Zero) PostMessage(found, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
             catch
             {
                 /* best effort */
+            }
+            return found;
+        }
+
+        // Posts WM_CLOSE to the main window belonging to pid. Chromium browsers
+        // own several small helper windows, so picking the largest titled,
+        // unowned visible top-level window avoids closing a helper/tooltip.
+        public static IntPtr CloseWindowForPid(uint pid)
+        {
+            IntPtr found = FindMainWindowForPid(pid);
+            if (found != IntPtr.Zero)
+            {
+                try
+                {
+                    PostMessage(found, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                }
+                catch
+                {
+                    /* best effort */
+                }
             }
             return found;
         }
@@ -1141,6 +1157,7 @@ namespace MetroInput
         private static bool exitComboLatch = false;
         private static bool exitComboFired = false;
         private static DateTime exitComboSince = DateTime.MinValue;
+        private static bool keyboardHotkeyLatch = false;
         private static bool suspended = false;
         private static bool keyHelperMode = false;
 
@@ -1204,6 +1221,27 @@ namespace MetroInput
                 });
             }
             return true;
+        }
+
+        // A single click of the right stick (R3) asks Metro to toggle the
+        // floating keyboard while a MetroX web app is open. Rising edge only,
+        // so the hotkey cannot repeat while the button is held. Metro ignores
+        // it outside web app sessions (ReComps keep using L3 + R3).
+        private static void UpdateKeyboardHotkey(InputState state)
+        {
+            bool held = state != null && state.Buttons.Contains("R3");
+            if (!held)
+            {
+                keyboardHotkeyLatch = false;
+                return;
+            }
+            if (keyboardHotkeyLatch) return;
+            keyboardHotkeyLatch = true;
+            Out.Emit(new Dictionary<string, object>
+            {
+                { "type", "hotkey" },
+                { "name", "toggle-keyboard" },
+            });
         }
 
         private static InputState SafeMappedState(InputState state, bool stickCombo, bool exitCombo)
@@ -1325,6 +1363,7 @@ namespace MetroInput
                     InputState state = ReadState(pad);
                     bool combo = UpdateToggleCombo(state);
                     bool exitCombo = UpdateExitCombo(state);
+                    UpdateKeyboardHotkey(state);
                     if (suspended)
                     {
                         Mapper.Tick(null, false, dt);
@@ -1338,6 +1377,7 @@ namespace MetroInput
                 {
                     UpdateToggleCombo(null);
                     UpdateExitCombo(null);
+                    UpdateKeyboardHotkey(null);
                     Mapper.Tick(null, false, dt);
                 }
             }
@@ -1602,6 +1642,7 @@ namespace MetroInput
                 InputState state = ParseInputState(command);
                 bool combo = UpdateToggleCombo(state);
                 bool exitCombo = UpdateExitCombo(state);
+                UpdateKeyboardHotkey(state);
                 if (suspended)
                 {
                     Mapper.Tick(null, false, 0.008);
@@ -2060,6 +2101,16 @@ namespace MetroInput
                         { "type", "done" },
                         { "id", id },
                         { "ok", true },
+                    });
+                }
+                else if (type == "findwindow")
+                {
+                    IntPtr found = DesktopKeys.FindMainWindowForPid((uint)Math.Max(0, CmdLong(command, "pid")));
+                    Out.Emit(new Dictionary<string, object>
+                    {
+                        { "type", "result" },
+                        { "id", id },
+                        { "hwnd", found.ToInt64() },
                     });
                 }
                 else if (type == "close")

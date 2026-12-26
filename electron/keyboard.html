@@ -279,7 +279,7 @@
       <header>
         <span class="title">METRO <span>KEYBOARD</span></span>
         <span class="target" id="target">for MetroX</span>
-        <span class="close-pill" id="closePill">L3 + R3 · B CLOSES</span>
+        <span class="close-pill" id="closePill">R3 or B closes</span>
       </header>
       <div class="preview" id="preview">
         <div class="preview-text empty" id="previewText"><span class="inner" id="previewInner">Use the d-pad and A to type</span><span class="caret"></span></div>
@@ -730,7 +730,7 @@
           targetEl.appendChild(document.createTextNode('Typing into '))
           targetEl.appendChild(strong)
           if (state.canExitApp) targetEl.appendChild(document.createTextNode(' · Hold View + Menu to exit app'))
-          closePill.textContent = state.canExitApp ? 'L3 + R3 · B CLOSES' : 'L3 + R3 · B CLOSES'
+          closePill.textContent = 'R3 or B closes'
           setStatus('TYPE WITH CONTROLLER OR KEYBOARD')
           render()
           requestAnimationFrame(() => {
